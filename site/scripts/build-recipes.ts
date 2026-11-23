@@ -14,7 +14,7 @@
 // - index/<n>.json: per item key, which recipes make it ("made by") and use it ("used in"),
 //   sharded by a hash of the key.
 // - icons/<n>.png: the item icons, shrunk to the smallest size that loses nothing and packed into
-//   512 px sheets (16x16 icons of 32 px, 8x8 of 64 px, and so on).
+//   768 px sheets (3x3 icons of 256 px, 6x6 of 128 px, and so on).
 // - list.json: NEI's item list in its order with its collapsible groups (newer exports only).
 // - tooltips.json: the item list's tooltips, for the item panel's tooltips and NEI's search.
 // - pictures/<n>.png: what the generically captured handlers draw (backgrounds, foregrounds),
@@ -32,7 +32,7 @@ import type {
   NeiItems, NeiHandler, NeiRecipeChunk, NeiIndexShard, Slot, SlotObj, NeiRecipe, GtLayout, MobPreview, TooltipAnim,
 } from '../src/nei/model.ts';
 import { standardLines } from '../src/nei/text.ts';
-import { INDEX_SHARDS, shardOf } from '../src/nei/model.ts';
+import { ICON_CELLS, INDEX_SHARDS, shardOf } from '../src/nei/model.ts';
 import { gtLookup, type GtLookupExport } from './gtLookup.ts';
 
 const args = process.argv.slice(2);
@@ -1038,7 +1038,7 @@ shards.forEach((s, i) => writeFileSync(join(outDir, 'index', `${i}.json`), JSON.
 // ---------------------------------------------------------------- icons
 
 console.time('icons');
-const SHEET = 512;
+const SHEET = 768;
 
 /**
  * The smallest of 32/64/128 px that reproduces a 256 px render exactly when point-sampled. Tried
@@ -1172,7 +1172,7 @@ for (const i of iconOrder) {
         sheetSizes.push(img.size);
         open.set(img.size, s);
       }
-      cell = s.no * 256 + s.cells.length;
+      cell = s.no * ICON_CELLS + s.cells.length;
       s.cells.push(img.data);
       if (s.cells.length >= (SHEET / img.size) ** 2) {
         writes.push(writeSheet(s.no, img.size, s.cells));
@@ -1202,7 +1202,7 @@ const modOf = (m: string) => {
   return i;
 };
 const itemsOut: NeiItems = {
-  format: 1,
+  format: 2,
   generatedAt: new Date().toISOString(),
   source: { dailyTag: process.env.DAILY_TAG ?? '' },
   keys,

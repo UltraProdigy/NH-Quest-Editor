@@ -78,8 +78,11 @@ export interface GenericStack {
   d?: 1;
 }
 
+/** Cells reserved per sheet in NeiItems.icons (a 768 px sheet of 32 px icons has 576). */
+export const ICON_CELLS = 1024;
+
 export interface NeiItems {
-  format: 1;
+  format: 2;
   generatedAt: string;
   source: { dailyTag: string };
   /** Item keys: "registryId@meta", "registryId@meta#nbtHash", or "fluid:name". */
@@ -88,9 +91,9 @@ export interface NeiItems {
   /** Index into modNames, -1 for fluids. */
   mods: number[];
   modNames: string[];
-  /** Icon of each item: sheet * 256 + cell, or -1. */
+  /** Icon of each item: sheet * ICON_CELLS + cell, or -1. */
   icons: number[];
-  /** Icon size of each sheet (icons/<n>.png): 32, 64, 128 or 256 px; sheets are 512 px wide. */
+  /** Icon size of each sheet (icons/<n>.png): 32, 64, 128 or 256 px; sheets are 768 px wide. */
   sheets: number[];
   /** Ore dictionary entries the recipes use: [name, member item indexes]. */
   ore: [name: string, members: number[]][];

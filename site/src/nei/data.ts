@@ -10,7 +10,7 @@ import type {
   NeiItems, NeiHandlers, NeiHandler, NeiRecipe, NeiRecipeChunk, NeiIndexShard, Slot, SlotObj, NeiList, NeiTooltips, MobPreview,
   TooltipAnim,
 } from './model.ts';
-import { shardOf } from './model.ts';
+import { ICON_CELLS, shardOf } from './model.ts';
 
 const DIR = 'data/nei/';
 
@@ -398,7 +398,7 @@ export function preloadNeiItems(list: readonly number[]) {
       const key = items.keys[i];
       if (key === undefined) continue;
       if (itemInfo(key)?.i) quest.push(key);
-      else if (items.icons[i] >= 0) set.add(siteUrl(`${DIR}icons/${Math.floor(items.icons[i] / 256)}.png`));
+      else if (items.icons[i] >= 0) set.add(siteUrl(`${DIR}icons/${Math.floor(items.icons[i] / ICON_CELLS)}.png`));
     }
     urls = [...set];
     neiIconUrls.set(list, urls);
@@ -427,7 +427,7 @@ export function drawNeiItem(gfx: Gfx, i: number, x: number, y: number, label = '
   }
   const cell = items.icons[i];
   if (cell >= 0) {
-    const sheet = Math.floor(cell / 256), n = cell % 256;
+    const sheet = Math.floor(cell / ICON_CELLS), n = cell % ICON_CELLS;
     const size = items.sheets[sheet];
     const img = image(siteUrl(`${DIR}icons/${sheet}.png`));
     if (img) {
@@ -448,7 +448,7 @@ function drawNeiKey(gfx: Gfx, key: string, x: number, y: number, size: number): 
   gfx.translate(x, y);
   gfx.scale(size / 16);
   const cell = items.icons[i];
-  const sheet = Math.floor(cell / 256), n = cell % 256;
+  const sheet = Math.floor(cell / ICON_CELLS), n = cell % ICON_CELLS;
   const px = items.sheets[sheet];
   const img = image(siteUrl(`${DIR}icons/${sheet}.png`));
   if (img) {
