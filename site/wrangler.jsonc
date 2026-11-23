@@ -1,0 +1,7 @@
+// The questbook site on Cloudflare: a Worker with only static assets (site/dist), no script.
+{
+  "name": "nh-quest-editor",
+  "account_id": "13e0e075e1186d4df8ad1090a80d95d6",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./dist" }
+}

@@ -1,0 +1,80 @@
+name: Deploy to Cloudflare
+
+# Uploads a site build (a Pages artifact from build-site.yml) to the nh-quest-editor Worker
+# (site/wrangler.jsonc). Wrangler only uploads files whose contents changed.
+# Skipped until the CLOUDFLARE_API_TOKEN secret exists.
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        type: string
+        required: true
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: cloudflare-deploy
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Check for credentials
+        id: creds
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Cloudflare deploy skipped::Add the CLOUDFLARE_API_TOKEN secret to deploy there."
+          fi
+
+      - name: Check out repository
+        if: steps.creds.outputs.ok == 'true'
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: site/wrangler.jsonc
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Download site build
+        if: steps.creds.outputs.ok == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact }}
+          path: ../site-artifact
+
+      - name: Unpack and check limits
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          mkdir -p site/dist
+          tar -xf ../site-artifact/artifact.tar -C site/dist
+          # Workers static assets: 100,000 files per version and 25 MiB per file on Workers Paid.
+          files=$(find site/dist -type f | wc -l)
+          big=$(find site/dist -type f -size +25M)
+          echo "Files: $files, size: $(du -sh site/dist | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$big" ]; then
+            echo "::error title=File too large::Over 25 MiB: $big"
+            exit 1
+          fi
+          if [ "$files" -gt 90000 ]; then
+            echo "::error title=Too many files::$files files, the limit is 100,000."
+            exit 1
+          fi
+
+      - name: Set up Node
+        if: steps.creds.outputs.ok == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Deploy
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: site
+        run: npx --yes wrangler@4 deploy
