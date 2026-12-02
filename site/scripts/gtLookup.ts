@@ -39,6 +39,8 @@ export interface GtLookupOptions {
    * keep their fluid in it, and the data sticks.
    */
   nbt?: Iterable<[key: string, nbt: string]>;
+  /** NEI's fluid display stacks (base keys) and the fluid each shows ("fluid:name"). */
+  fluidDisplays?: Iterable<[key: string, fluid: string]>;
 }
 
 /**
@@ -136,6 +138,9 @@ export function gtLookup(data: GtLookupExport | undefined, opts: GtLookupOptions
   // (GTUtility.getFluidForFilledItem with IFluidContainerItem).
   if (data?.fluidDisplay) {
     for (const [name, id] of Object.entries(data.fluidIds ?? {})) fluidOf.set(`${data.fluidDisplay}@${id}`, name);
+  }
+  for (const [key, fluid] of opts.fluidDisplays ?? []) {
+    if (!fluidOf.has(key)) fluidOf.set(key, fluid.slice('fluid:'.length));
   }
   for (const [key, nbt] of opts.nbt ?? []) {
     const f = nbtFluid(nbt);
