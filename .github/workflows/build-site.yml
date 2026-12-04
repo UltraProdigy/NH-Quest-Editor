@@ -147,10 +147,10 @@ jobs:
           ready=()
           ids=()
           for v in $(jq -r '.[]' saved-versions.json); do
-            a=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/game-data-$v" \
+            # gh api prints the error response on failure, so go by its exit status.
+            if a=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/game-data-$v" \
               --jq '[.assets[] | select(.name == "export.json.gz" or .name == "icons-full.tar.gz") | .id] | sort | map(tostring) | join("-")' \
-              2>/dev/null || true)
-            if [ -n "$a" ]; then
+              2>/dev/null) && [ -n "$a" ]; then
               ready+=("$v")
               ids+=("$v=$a")
             else
