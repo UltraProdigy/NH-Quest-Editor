@@ -1,7 +1,7 @@
 // Loading and lookups for the recipe data (public/data/nei/, see model.ts). Everything is fetched
 // the first time a recipe view needs it and cached.
 
-import { fetchJson, siteUrl, image } from '../gui/assets.ts';
+import { fetchJson, dataUrl, image } from '../gui/assets.ts';
 import { type Gfx, keys as heldKeys } from '../gui/core.ts';
 import { animating, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
@@ -12,7 +12,7 @@ import type {
 } from './model.ts';
 import { ICON_CELLS, shardOf } from './model.ts';
 
-const DIR = 'data/nei/';
+const DIR = 'nei/';
 
 let items: NeiItems | null = null;
 let handlers: NeiHandler[] = [];
@@ -29,8 +29,8 @@ export function loadNei(): Promise<boolean> {
   loading ??= (async () => {
     try {
       const [it, hs] = await Promise.all([
-        fetchJson<NeiItems>(siteUrl(DIR + 'items.json')),
-        fetchJson<NeiHandlers>(siteUrl(DIR + 'handlers.json')),
+        fetchJson<NeiItems>(dataUrl(DIR + 'items.json')),
+        fetchJson<NeiHandlers>(dataUrl(DIR + 'handlers.json')),
       ]);
       items = it;
       handlers = hs.handlers;
@@ -77,7 +77,7 @@ export const oreEntries = () => items?.ore ?? [];
 export function picture(gfx: Gfx, n: number, x: number, y: number) {
   const p = pics[n];
   if (!p || !p[2]) return;
-  const img = image(siteUrl(`${DIR}pictures/${n}.png`));
+  const img = image(dataUrl(`${DIR}pictures/${n}.png`));
   if (img) gfx.image(img, 0, 0, p[2], p[3], x + p[0], y + p[1], p[2], p[3]);
 }
 
@@ -88,7 +88,7 @@ export function picture(gfx: Gfx, n: number, x: number, y: number) {
 export function drawMob(gfx: Gfx, n: number, x: number, y: number, mouse: [number, number] | null) {
   const m = mobPreview;
   if (!m) return;
-  const img = image(siteUrl(`${DIR}mobs/${n}.png`));
+  const img = image(dataUrl(`${DIR}mobs/${n}.png`));
   if (!img) return;
   const nearest = (list: number[], v: number) => {
     let best = 0;
@@ -111,7 +111,7 @@ export function loadList(): Promise<NeiList | null> {
   listLoading ??= (async () => {
     if (!(await loadNei())) return null;
     try {
-      list = await fetchJson<NeiList>(siteUrl(DIR + 'list.json'));
+      list = await fetchJson<NeiList>(dataUrl(DIR + 'list.json'));
     } catch {
       list = null;
     }
@@ -128,7 +128,7 @@ let tooltipsLoading: Promise<NeiTooltips | null> | null = null;
 export function loadTooltips(): Promise<NeiTooltips | null> {
   tooltipsLoading ??= (async () => {
     try {
-      tooltips = await fetchJson<NeiTooltips>(siteUrl(DIR + 'tooltips.json'));
+      tooltips = await fetchJson<NeiTooltips>(dataUrl(DIR + 'tooltips.json'));
     } catch {
       tooltips = null;
     }
@@ -146,7 +146,7 @@ function shard(key: string): Promise<NeiIndexShard> {
   const n = shardOf(key);
   let p = shards.get(n);
   if (!p) {
-    p = fetchJson<NeiIndexShard>(siteUrl(`${DIR}index/${n}.json`)).catch(() => ({}));
+    p = fetchJson<NeiIndexShard>(dataUrl(`${DIR}index/${n}.json`)).catch(() => ({}));
     shards.set(n, p);
   }
   return p;
@@ -273,7 +273,7 @@ export function recipe(h: number, r: number): NeiRecipe | null {
       const c = chunks.get(file);
       if (c && !(c instanceof Promise)) return c.r[r - start] ?? null;
       if (!c) {
-        const p = fetchJson<NeiRecipeChunk>(siteUrl(`${DIR}recipes/${file}.json`));
+        const p = fetchJson<NeiRecipeChunk>(dataUrl(`${DIR}recipes/${file}.json`));
         chunks.set(file, p);
         p.then((v) => {
           chunks.set(file, v);
@@ -398,7 +398,7 @@ export function preloadNeiItems(list: readonly number[]) {
       const key = items.keys[i];
       if (key === undefined) continue;
       if (itemInfo(key)?.i) quest.push(key);
-      else if (items.icons[i] >= 0) set.add(siteUrl(`${DIR}icons/${Math.floor(items.icons[i] / ICON_CELLS)}.png`));
+      else if (items.icons[i] >= 0) set.add(dataUrl(`${DIR}icons/${Math.floor(items.icons[i] / ICON_CELLS)}.png`));
     }
     urls = [...set];
     neiIconUrls.set(list, urls);
@@ -429,7 +429,7 @@ export function drawNeiItem(gfx: Gfx, i: number, x: number, y: number, label = '
   if (cell >= 0) {
     const sheet = Math.floor(cell / ICON_CELLS), n = cell % ICON_CELLS;
     const size = items.sheets[sheet];
-    const img = image(siteUrl(`${DIR}icons/${sheet}.png`));
+    const img = image(dataUrl(`${DIR}icons/${sheet}.png`));
     if (img) {
       const cols = img.width / size;
       const sx = (n % cols) * size, sy = Math.floor(n / cols) * size;
@@ -450,7 +450,7 @@ function drawNeiKey(gfx: Gfx, key: string, x: number, y: number, size: number): 
   const cell = items.icons[i];
   const sheet = Math.floor(cell / ICON_CELLS), n = cell % ICON_CELLS;
   const px = items.sheets[sheet];
-  const img = image(siteUrl(`${DIR}icons/${sheet}.png`));
+  const img = image(dataUrl(`${DIR}icons/${sheet}.png`));
   if (img) {
     const cols = img.width / px;
     gfx.icon(img, (n % cols) * px, Math.floor(n / cols) * px, px, px, -8, -8, 32, 32);

@@ -4,7 +4,8 @@ import { loadFont } from './gui/font.ts';
 import { loadLang, tr } from './gui/lang.ts';
 import { registerThemes, setTheme, setShowDependencyArrows, type ThemeJson } from './gui/theme.ts';
 import { loadItems } from './gui/items.ts';
-import { fetchJson, resourceUrl, siteUrl } from './gui/assets.ts';
+import { fetchJson, resourceUrl, dataUrl } from './gui/assets.ts';
+import { loadVersions, isSnapshot, versionLabel } from './version.ts';
 import { textLinks, itemLookup } from './gui/widgets.ts';
 import { PopItemList } from './gui/popup.ts';
 import { openLookup, RecipeScreen, type RecipeMode } from './nei/recipeScreen.ts';
@@ -34,6 +35,8 @@ const canvas = document.getElementById('gui') as HTMLCanvasElement;
 const status = document.getElementById('status')!;
 
 async function start() {
+  await loadVersions(import.meta.env.BASE_URL);
+  const siteTitle = isSnapshot() ? `${SITE_TITLE} ${versionLabel()}` : SITE_TITLE;
   const [, , themes] = await Promise.all([
     loadFont(),
     loadLang(['betterquesting', 'bq_standard']),
@@ -45,13 +48,13 @@ async function start() {
   registerThemes(themes);
   // Themes shipped with the modpack (config/betterquesting/resources), copied in by the data build.
   try {
-    const extra = await fetchJson<ThemeJson[]>(siteUrl('data/themes.json'));
+    const extra = await fetchJson<ThemeJson[]>(dataUrl('themes.json'));
     registerThemes(extra);
   } catch {
     // none
   }
   try {
-    const names = await fetchJson<{ dimensions?: Record<string, string>; entities?: Record<string, string> }>(siteUrl('data/names.json'));
+    const names = await fetchJson<{ dimensions?: Record<string, string>; entities?: Record<string, string> }>(dataUrl('names.json'));
     setGameNames(names.dimensions, names.entities);
   } catch {
     // none
@@ -80,7 +83,7 @@ async function start() {
     onNavigate: (s, push, back) => {
       const hash = s.route();
       const title = s.title();
-      document.title = title ? `${title} · ${SITE_TITLE}` : SITE_TITLE;
+      document.title = title ? `${title} · ${siteTitle}` : siteTitle;
       touchBar?.update();
       if (followingHistory) return;
       if (back && depth() > 0) {
@@ -110,9 +113,12 @@ async function start() {
     if ((e.target as HTMLElement)?.closest?.('input,textarea,select')) return;
     if (editKey(e)) e.preventDefault();
   }, true);
-  if (prefs.editMode) void startEditing();
-  // Review mode (a modpack pull request); ?pr=<number> in the address starts it.
-  installReview(() => host.refresh());
+  // Editing and review work on the latest questbook only; saved versions are view-only.
+  if (!isSnapshot()) {
+    if (prefs.editMode) void startEditing();
+    // Review mode (a modpack pull request); ?pr=<number> in the address starts it.
+    installReview(() => host.refresh());
+  }
 
   host.navigateToLine = (from, lineId) => {
     let s: Screen | null = from;
@@ -225,13 +231,13 @@ async function start() {
       host.show(new SearchScreen(lines, arg ?? ''), false);
       return;
     }
-    if (kind === 'edits') {
+    if (kind === 'edits' && !isSnapshot()) {
       const lines = new QuestLinesScreen(null);
       lines.host = host;
       host.show(new EditsScreen(lines), false);
       return;
     }
-    if (kind === 'review') {
+    if (kind === 'review' && !isSnapshot()) {
       const lines = new QuestLinesScreen(null);
       lines.host = host;
       const n = Number(arg);

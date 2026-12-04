@@ -27,6 +27,7 @@ import { QuestLinesEditorScreen } from './editor/lineEditor.ts';
 import { DesignerScreen } from './editor/designer.ts';
 import { EditsScreen } from './edits.ts';
 import { reviewHooks } from '../review/hooks.ts';
+import { versionQuery } from '../version.ts';
 
 const GRAY = staticColor(0xff444444);
 const WHITE = staticColor(0xffffffff);
@@ -481,7 +482,7 @@ export class QuestLinesScreen extends Screen {
   /** Right-click menu on a quest (GuiQuestLines' context menu, minus the in-game actions). */
   private questMenu(q: Quest, mx: number, my: number) {
     const close = () => this.closePopup();
-    const link = () => `${location.origin}${location.pathname}#/quest/${shortId(q.id)}`;
+    const link = () => `${location.origin}${location.pathname}${versionQuery()}#/quest/${shortId(q.id)}`;
     const deps = q.pre.map(([id]) => getQuest(id)).filter((x): x is Quest => !!x);
     const dependants = dependantsOf(q.id).map((id) => getQuest(id)).filter((x): x is Quest => !!x);
     const labels = [

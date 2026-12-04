@@ -1,4 +1,4 @@
-// Builds public/data/questbook.json from a BetterQuesting DefaultQuests folder.
+// Builds public/data/latest/questbook.json from a BetterQuesting DefaultQuests folder.
 //
 // Usage: node scripts/build-quests.ts <DefaultQuests dir> [out file] [--stacks <file>] [--trades <file>]
 // Optional env: QUESTS_REPO, QUESTS_COMMIT, QUESTS_DATE (recorded as the data source).
@@ -13,8 +13,8 @@
 // vending.json next to the questbook.
 //
 // If the DefaultQuests folder has a sibling "resources" folder (config/betterquesting/resources,
-// where modpacks put custom themes and pictures), its contents are copied to public/assets and
-// its themes are listed in public/data/themes.json.
+// where modpacks put custom themes and pictures), its contents are copied to assets/ next to the
+// questbook and its themes are listed in themes.json.
 
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, statSync, cpSync, existsSync, rmSync } from 'node:fs';
 import { join, dirname, resolve, relative, sep } from 'node:path';
@@ -33,7 +33,7 @@ if (!srcArg || (stacksAt >= 0 && !stacksArg) || (tradesAt >= 0 && !tradesArg)) {
   process.exit(2);
 }
 const src = resolve(srcArg);
-const out = resolve(outArg ?? 'public/data/questbook.json');
+const out = resolve(outArg ?? 'public/data/latest/questbook.json');
 
 // Every file of the DefaultQuests folder, by path relative to it ("/" separated).
 const allFiles = (dir: string): string[] =>
@@ -94,7 +94,7 @@ if (existsSync(tradesFile)) {
 const resources = join(src, '..', 'resources');
 const themes: unknown[] = [];
 if (existsSync(resources)) {
-  const assets = resolve(dirname(out), '..', 'assets');
+  const assets = join(dirname(out), 'assets');
   for (const domain of readdirSync(resources)) {
     const dir = join(resources, domain);
     if (!statSync(dir).isDirectory()) continue;

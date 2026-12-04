@@ -3,7 +3,10 @@ name: Build site
 # Builds the questbook site into a Pages artifact. Called by site.yml: once straight away with the
 # game data already published, and again after an export has published newer game data.
 #
-# The NEI recipe data (public/data/nei, mostly the icon sheets) depends only on the game data
+# Each version's data goes in public/data/latest/ or public/data/v/<id>/, listed in
+# public/data/versions.json.
+#
+# The NEI recipe data (public/data/latest/nei, mostly the icon sheets) depends only on the game data
 # release, the modpack's NEI handler ordering and the scripts that build it, so it is cached on
 # those and only rebuilt when one of them changes.
 
@@ -102,7 +105,7 @@ jobs:
         if: steps.gamedata.outputs.found == 'true'
         uses: actions/cache/restore@v6
         with:
-          path: site/public/data/nei
+          path: site/public/data/latest/nei
           key: nei-${{ steps.gamedata.outputs.version }}-${{ hashFiles('modpack/config/NEI/handlerordering.csv', 'site/scripts/build-recipes.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/nei/**', 'site/package-lock.json') }}
 
       - name: Build item data
@@ -111,10 +114,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DAILY_TAG: ${{ steps.gamedata.outputs.tag }}
         run: |
-          npm run data:items -- ../game-data/export.json.gz ../game-data/icons public/data/questbook.json
+          npm run data:items -- ../game-data/export.json.gz ../game-data/icons public/data/latest/questbook.json
           # NEI, GregTech and ModularUI GUI textures (LGPL) from the pack's jars, for the recipe views.
           if gh release download game-data -R "$GITHUB_REPOSITORY" -D ../game-data -p gui-textures.tar.gz; then
-            tar -xzf ../game-data/gui-textures.tar.gz -C public
+            tar -xzf ../game-data/gui-textures.tar.gz -C public/data/latest
           else
             echo "::warning title=No GUI textures::The game-data release has no gui-textures.tar.gz yet; recipe windows lack their textures until the next export."
           fi
@@ -124,15 +127,20 @@ jobs:
         env:
           DAILY_TAG: ${{ steps.gamedata.outputs.tag }}
         run: |
-          npm run data:recipes -- ../game-data/export.json.gz ../game-data/icons public/data/nei \
+          npm run data:recipes -- ../game-data/export.json.gz ../game-data/icons public/data/latest/nei \
             --ordering ../modpack/config/NEI/handlerordering.csv
 
       - name: Save recipe data
         if: steps.gamedata.outputs.found == 'true' && steps.nei.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: site/public/data/nei
+          path: site/public/data/latest/nei
           key: ${{ steps.nei.outputs.cache-primary-key }}
+
+      - name: List versions
+        env:
+          DAILY_TAG: ${{ steps.gamedata.outputs.tag }}
+        run: npm run data:versions
 
       - name: Build site
         run: npm run build

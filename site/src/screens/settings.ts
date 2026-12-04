@@ -2,7 +2,7 @@
 // like its option screens.
 
 import { Screen } from '../gui/screen.ts';
-import { CanvasEmpty, Transform, Align } from '../gui/core.ts';
+import { CanvasEmpty, Transform, Align, Rect } from '../gui/core.ts';
 import { tex, col, themeList, currentTheme, setTheme } from '../gui/theme.ts';
 import { PanelButton, PanelTextBox, CanvasTextured } from '../gui/widgets.ts';
 import { tr } from '../gui/lang.ts';
@@ -13,6 +13,8 @@ import { loadPrefs, savePrefs } from '../prefs.ts';
 import { editing, startEditing, stopEditing } from '../edit/session.ts';
 import { EditsScreen } from './edits.ts';
 import { reviewHooks } from '../review/hooks.ts';
+import { PopContextMenu } from '../gui/popup.ts';
+import { version, isSnapshot, versionLabel, switchVersion } from '../version.ts';
 
 const STATES: [QuestState, string][] = [
   ['UNLOCKED', 'Unlocked'],
@@ -49,6 +51,18 @@ export class SettingsScreen extends Screen {
       return b;
     };
 
+    if (version.list.length > 1) {
+      row(
+        () => `Version: ${versionLabel()}`,
+        (b) => {
+          const t = b.transform;
+          const menu = new PopContextMenu(new Rect(t.x(), t.y() + t.h(), t.w(), version.list.length * 16), true, () => this.closePopup());
+          for (const v of version.list) menu.addButton(v.id === version.id ? `§l${v.label}` : v.label, null, v.id === version.id ? null : () => switchVersion(v.id));
+          this.openPopup(menu);
+        },
+      ).tooltipLines = ['The latest daily build, or a saved stable', 'version (view only).'];
+    }
+
     const themes = themeList();
     row(
       () => `Theme: ${themes.find((t) => t.id === currentTheme())?.name ?? currentTheme()}`,
@@ -83,7 +97,7 @@ export class SettingsScreen extends Screen {
         prefs.markHidden = mapSettings.markHidden;
       },
     );
-    row(
+    if (!isSnapshot()) row(
       () => `Edit mode: ${editing.loading ? 'loading...' : editing.on ? tr('gui.yes') : tr('gui.no')}`,
       () => {
         prefs.editMode = !editing.on;
@@ -92,7 +106,7 @@ export class SettingsScreen extends Screen {
       },
     ).tooltipLines = ['Change the questbook here and download the changes', 'for a pull request. Edits are saved in this browser.'];
     if (editing.on) row(() => 'Edits...', () => this.host.show(new EditsScreen(this)));
-    row(() => (reviewHooks.active() ? `Reviewing: ${reviewHooks.label()}...` : 'Review a pull request...'), () => reviewHooks.open(this)).tooltipLines = [
+    if (!isSnapshot()) row(() => (reviewHooks.active() ? `Reviewing: ${reviewHooks.label()}...` : 'Review a pull request...'), () => reviewHooks.open(this)).tooltipLines = [
       'See what a modpack pull request changes in the',
       'questbook, with a checkbox for every change.',
     ];
@@ -100,6 +114,7 @@ export class SettingsScreen extends Screen {
     const src = book.source;
     const game = itemIndexSource();
     const info = [
+      ...(isSnapshot() ? [`Saved version ${versionLabel()}: view only. Editing and review use the latest.`, ''] : []),
       `Quests: ${src.repo}${src.commit ? ` @ ${src.commit.slice(0, 7)}` : ''}${src.date ? ` (${src.date.slice(0, 10)})` : ''}`,
       hasItemIndex() ? `Items and icons: ${game?.dailyTag ?? 'unknown build'}` : 'Items and icons: not available yet',
       '',

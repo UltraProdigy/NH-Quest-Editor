@@ -1,5 +1,5 @@
 // Print what a modpack pull request changes in the questbook, as the review screen lists it.
-// Usage: node scripts/review-pr.ts <number> [public/data/quests-raw.json]
+// Usage: node scripts/review-pr.ts <number> [public/data/latest/quests-raw.json]
 // (Behind a proxy: NODE_USE_ENV_PROXY=1.)
 
 import { readFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ if (!n) {
   console.error('Usage: node scripts/review-pr.ts <number> [quests-raw.json]');
   process.exit(1);
 }
-const master = JSON.parse(readFileSync(process.argv[3] ?? 'public/data/quests-raw.json', 'utf8')) as RawBundle;
+const master = JSON.parse(readFileSync(process.argv[3] ?? 'public/data/latest/quests-raw.json', 'utf8')) as RawBundle;
 const pr = await pullRequest(n);
 console.log(`#${pr.number} ${pr.title} (${pr.state}, by ${pr.author})`);
 const t0 = performance.now();

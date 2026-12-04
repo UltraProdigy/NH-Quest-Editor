@@ -1,4 +1,4 @@
-// Builds public/data/items.json, names.json and the icon files the questbook needs, from the
+// Builds public/data/latest/items.json, names.json and the icon files the questbook needs, from the
 // game-data export (exporter/, format dev.gtnhplanner.oracle.v1).
 //
 // Usage: node scripts/build-items.ts <export.json[.gz]> <icons dir> <questbook.json> [out dir]
@@ -23,7 +23,7 @@ if (!exportArg || !iconsArg || !questsArg) {
   console.error('Usage: node scripts/build-items.ts <export.json> <icons dir> <questbook.json> [out dir]');
   process.exit(2);
 }
-const outDir = resolve(outArg ?? 'public/data');
+const outDir = resolve(outArg ?? 'public/data/latest');
 const iconOut = join(outDir, 'icons');
 
 interface Resource {
@@ -269,7 +269,7 @@ const index: ItemIndex & { ore: Record<string, string[]>; mods: Record<string, s
   items: out,
   ore,
   mods,
-  iconDir: 'data/icons/',
+  iconDir: 'icons/',
 };
 writeFileSync(join(outDir, 'items.json'), JSON.stringify(index));
 writeFileSync(join(outDir, 'names.json'), JSON.stringify({ entities, dimensions: exp.dimensionNames ?? {} }));

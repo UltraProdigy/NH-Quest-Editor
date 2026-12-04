@@ -1,4 +1,4 @@
-// Builds the data behind the NEI recipe views (public/data/nei/) from the game-data export
+// Builds the data behind the NEI recipe views (public/data/latest/nei/) from the game-data export
 // (exporter/, format dev.gtnhplanner.oracle.v1).
 //
 // Usage: node scripts/build-recipes.ts <export.json[.gz]> <icons dir> [out dir] [--ordering <handlerordering.csv>]
@@ -50,7 +50,7 @@ if (!exportArg || !iconsArg) {
   console.error('Usage: node scripts/build-recipes.ts <export.json[.gz]> <icons dir> [out dir] [--ordering <csv>]');
   process.exit(2);
 }
-const outDir = resolve(outArg ?? 'public/data/nei');
+const outDir = resolve(outArg ?? 'public/data/latest/nei');
 const iconsDir = resolve(iconsArg);
 const picturesDir = resolve(picturesArg ?? join(iconsDir, '..', 'nei-layouts', 'handlers'));
 const WILDCARD = 32767;

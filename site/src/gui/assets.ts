@@ -1,10 +1,12 @@
 // Loading of textures and other static assets.
 //
-// Minecraft resource locations ("domain:path") map to assets/<domain>/<path> under the site root.
+// Minecraft resource locations ("domain:path") map to assets/<domain>/<path> under the site root,
+// or under the version's data for the domains it ships itself (GUI textures, modpack resources).
 // Images are fetched lazily; drawing code asks for an image while drawing and simply skips it until
 // it has loaded (loading asks for a redraw, so it appears a frame later).
 
 import { invalidate, redraw } from './frame.ts';
+import { dataDir, versionAssets } from '../version.ts';
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -12,10 +14,13 @@ export function resourceUrl(loc: string): string {
   const i = loc.indexOf(':');
   const domain = i < 0 ? 'minecraft' : loc.slice(0, i);
   const path = i < 0 ? loc : loc.slice(i + 1);
-  return `${BASE}assets/${domain.toLowerCase()}/${path}`;
+  const d = domain.toLowerCase();
+  return versionAssets(d) ? `${BASE}${dataDir()}assets/${d}/${path}` : `${BASE}assets/${d}/${path}`;
 }
 
 export const siteUrl = (path: string) => `${BASE}${path.replace(/^\//, '')}`;
+/** A file of the shown version's data (data/latest/ or data/v/<id>/). */
+export const dataUrl = (path: string) => `${BASE}${dataDir()}${path}`;
 
 type Entry = {
   img: HTMLImageElement;

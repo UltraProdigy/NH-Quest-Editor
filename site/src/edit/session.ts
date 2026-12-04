@@ -1,7 +1,7 @@
 // Edit mode: the site shows (and the editor screens change) an EditDocument instead of the
 // published questbook. Switched on in Settings (in game: /bq_admin edit); remembered per browser.
 
-import { fetchJson, siteUrl } from '../gui/assets.ts';
+import { fetchJson, dataUrl } from '../gui/assets.ts';
 import { invalidate } from '../gui/frame.ts';
 import type { QuestbookData } from '../lib/model.ts';
 import { book, setQuestbook } from '../store.ts';
@@ -26,7 +26,7 @@ let rawBundle: Promise<RawBundle> | null = null;
 
 /** The modpack's DefaultQuests files the site was built from (loaded once). */
 export function loadRawBundle(): Promise<RawBundle> {
-  rawBundle ??= fetchJson<RawBundle>(siteUrl('data/quests-raw.json'));
+  rawBundle ??= fetchJson<RawBundle>(dataUrl('quests-raw.json'));
   rawBundle.catch(() => (rawBundle = null));
   return rawBundle;
 }

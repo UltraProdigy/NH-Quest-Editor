@@ -1,6 +1,6 @@
 // The loaded questbook and the lookups the screens need.
 
-import { fetchJson, siteUrl } from './gui/assets.ts';
+import { fetchJson, dataUrl } from './gui/assets.ts';
 import type { Quest, QuestLine, QuestbookData, VendingData, VendingGroup } from './lib/model.ts';
 import { groupsByQuest } from './lib/vending.ts';
 
@@ -9,7 +9,7 @@ const dependants = new Map<string, string[]>();
 const linesOf = new Map<string, QuestLine[]>();
 
 export async function loadQuestbook() {
-  setQuestbook(await fetchJson<QuestbookData>(siteUrl('data/questbook.json')));
+  setQuestbook(await fetchJson<QuestbookData>(dataUrl('questbook.json')));
 }
 
 /** Show another questbook (the editor's, after a change) and rebuild the lookups. */
@@ -39,10 +39,10 @@ export function setQuestbook(b: QuestbookData) {
 let vending: VendingData = { format: 1, source: { repo: '', commit: '', date: '' }, groups: [] };
 let tradesOf = new Map<string, VendingGroup[]>();
 
-/** The Vending Machine's trades (data/vending.json); without them quests list no exchanges. */
+/** The Vending Machine's trades (vending.json); without them quests list no exchanges. */
 export async function loadVending() {
   try {
-    vending = await fetchJson<VendingData>(siteUrl('data/vending.json'));
+    vending = await fetchJson<VendingData>(dataUrl('vending.json'));
   } catch {
     return;
   }
