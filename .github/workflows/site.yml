@@ -1,6 +1,7 @@
 name: Build and deploy site
 
-# Builds the questbook site and publishes it to GitHub Pages and Cloudflare.
+# Builds the questbook site and publishes it to Cloudflare (the nh-quest-editor Worker). GitHub
+# Pages is no longer deployed to; it keeps the last build it got.
 #
 # Quest data and the Vending Machine's trades always come from the modpack's master branch.
 # Game data (item names and icons) comes from this repository's "game-data" release, which is
@@ -90,26 +91,6 @@ jobs:
     with:
       artifact: github-pages
 
-  deploy:
-    needs: build
-    runs-on: ubuntu-24.04
-    # One deployment at a time; a newer one waits for the one in progress.
-    concurrency:
-      group: pages-deploy
-      cancel-in-progress: false
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deploy
-        uses: actions/deploy-pages@v4
-        with:
-          artifact_name: github-pages
-
   cloudflare:
     needs: build
     uses: ./.github/workflows/deploy-cloudflare.yml
@@ -146,32 +127,13 @@ jobs:
 
   rebuild:
     # After the first deployment too, so the one with the new game data is the one that stays.
-    needs: [export, export-saved, deploy]
+    needs: [export, export-saved, cloudflare]
     if: always() && (needs.export.result == 'success' || needs.export-saved.result == 'success')
     uses: ./.github/workflows/build-site.yml
     with:
       artifact: github-pages-game-data
       # The newest site code: anything pushed while the export ran has been deployed already.
       ref: master
-
-  redeploy:
-    needs: rebuild
-    runs-on: ubuntu-24.04
-    concurrency:
-      group: pages-deploy
-      cancel-in-progress: false
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deploy
-        uses: actions/deploy-pages@v4
-        with:
-          artifact_name: github-pages-game-data
 
   cloudflare-redeploy:
     needs: [rebuild, cloudflare]
