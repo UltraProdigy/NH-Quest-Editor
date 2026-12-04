@@ -1,4 +1,8 @@
 /app/*
   Cache-Control: public, max-age=31536000, immutable
-/data/*
+/data/v/*
+  Cache-Control: public, max-age=86400
+/data/latest/*
+  Cache-Control: public, max-age=600
+/data/versions.json
   Cache-Control: public, max-age=600

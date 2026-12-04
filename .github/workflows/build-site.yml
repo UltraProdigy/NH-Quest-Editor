@@ -137,6 +137,79 @@ jobs:
           path: site/public/data/latest/nei
           key: ${{ steps.nei.outputs.cache-primary-key }}
 
+      - name: Find saved versions
+        id: saved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # saved-versions.json lists the stable versions the site carries. Each is built from its
+          # game-data-<version> release (an export of that version); without one it is skipped.
+          ready=()
+          ids=()
+          for v in $(jq -r '.[]' saved-versions.json); do
+            a=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/game-data-$v" \
+              --jq '[.assets[] | select(.name == "export.json.gz" or .name == "icons-full.tar.gz") | .id] | sort | map(tostring) | join("-")' \
+              2>/dev/null || true)
+            if [ -n "$a" ]; then
+              ready+=("$v")
+              ids+=("$v=$a")
+            else
+              echo "::notice title=Saved version skipped::$v has no game-data-$v release yet."
+            fi
+          done
+          echo "versions=${ready[*]}" >> "$GITHUB_OUTPUT"
+          echo "key=$(echo "${ids[*]}" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore saved versions
+        id: saved-cache
+        if: steps.saved.outputs.versions != ''
+        uses: actions/cache/restore@v6
+        with:
+          path: site/public/data/v
+          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package-lock.json') }}
+
+      - name: Build saved versions
+        if: steps.saved.outputs.versions != '' && steps.saved-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSIONS: ${{ steps.saved.outputs.versions }}
+        run: |
+          # Quests, trades and NEI ordering from the modpack's tag for the version; items, icons,
+          # recipes and GUI textures from its export. One at a time, to keep the disk free.
+          for v in $VERSIONS; do
+            echo "::group::$v"
+            out="public/data/v/$v"
+            src="../saved/$v"
+            rm -rf "$out" "$src"
+            mkdir -p "$out" "$src"
+            git -c advice.detachedHead=false clone -q --depth 1 --branch "$v" --filter=blob:none --sparse \
+              https://github.com/GTNewHorizons/GT-New-Horizons-Modpack "$src/modpack"
+            git -C "$src/modpack" sparse-checkout set config/betterquesting config/NEI config/vendingmachine
+            gh release download "game-data-$v" -R "$GITHUB_REPOSITORY" -D "$src" \
+              -p export.json.gz -p icons-full.tar.gz -p gui-textures.tar.gz
+            tar -xzf "$src/icons-full.tar.gz" -C "$src"
+            rm "$src/icons-full.tar.gz"
+            QUESTS_REPO=GTNewHorizons/GT-New-Horizons-Modpack \
+            QUESTS_COMMIT=$(git -C "$src/modpack" rev-parse HEAD) \
+            QUESTS_DATE=$(git -C "$src/modpack" log -1 --format=%cI) \
+              npm run data:quests -- "$src/modpack/config/betterquesting/DefaultQuests" "$out/questbook.json"
+            # Only the editor reads the raw files, and saved versions are view-only.
+            rm "$out/quests-raw.json"
+            DAILY_TAG="$v" npm run data:items -- "$src/export.json.gz" "$src/icons" "$out/questbook.json" "$out"
+            if [ -f "$src/gui-textures.tar.gz" ]; then tar -xzf "$src/gui-textures.tar.gz" -C "$out"; fi
+            DAILY_TAG="$v" npm run data:recipes -- "$src/export.json.gz" "$src/icons" "$out/nei" \
+              --ordering "$src/modpack/config/NEI/handlerordering.csv"
+            rm -rf "$src"
+            echo "::endgroup::"
+          done
+
+      - name: Save saved versions
+        if: steps.saved.outputs.versions != '' && steps.saved-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: site/public/data/v
+          key: ${{ steps.saved-cache.outputs.cache-primary-key }}
+
       - name: List versions
         env:
           DAILY_TAG: ${{ steps.gamedata.outputs.tag }}
