@@ -5,11 +5,17 @@ name: Export game data
 # and reports how long each stage took. With "publish", the export and icons replace the
 # assets of this repository's "game-data" release, which the site build reads.
 # The site workflow (site.yml) calls this when a new daily build appears.
+#
+# With "version" (e.g. 2.9.1) it exports that stable release instead: the client from GTNH's
+# downloads, the quests from the modpack's tag, published to the "game-data-<version>" release.
 
 on:
   workflow_call:
     inputs:
       daily_tag:
+        type: string
+        default: ""
+      version:
         type: string
         default: ""
       publish:
@@ -37,6 +43,10 @@ on:
     inputs:
       daily_tag:
         description: "GTNH-Daily-Builds tag to export (empty = latest)"
+        required: false
+        default: ""
+      version:
+        description: "Stable version to export instead of a daily (e.g. 2.9.1)"
         required: false
         default: ""
       publish:
@@ -170,9 +180,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.daily_tag }}
+          VERSION: ${{ inputs.version }}
         run: |
           tag="$INPUT_TAG"
-          if [ -z "$tag" ]; then
+          if [ -n "$VERSION" ]; then
+            tag="$VERSION"
+          elif [ -z "$tag" ]; then
             tag=$(gh release list -R GTNewHorizons/GTNH-Daily-Builds --limit 1 --json tagName --jq '.[0].tagName')
           fi
           echo "Using daily build: $tag"
@@ -183,9 +196,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.daily.outputs.tag }}
+          VERSION: ${{ inputs.version }}
         run: |
           mkdir -p "$WORK/dl" "$WORK/unpacked"
-          gh release download "$TAG" -R GTNewHorizons/GTNH-Daily-Builds -p '*-mmcprism-java17-26.zip' -D "$WORK/dl"
+          if [ -n "$VERSION" ]; then
+            # Stable Prism zips are named after the newest Java they support, which changes over time.
+            got=
+            for java in 17-26 17-25 17-21; do
+              url="https://downloads.gtnewhorizons.com/Multi_mc_downloads/GT_New_Horizons_${VERSION}_Java_${java}.zip"
+              if curl -fsSL --retry 3 -o "$WORK/dl/client.zip" "$url"; then got=$url; break; fi
+            done
+            if [ -z "$got" ]; then
+              echo "::error title=No client::No Java 17+ Prism zip for $VERSION on downloads.gtnewhorizons.com."
+              exit 1
+            fi
+            echo "Client: $got"
+          else
+            gh release download "$TAG" -R GTNewHorizons/GTNH-Daily-Builds -p '*-mmcprism-java17-26.zip' -D "$WORK/dl"
+          fi
           ls -la "$WORK/dl"
           unzip -q "$WORK"/dl/*.zip -d "$WORK/unpacked"
           rm -f "$WORK"/dl/*.zip
@@ -211,10 +239,12 @@ jobs:
 
       - name: List the item stacks the questbook shows
         if: inputs.render_icons
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           # The exporter renders each of these exactly (NBT included) for the site's quest icons,
           # with the items of the vending machine trades the quests unlock.
-          git clone -q --depth 1 --filter=blob:none --sparse \
+          git -c advice.detachedHead=false clone -q --depth 1 --branch "${VERSION:-master}" --filter=blob:none --sparse \
             https://github.com/GTNewHorizons/GT-New-Horizons-Modpack "$WORK/modpack"
           git -C "$WORK/modpack" sparse-checkout set config/betterquesting config/vendingmachine
           node site/scripts/build-quests.ts "$WORK/modpack/config/betterquesting/DefaultQuests" \
@@ -341,7 +371,7 @@ jobs:
           {
             echo "## Game data export"
             echo
-            echo "Daily build: \`$(cat "$out/daily-tag.txt" 2>/dev/null)\`  "
+            echo "Build: \`$(cat "$out/daily-tag.txt" 2>/dev/null)\`  "
             echo "Game exit code: \`${{ steps.run.outputs.exit_code }}\`"
             echo
             echo "| Milestone | Seconds since game launch |"
@@ -514,18 +544,27 @@ jobs:
         if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
         run: |
           json=$(ls "$WORK"/oracle/records/*.json | head -n1)
           gzip -6 -c "$json" > "$WORK/export.json.gz"
           cp "$WORK/out/daily-tag.txt" "$WORK/daily-tag.txt"
           tag=$(cat "$WORK/daily-tag.txt")
-          if ! gh release view game-data -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create game-data -R "$GITHUB_REPOSITORY" --latest=false \
-              --title "Game data" --notes "Exported from GTNH daily build $tag."
+          if [ -n "$VERSION" ]; then
+            release="game-data-$VERSION"
+            title="Game data $VERSION"
+            notes="Exported from GTNH $VERSION."
+          else
+            release=game-data
+            title="Game data"
+            notes="Exported from GTNH daily build $tag."
+          fi
+          if ! gh release view "$release" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$release" -R "$GITHUB_REPOSITORY" --latest=false --title "$title" --notes "$notes"
           fi
           extra=()
           if [ -f "$WORK/gui-textures.tar.gz" ]; then extra+=("$WORK/gui-textures.tar.gz"); fi
-          gh release upload game-data -R "$GITHUB_REPOSITORY" --clobber \
+          gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber \
             "$WORK/export.json.gz" "$WORK/icons-full.tar.gz" "$WORK/daily-tag.txt" "${extra[@]}"
-          gh release edit game-data -R "$GITHUB_REPOSITORY" --notes "Exported from GTNH daily build $tag."
-          echo "Published game data for $tag" >> "$GITHUB_STEP_SUMMARY"
+          gh release edit "$release" -R "$GITHUB_REPOSITORY" --notes "$notes"
+          echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"

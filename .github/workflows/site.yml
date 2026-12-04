@@ -38,6 +38,7 @@ jobs:
     outputs:
       export: ${{ steps.check.outputs.export }}
       tag: ${{ steps.check.outputs.tag }}
+      saved: ${{ steps.saved.outputs.version }}
     steps:
       - name: Compare the newest daily build with the published game data
         id: check
@@ -59,6 +60,29 @@ jobs:
             echo "Published game data: \`$current\`  "
             echo "Run export: \`$export\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check out saved versions list
+        if: github.event_name != 'push'
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: site/saved-versions.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Find a saved version without an export
+        id: saved
+        if: github.event_name != 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # One a day, in the order of saved-versions.json, until each has its game-data release.
+          for v in $(jq -r '.[]' site/saved-versions.json); do
+            if ! gh release view "game-data-$v" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "version=$v" >> "$GITHUB_OUTPUT"
+              echo "Saved version to export: \`$v\`" >> "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+          done
 
   build:
     needs: check
@@ -107,10 +131,23 @@ jobs:
       daily_tag: ${{ needs.check.outputs.tag }}
       publish: true
 
+  export-saved:
+    needs: check
+    if: needs.check.outputs.saved != ''
+    concurrency:
+      group: export-saved
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    uses: ./.github/workflows/export.yml
+    with:
+      version: ${{ needs.check.outputs.saved }}
+      publish: true
+
   rebuild:
     # After the first deployment too, so the one with the new game data is the one that stays.
-    needs: [export, deploy]
-    if: always() && needs.export.result == 'success'
+    needs: [export, export-saved, deploy]
+    if: always() && (needs.export.result == 'success' || needs.export-saved.result == 'success')
     uses: ./.github/workflows/build-site.yml
     with:
       artifact: github-pages-game-data
