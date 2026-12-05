@@ -27,6 +27,7 @@ public final class GtnhCalcOracleMod {
         }
 
         LOG.info("GTNH calculation oracle autorun enabled.");
+        CclWorldGuard.register();
         if (FMLCommonHandler.instance().getSide().isClient()) {
             registerClientAutorunHandler();
         }

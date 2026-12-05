@@ -50,7 +50,7 @@ on:
         required: false
         default: ""
       publish:
-        description: "Replace the game-data release with this export"
+        description: "Publish the export (game-data, or game-data-<version> with a version)"
         type: boolean
         default: false
       render_icons:
