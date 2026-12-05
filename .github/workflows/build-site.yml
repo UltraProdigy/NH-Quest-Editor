@@ -210,6 +210,9 @@ jobs:
           path: site/public/data/v
           key: ${{ steps.saved-cache.outputs.cache-primary-key }}
 
+      - name: Share icons between versions
+        run: npm run data:pool-icons
+
       - name: List versions
         env:
           DAILY_TAG: ${{ steps.gamedata.outputs.tag }}

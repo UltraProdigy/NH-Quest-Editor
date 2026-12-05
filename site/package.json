@@ -17,6 +17,7 @@
     "data:items": "node scripts/build-items.ts",
     "data:recipes": "node scripts/build-recipes.ts",
     "data:versions": "node scripts/build-versions.ts",
+    "data:pool-icons": "node scripts/pool-icons.ts",
     "data:presets": "python3 scripts/extract-bq-presets.py",
     "review": "node scripts/review-pr.ts"
   },

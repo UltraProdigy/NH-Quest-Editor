@@ -3,7 +3,7 @@
 // The index is produced from the game-data export. Without it (or for items the export did not
 // cover) items fall back to their registry name and a placeholder icon.
 
-import { image, dataUrl, fetchJson } from './assets.ts';
+import { image, dataUrl, siteUrl, fetchJson } from './assets.ts';
 import { type Gfx } from './core.ts';
 import { animating } from './frame.ts';
 import { drawString, stringWidth } from './font.ts';
@@ -17,6 +17,8 @@ let index: ItemIndex | null = null;
 let ore: Record<string, string[]> = {};
 let mods: Record<string, string> = {};
 let iconDir = 'icons/';
+/** The icons' folder is in the version's data, or shared by all versions when it starts with "/". */
+const iconUrl = (i: string) => (iconDir.startsWith('/') ? siteUrl(iconDir + i) : dataUrl(iconDir + i));
 
 export async function loadItems() {
   try {
@@ -124,7 +126,7 @@ const iconUrls = new WeakMap<readonly string[], string[]>();
 export function preloadIcons(keys: readonly string[]) {
   let urls = iconUrls.get(keys);
   if (!urls) {
-    urls = [...new Set(keys.map((k) => iconInfo(k)?.i).filter((i): i is string => !!i).map((i) => dataUrl(iconDir + i)))];
+    urls = [...new Set(keys.map((k) => iconInfo(k)?.i).filter((i): i is string => !!i).map(iconUrl))];
     iconUrls.set(keys, urls);
   }
   for (const u of urls) image(u);
@@ -161,7 +163,7 @@ function drawPlaceholder(gfx: Gfx, x: number, y: number, size: number) {
  */
 export function drawItemKey(gfx: Gfx, key: string, x: number, y: number, size = 16, text = '') {
   const info = iconInfo(key);
-  const img = info?.i ? image(dataUrl(iconDir + info.i)) : null;
+  const img = info?.i ? image(iconUrl(info.i)) : null;
   // Exported icons are a 32-unit canvas with the 16-unit item in the middle (room for renders
   // that spill out of their slot), so the slot is the centre half of the image.
   if (img && info) drawIcon(gfx, img, info, x, y, size);
