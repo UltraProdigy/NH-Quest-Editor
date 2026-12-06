@@ -5,7 +5,7 @@ import { loadLang, tr } from './gui/lang.ts';
 import { registerThemes, setTheme, setShowDependencyArrows, type ThemeJson } from './gui/theme.ts';
 import { loadItems } from './gui/items.ts';
 import { fetchJson, resourceUrl, dataUrl } from './gui/assets.ts';
-import { loadVersions, isSnapshot, versionLabel } from './version.ts';
+import { loadVersions, isSnapshot, canChange, versionLabel } from './version.ts';
 import { textLinks, itemLookup } from './gui/widgets.ts';
 import { PopItemList } from './gui/popup.ts';
 import { openLookup, RecipeScreen, type RecipeMode } from './nei/recipeScreen.ts';
@@ -114,7 +114,7 @@ async function start() {
     if (editKey(e)) e.preventDefault();
   }, true);
   // Editing and review work on the latest questbook only; saved versions are view-only.
-  if (!isSnapshot()) {
+  if (canChange()) {
     if (prefs.editMode) void startEditing();
     // Review mode (a modpack pull request); ?pr=<number> in the address starts it.
     installReview(() => host.refresh());
@@ -231,13 +231,13 @@ async function start() {
       host.show(new SearchScreen(lines, arg ?? ''), false);
       return;
     }
-    if (kind === 'edits' && !isSnapshot()) {
+    if (kind === 'edits' && canChange()) {
       const lines = new QuestLinesScreen(null);
       lines.host = host;
       host.show(new EditsScreen(lines), false);
       return;
     }
-    if (kind === 'review' && !isSnapshot()) {
+    if (kind === 'review' && canChange()) {
       const lines = new QuestLinesScreen(null);
       lines.host = host;
       const n = Number(arg);

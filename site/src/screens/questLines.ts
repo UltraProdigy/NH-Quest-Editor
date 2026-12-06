@@ -18,6 +18,7 @@ import { stringWidth, stripFormatting } from '../gui/font.ts';
 import type { Quest, QuestLine } from '../lib/model.ts';
 import { CanvasQuestLine, mapSettings, highlightColor } from './questCanvas.ts';
 import { QuestScreen } from './quest.ts';
+import { canChange } from '../version.ts';
 import { SettingsScreen } from './settings.ts';
 import { SearchScreen } from './search.ts';
 import { loadPrefs, savePrefs } from '../prefs.ts';
@@ -120,7 +121,7 @@ export class QuestLinesScreen extends Screen {
       }),
     );
     // Reviewing a modpack pull request.
-    bg.add(
+    if (canChange()) bg.add(
       new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -56, 32, 16), {
         icon: icon('notice'),
         iconColor: reviewHooks.active() ? pulseColor(staticColor(0xff2f7cf6), WHITE, 2, 0) : null,

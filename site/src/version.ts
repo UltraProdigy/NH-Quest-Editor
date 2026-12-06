@@ -18,6 +18,9 @@ export const version = {
 let assetDomains = new Set<string>();
 
 export const isSnapshot = () => version.id !== 'latest';
+/** Editing and review show only on the dev site (dev.questbook.gtnh.app) and local builds. */
+export const isDevSite = import.meta.env.DEV || /^(dev\.|localhost$|127\.0\.0\.1$)/.test(location.hostname);
+export const canChange = () => isDevSite && !isSnapshot();
 export const dataDir = () => (isSnapshot() ? `data/v/${version.id}/` : 'data/latest/');
 export const versionAssets = (domain: string) => assetDomains.has(domain);
 export const versionLabel = () => version.list.find((v) => v.id === version.id)?.label ?? version.id;

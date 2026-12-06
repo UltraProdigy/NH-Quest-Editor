@@ -14,7 +14,7 @@ import { editing, startEditing, stopEditing } from '../edit/session.ts';
 import { EditsScreen } from './edits.ts';
 import { reviewHooks } from '../review/hooks.ts';
 import { PopContextMenu } from '../gui/popup.ts';
-import { version, isSnapshot, versionLabel, switchVersion } from '../version.ts';
+import { version, isSnapshot, isDevSite, canChange, versionLabel, switchVersion } from '../version.ts';
 
 const STATES: [QuestState, string][] = [
   ['UNLOCKED', 'Unlocked'],
@@ -97,7 +97,7 @@ export class SettingsScreen extends Screen {
         prefs.markHidden = mapSettings.markHidden;
       },
     );
-    if (!isSnapshot()) row(
+    if (canChange()) row(
       () => `Edit mode: ${editing.loading ? 'loading...' : editing.on ? tr('gui.yes') : tr('gui.no')}`,
       () => {
         prefs.editMode = !editing.on;
@@ -106,7 +106,7 @@ export class SettingsScreen extends Screen {
       },
     ).tooltipLines = ['Change the questbook here and download the changes', 'for a pull request. Edits are saved in this browser.'];
     if (editing.on) row(() => 'Edits...', () => this.host.show(new EditsScreen(this)));
-    if (!isSnapshot()) row(() => (reviewHooks.active() ? `Reviewing: ${reviewHooks.label()}...` : 'Review a pull request...'), () => reviewHooks.open(this)).tooltipLines = [
+    if (canChange()) row(() => (reviewHooks.active() ? `Reviewing: ${reviewHooks.label()}...` : 'Review a pull request...'), () => reviewHooks.open(this)).tooltipLines = [
       'See what a modpack pull request changes in the',
       'questbook, with a checkbox for every change.',
     ];
@@ -114,7 +114,7 @@ export class SettingsScreen extends Screen {
     const src = book.source;
     const game = itemIndexSource();
     const info = [
-      ...(isSnapshot() ? [`Saved version ${versionLabel()}: view only. Editing and review use the latest.`, ''] : []),
+      ...(isSnapshot() && isDevSite ? [`Saved version ${versionLabel()}: view only. Editing and review use the latest.`, ''] : []),
       `Quests: ${src.repo}${src.commit ? ` @ ${src.commit.slice(0, 7)}` : ''}${src.date ? ` (${src.date.slice(0, 10)})` : ''}`,
       hasItemIndex() ? `Items and icons: ${game?.dailyTag ?? 'unknown build'}` : 'Items and icons: not available yet',
       '',
