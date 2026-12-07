@@ -20,6 +20,7 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-24.04
+    environment: cloudflare
     concurrency:
       group: cloudflare-deploy
       cancel-in-progress: false
