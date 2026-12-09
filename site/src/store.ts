@@ -18,6 +18,7 @@ export function setQuestbook(b: QuestbookData) {
   dependants.clear();
   linesOf.clear();
   nbtFluids = null;
+  nbtSpecies = null;
   for (const q of Object.values(book.quests)) {
     for (const [pre] of q.pre) {
       const list = dependants.get(pre) ?? [];
@@ -59,27 +60,42 @@ export const linesContaining = (id: string) => linesOf.get(id) ?? [];
 export const isInAnyLine = (id: string) => (linesOf.get(id)?.length ?? 0) > 0;
 
 /**
- * The fluid a quest item stack keeps in its NBT ("Fluid", as fluid containers store it), by stack
- * key. Built on first use.
+ * What quest item stacks keep in their NBT, by stack key: the fluid ("Fluid", as fluid containers
+ * store it) and the species of Forestry individuals (the genome's first chromosome). Built on
+ * first use.
  */
 let nbtFluids: Map<string, string> | null = null;
-export function questNbtFluid(key: string): string | undefined {
-  if (!nbtFluids) {
-    nbtFluids = new Map();
-    const walk = (v: unknown) => {
-      if (Array.isArray(v)) return v.forEach(walk);
-      if (!v || typeof v !== 'object') return;
-      const o = v as Record<string, unknown>;
-      if (typeof o.k === 'string' && o.nbt && typeof o.nbt === 'object') {
-        const f = (o.nbt as Record<string, unknown>).Fluid as Record<string, unknown> | undefined;
-        const name = f && (f.FluidName ?? f.fluid);
-        if (typeof name === 'string' && name) nbtFluids!.set(o.k, name);
+let nbtSpecies: Map<string, string> | null = null;
+function readStackNbt() {
+  const fluids = (nbtFluids = new Map());
+  const species = (nbtSpecies = new Map());
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (!v || typeof v !== 'object') return;
+    const o = v as Record<string, unknown>;
+    if (typeof o.k === 'string' && o.nbt && typeof o.nbt === 'object') {
+      const nbt = o.nbt as Record<string, unknown>;
+      const f = nbt.Fluid as Record<string, unknown> | undefined;
+      const name = f && (f.FluidName ?? f.fluid);
+      if (typeof name === 'string' && name) fluids.set(o.k, name);
+      const chromosomes = (nbt.Genome as Record<string, unknown> | undefined)?.Chromosomes;
+      if (Array.isArray(chromosomes)) {
+        const first = chromosomes.find((c) => c && typeof c === 'object' && Number((c as Record<string, unknown>).Slot) === 0);
+        const uid = first && (first as Record<string, unknown>).UID0;
+        if (typeof uid === 'string' && uid) species.set(o.k, uid);
       }
-      for (const k in o) if (k !== 'nbt') walk(o[k]);
-    };
-    walk(book.quests);
-  }
-  return nbtFluids.get(key);
+    }
+    for (const k in o) if (k !== 'nbt') walk(o[k]);
+  };
+  walk(book.quests);
+}
+export function questNbtFluid(key: string): string | undefined {
+  if (!nbtFluids) readStackNbt();
+  return nbtFluids!.get(key);
+}
+export function questNbtSpecies(key: string): string | undefined {
+  if (!nbtSpecies) readStackNbt();
+  return nbtSpecies!.get(key);
 }
 
 /** A quest property with the database default applied. */

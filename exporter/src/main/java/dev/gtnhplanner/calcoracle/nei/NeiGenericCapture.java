@@ -67,6 +67,12 @@ import dev.gtnhplanner.calcoracle.icons.PngWriter;
  * mob is rendered separately at a higher resolution, at a few turns of its body and head, into one
  * sheet per mob ("mob" on the recipe, "mobs" and mobPreview()), and left out of the background.
  *
+ * BeeBetterAtBees' Bee Breeding Tree is no TemplateRecipeHandler either, but answers the same
+ * calls. Its lines and chance labels are read from the tree's nodes instead of pictured (the
+ * pictures are at GUI scale 1, too coarse for its small labels), and which recipes NEI lists for an
+ * item's usages is asked of the handler for every stack the trees show, since a tree shows more
+ * bees than the mutation it is for (usages, "u" on the recipe).
+ *
  * NEI Custom Diagram's groups are not TemplateRecipeHandlers and draw their items themselves; the
  * ones named in DIAGRAM_GROUPS (World-Gen Loot: the dungeon and structure chest loot tables) are
  * captured from their diagrams instead: slots with their components and tooltips, the layout as
@@ -88,8 +94,12 @@ public final class NeiGenericCapture {
         "codechicken.nei.recipe.ProfilerRecipeHandler",
         "bq_standard.integration.nei.QuestRecipeHandler",
         "blockrenderer6343.integration.structurelib.StructureCompatNEIHandler",
-        "blockrenderer6343.integration.gregtech.GTNEIMultiblockHandler",
-        "hellfirepvp.beebetteratbees.client.gui.BBABGuiRecipeTreeHandler"));
+        "blockrenderer6343.integration.gregtech.GTNEIMultiblockHandler"));
+
+    /** BeeBetterAtBees' tree tab: not a TemplateRecipeHandler, captured all the same. */
+    private static final String BEE_TREE = "hellfirepvp.beebetteratbees.client.gui.BBABGuiRecipeTreeHandler";
+    /** Handlers whose usages are asked of NEI stack by stack rather than read off the ingredients. */
+    private static final Set<String> USAGES_BY_LOOKUP = new HashSet<String>(Arrays.asList(BEE_TREE));
 
     /** NEI Custom Diagram groups captured from their diagrams; gtnh.oracle.neiDiagramGroups adds more (comma separated ids). */
     private static final Set<String> DIAGRAM_GROUPS = new HashSet<String>(Arrays.asList(
@@ -164,7 +174,8 @@ public final class NeiGenericCapture {
         int index = 0;
         for (Object handler : iterable(staticField("codechicken.nei.recipe.GuiCraftingRecipe", "craftinghandlers"))) {
             String name = handler.getClass().getName();
-            boolean generic = template != null && template.isInstance(handler) && !SKIPPED.contains(name) && !isPorted(handler);
+            boolean generic = (template != null && template.isInstance(handler) || BEE_TREE.equals(name))
+                && !SKIPPED.contains(name) && !isPorted(handler);
             if (generic || isCapturedDiagramGroup(handler)) {
                 out.add(new Object[] { Integer.valueOf(index), handler });
             }
@@ -238,6 +249,7 @@ public final class NeiGenericCapture {
             int n = number(call(loaded, "numRecipes"), 0);
             if (n > 0) {
                 out.put("mode", "all");
+                Map<String, Object> captured = new HashMap<String, Object>();
                 for (int r = 0; r < n && r < MAX_RECIPES; r++) {
                     if (System.currentTimeMillis() > deadline) {
                         out.put("truncated", Boolean.TRUE);
@@ -246,7 +258,11 @@ public final class NeiGenericCapture {
                     Map<String, Object> recipe = recipe(loaded, r, canvas, failures);
                     if (recipe != null) {
                         recipes.add(recipe);
+                        captured.put(signature(loaded, r), recipe);
                     }
+                }
+                if (USAGES_BY_LOOKUP.contains(className)) {
+                    usages(handler, loaded, n, captured, deadline, out);
                 }
             } else {
                 // Handlers that only answer item lookups: ask for every item of NEI's list, and keep
@@ -304,11 +320,22 @@ public final class NeiGenericCapture {
         return out;
     }
 
-    /** TemplateRecipeHandler.getAllRecipeHandler, or a new instance asked for its own overlay id. */
+    /**
+     * TemplateRecipeHandler.getAllRecipeHandler, or a new instance asked for its own overlay id. A
+     * handler that is no TemplateRecipeHandler is asked for "all", as NEI's "all recipes" does.
+     */
     private Object loadAll(Object handler) {
         Object all = call(handler, "getAllRecipeHandler");
         if (number(call(all, "numRecipes"), 0) > 0) {
             return all;
+        }
+        Class<?> template = classOrNull("codechicken.nei.recipe.TemplateRecipeHandler");
+        Method get = method(handler, "getRecipeHandler", String.class, Object[].class);
+        if (template != null && !template.isInstance(handler) && get != null) {
+            try {
+                return get.invoke(handler, "all", new Object[0]);
+            } catch (Throwable ignored) {
+            }
         }
         Object fresh = call(handler, "newInstance");
         Object id = call(handler, "getOverlayIdentifier");
@@ -384,10 +411,11 @@ public final class NeiGenericCapture {
         }
         recorder.lines.clear();
         List<Object> text = new ArrayList<Object>();
+        final boolean treeNodes = treeNodes(cached, out, text, realFont);
         try {
             mc.fontRenderer = recorder;
             setStatic("codechicken.lib.gui.GuiDraw", "fontRenderer", recorder);
-            Field ticks = cycleTicks(h);
+            Field ticks = treeNodes ? null : cycleTicks(h);
             if (!animProbed) {
                 animProbed = true;
                 if (ticks != null) {
@@ -427,12 +455,15 @@ public final class NeiGenericCapture {
                 }
             });
             addText(text, recorder, 0);
-            byte[] front = canvas.render(() -> call(h, "drawForeground", Integer.valueOf(r)));
-            if (animBox != null) {
-                cut(front, canvas.width, animBox, false);
+            int fg = -1;
+            if (!treeNodes) {
+                byte[] front = canvas.render(() -> call(h, "drawForeground", Integer.valueOf(r)));
+                if (animBox != null) {
+                    cut(front, canvas.width, animBox, false);
+                }
+                fg = canvas.store(front);
+                addText(text, recorder, 1);
             }
-            int fg = canvas.store(front);
-            addText(text, recorder, 1);
             if (bg >= 0) out.put("bg", Integer.valueOf(bg));
             if (fg >= 0) out.put("fg", Integer.valueOf(fg));
         } catch (Throwable t) {
@@ -445,6 +476,97 @@ public final class NeiGenericCapture {
             out.put("t", text);
         }
         return out;
+    }
+
+    /**
+     * The Bee Breeding Tree's foreground (CachedBeeMutationTree.getMutationNodesToRender): its lines
+     * ("ln": x1, y1, x2, y2, ARGB, width in screen pixels) and chance labels (text drawn at 0.65
+     * scale, with the conditions as the label's tooltip in "tp": x, y, w, h, lines). False for
+     * recipes without such nodes, which are pictured as usual.
+     */
+    private static boolean treeNodes(Object cached, Map<String, Object> out, List<Object> text, FontRenderer font) {
+        Object nodes = call(cached, "getMutationNodesToRender");
+        if (!(nodes instanceof List)) return false;
+        List<Object> lines = new ArrayList<Object>();
+        List<Object> tips = new ArrayList<Object>();
+        for (Object node : (List<?>) nodes) {
+            String kind = node.getClass().getSimpleName();
+            if ("LineNode".equals(kind)) {
+                Object c = field(node, "color");
+                int rgb = c instanceof java.awt.Color ? ((java.awt.Color) c).getRGB() & 0xFFFFFF : 0;
+                lines.add(Arrays.asList(
+                    round(field(node, "lx")), round(field(node, "ly")), round(field(node, "hx")), round(field(node, "hy")),
+                    Integer.valueOf(0x7F000000 | rgb), Integer.valueOf(3)));
+            } else if ("ChanceInfoNode".equals(kind)) {
+                int x = number(field(node, "x"), 0), y = number(field(node, "y"), 0);
+                String label = String.valueOf(field(node, "displayString"));
+                Object c = field(node, "drawColor");
+                int color = c instanceof java.awt.Color ? ((java.awt.Color) c).getRGB() : 0;
+                // renderNode: translate to (x + 8, y + 1), scale 0.65, GuiDraw.drawStringC.
+                float k = 0.65F;
+                text.add(Arrays.asList(
+                    label, round(Float.valueOf(x + 8 - k * (font.getStringWidth(label) / 2))), Integer.valueOf(y + 1),
+                    Integer.valueOf(color), Integer.valueOf(0), Integer.valueOf(1), Float.valueOf(k)));
+                List<Object> info = new ArrayList<Object>();
+                for (Object l : iterable(field(node, "infoLines"))) info.add(String.valueOf(l));
+                if (!info.isEmpty()) {
+                    tips.add(Arrays.asList(Integer.valueOf(x), Integer.valueOf(y + 1), Integer.valueOf(16), Integer.valueOf(5), info));
+                }
+            }
+        }
+        if (!lines.isEmpty()) out.put("ln", lines);
+        if (!tips.isEmpty()) out.put("tp", tips);
+        return true;
+    }
+
+    private static Object round(Object v) {
+        if (!(v instanceof Number)) return Integer.valueOf(0);
+        double d = Math.round(((Number) v).doubleValue() * 100) / 100.0;
+        return d == Math.rint(d) ? (Object) Integer.valueOf((int) d) : (Object) Double.valueOf(d);
+    }
+
+    /**
+     * NEI's usages of the captured recipes ("u": the items each is listed for): every distinct stack
+     * the recipes show is looked up with getUsageHandler, as NEI does when asked for its uses.
+     */
+    private void usages(Object handler, Object loaded, int n, Map<String, Object> captured, long deadline, Map<String, Object> out) {
+        Method lookup = method(handler, "getUsageHandler", String.class, Object[].class);
+        if (lookup == null) return;
+        for (Object recipe : captured.values()) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> m = (Map<String, Object>) recipe;
+            listOf(m, "u");
+        }
+        Set<String> asked = new HashSet<String>();
+        for (int r = 0; r < n && r < MAX_RECIPES; r++) {
+            for (Object p : iterable(call(loaded, "getIngredientStacks", Integer.valueOf(r)))) {
+                for (Object o : iterable(field(p, "items"))) {
+                    if (!(o instanceof ItemStack) || !asked.add(stackKey((ItemStack) o))) continue;
+                    if (System.currentTimeMillis() > deadline) {
+                        // Part of the usages would be wrong: the site falls back to the ingredients.
+                        warn(String.valueOf(out.get("index")) + ": no time left for the usages");
+                        for (Object recipe : captured.values()) ((Map<?, ?>) recipe).remove("u");
+                        return;
+                    }
+                    ItemStack stack = (ItemStack) o;
+                    Object h;
+                    try {
+                        h = lookup.invoke(handler, "item", new Object[] { stack });
+                    } catch (Throwable t) {
+                        continue;
+                    }
+                    int id = itemId(stack);
+                    int count = number(call(h, "numRecipes"), 0);
+                    for (int u = 0; u < count && id >= 0; u++) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> recipe = (Map<String, Object>) captured.get(signature(h, u));
+                        if (recipe == null) continue;
+                        List<Object> list = listOf(recipe, "u");
+                        if (!list.contains(Integer.valueOf(id))) list.add(Integer.valueOf(id));
+                    }
+                }
+            }
+        }
     }
 
     /** Text lines: [text, x, y, colour, shadow, layer (0 background, 1 foreground)]. */

@@ -20,6 +20,7 @@ let fuels: number[] = [];
 let pics: [number, number, number, number][] = [];
 let mobPreview: MobPreview | null = null;
 let keyIndex = new Map<string, number>();
+let speciesByKey = new Map<string, string>();
 /** Ore names each item belongs to (only names some recipe uses). */
 let oreOf = new Map<number, number[]>();
 let loading: Promise<boolean> | null = null;
@@ -38,6 +39,7 @@ export function loadNei(): Promise<boolean> {
       pics = hs.pics ?? [];
       mobPreview = hs.mob ?? null;
       keyIndex = new Map(it.keys.map((k, i) => [k, i]));
+      speciesByKey = new Map(Object.entries(it.species ?? {}).map(([i, sp]) => [it.keys[Number(i)], sp]));
       itemFallback.draw = drawNeiKey;
       itemFallback.name = (key) => {
         const i = itemIndexOf(key);
@@ -186,6 +188,18 @@ const baseKey = (key: string) => key.replace(/#.*$/, '');
  */
 export const nbtFluidOf = { get: (_key: string): string | undefined => undefined };
 
+/** The species of a Forestry individual among the quest stacks, by key. Installed by main.ts. */
+export const nbtSpeciesOf = { get: (_key: string): string | undefined => undefined };
+
+/**
+ * Where an item's recipes are indexed: bees, saplings and butterflies by species, as NEI's
+ * breeding handlers match them; anything else by registry name and meta.
+ */
+function indexKey(key: string): string {
+  const species = speciesByKey.get(key) ?? (key.includes('#') ? nbtSpeciesOf.get(key) : undefined);
+  return species ? `species:${species}` : baseKey(key);
+}
+
 /**
  * BetterQuesting's tab (handler kind "quest"): its recipes are the quests that give (made) or ask
  * for (used) an item, built from the questbook by quests.ts, which installs these.
@@ -229,8 +243,10 @@ async function related(key: string, e: NeiIndexShard[string] | undefined, kind: 
 export async function recipesFor(key: string): Promise<HandlerRecipes[]> {
   if (!(await loadNei())) return [];
   const m = new Map<number, Set<number> | null>();
-  const e = await entry(baseKey(key));
+  const ik = indexKey(key);
+  const e = await entry(ik);
   merge(m, e?.m);
+  if (ik !== baseKey(key)) merge(m, (await entry(baseKey(key)))?.m);
   for (const r of await Promise.all((await related(key, e, 'gm')).map(entry))) merge(m, r?.m, true);
   await addQuests(m, key, 'made');
   return finish(m);
@@ -244,9 +260,12 @@ export async function usagesFor(key: string): Promise<HandlerRecipes[]> {
   if (!(await loadNei())) return [];
   const base = baseKey(key);
   const m = new Map<number, Set<number> | null>();
-  const e = await entry(base);
-  for (const h of e?.c ?? []) m.set(h, null);
+  const ik = indexKey(key);
+  const e = await entry(ik);
+  const plain = ik === base ? undefined : await entry(base);
+  for (const h of [...(e?.c ?? []), ...(plain?.c ?? [])]) m.set(h, null);
   merge(m, e?.u);
+  merge(m, plain?.u);
   for (const r of await Promise.all((await related(key, e, 'gu')).map(entry))) merge(m, r?.u, true);
   const idx = keyIndex.get(base);
   if (idx !== undefined) {

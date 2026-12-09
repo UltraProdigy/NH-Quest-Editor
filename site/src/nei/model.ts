@@ -48,8 +48,12 @@ export interface NeiRecipe {
   x?: string[];
   /** Generic handlers: the positioned stacks. */
   ps?: GenericStack[];
-  /** Generic handlers: text the handler draws, [text, x, y, colour, shadow, layer 0 back / 1 front]. */
-  tx?: [string, number, number, number, number, number][];
+  /** Generic handlers: text the handler draws, [text, x, y, colour, shadow, layer 0 back / 1 front, scale]. */
+  tx?: [string, number, number, number, number, number, number?][];
+  /** Generic handlers: lines drawn over the stacks, [x1, y1, x2, y2, ARGB, width in screen pixels]. */
+  ln?: [number, number, number, number, number, number][];
+  /** Generic handlers: areas with a tooltip of their own, [x, y, w, h, lines]. */
+  tp?: [number, number, number, number, string[]][];
   /** Generic handlers: pictures (NeiHandlers.pics) drawn under and over the stacks. */
   bg?: number;
   fg?: number;
@@ -99,6 +103,8 @@ export interface NeiItems {
   ore: [name: string, members: number[]][];
   /** NEI's fluid display stacks: the fluid each shows ("fluid:name"), by item index. */
   fluid?: Record<number, string>;
+  /** Forestry individuals: the species in their genome, by item index (looked up as "species:<uid>"). */
+  species?: Record<number, string>;
 }
 
 /** A ModularUI drawable the exporter read: a texture (or part of one), or just its class. */

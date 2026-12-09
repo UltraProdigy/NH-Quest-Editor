@@ -111,12 +111,19 @@ function drawGenericLayer(gfx: Gfx, h: NeiHandler, r: NeiRecipe, x: number, y: n
     const p = h.anim.pics[k];
     if (p !== undefined && p >= 0) picture(gfx, p, x, y);
   }
-  for (const [text, tx, ty, color, shadow, l] of r.tx ?? []) {
+  for (const [text, tx, ty, color, shadow, l, k] of r.tx ?? []) {
     if (l !== layer) continue;
     // FontRenderer.drawString: a colour without alpha bits is drawn opaque.
     const c = (color & 0xfc000000) === 0 ? (color | 0xff000000) >>> 0 : color >>> 0;
-    drawString(gfx, text, x + tx, y + ty, c, !!shadow);
+    if (k && k !== 1) {
+      gfx.push();
+      gfx.translate(x + tx, y + ty);
+      gfx.scale(k);
+      drawString(gfx, text, 0, 0, c, !!shadow);
+      gfx.pop();
+    } else drawString(gfx, text, x + tx, y + ty, c, !!shadow);
   }
+  if (layer === 1) for (const [x1, y1, x2, y2, argb, w] of r.ln ?? []) gfx.line(x + x1, y + y1, x + x2, y + y2, w, argb >>> 0);
 }
 
 /** Height of recipe `index` (IRecipeHandler.getRecipeHeight), without the handler's yShift. */

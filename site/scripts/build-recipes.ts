@@ -12,7 +12,8 @@
 // - recipes/<n>.json: the recipes, a few hundred kilobytes per file, each holding a run of one
 //   handler's recipes.
 // - index/<n>.json: per item key, which recipes make it ("made by") and use it ("used in"),
-//   sharded by a hash of the key.
+//   sharded by a hash of the key. Forestry bees, saplings and butterflies are indexed by species
+//   ("species:<uid>"), as NEI's breeding handlers look them up.
 // - icons/<n>.png: the item icons, shrunk to the smallest size that loses nothing and packed into
 //   768 px sheets (3x3 icons of 256 px, 6x6 of 128 px, and so on).
 // - list.json: NEI's item list in its order with its collapsible groups (newer exports only).
@@ -133,17 +134,23 @@ interface GenericStackExport {
   name?: string;
   d?: number;
 }
-type GenericText = [text: string, x: number, y: number, color: number, shadow: number, layer: number];
+type GenericText = [text: string, x: number, y: number, color: number, shadow: number, layer: number, scale?: number];
 interface GenericRecipeExport {
   s?: GenericStackExport[];
   t?: GenericText[];
   bg?: number;
   fg?: number;
   for?: number[];
+  /** The items NEI lists this recipe for as a usage, when not just its ingredients. */
+  u?: number[];
   /** getRecipeHeight, when not the handler's height. */
   h?: number;
   /** MobsInfo: the mob's sheet (GenericExport.mobs). */
   mob?: number;
+  /** Lines the handler draws: x1, y1, x2, y2, ARGB, width in screen pixels. */
+  ln?: [number, number, number, number, number, number][];
+  /** Areas with a tooltip: x, y, w, h, lines. */
+  tp?: [number, number, number, number, string[]][];
 }
 interface GenericHandlerExport {
   index: number;
@@ -177,6 +184,20 @@ const items = new Map<string, ItemRec>();
 const byRegistry = new Map<string, Set<string>>();
 const nbtHash = (nbt: string) => createHash('sha1').update(nbt).digest('hex').slice(0, 8);
 
+/**
+ * Forestry individuals (bees, saplings, pollen, butterflies) by the species in their genome: NEI's
+ * breeding handlers find them by species, whatever else their NBT holds (a mate, analysis).
+ */
+const speciesOf = new Map<string, string>();
+function genomeSpecies(nbt: string): string | undefined {
+  const at = nbt.indexOf('Genome:{Chromosomes:[');
+  if (at < 0) return undefined;
+  for (const m of nbt.slice(at, nbt.indexOf(']', at)).matchAll(/\{([^{}]*)\}/g)) {
+    if (/(^|,)Slot:0b(,|$)/.test(m[1])) return /(?:^|,)UID0:"([^"]+)"/.exec(m[1])?.[1];
+  }
+  return undefined;
+}
+
 /** Key of an item or fluid resource; registers it. Wildcard metas register nothing. */
 function itemKeyOf(r: Res): string | null {
   if (r.kind === 'fluid') {
@@ -197,6 +218,8 @@ function itemKeyOf(r: Res): string | null {
       key, name: r.displayName ?? key, mod: r.modId ?? reg.slice(0, reg.indexOf(':')), icon: r.icon,
       ...(key !== base ? { nbt: r.nbt } : {}),
     });
+    const species = key !== base ? genomeSpecies(r.nbt!) : undefined;
+    if (species) speciesOf.set(key, species);
     let set = byRegistry.get(reg);
     if (!set) byRegistry.set(reg, (set = new Set()));
     set.add(key);
@@ -204,6 +227,11 @@ function itemKeyOf(r: Res): string | null {
   return key;
 }
 const baseKey = (key: string) => key.replace(/#.*$/, '');
+/** The key recipes are indexed under: Forestry individuals by species, everything else without its NBT. */
+const indexKey = (key: string) => {
+  const species = speciesOf.get(key);
+  return species ? `species:${species}` : baseKey(key);
+};
 
 // Slots are collected with item keys first and numbered once every item is known.
 type KSlot = { k?: string[]; o?: string; n?: number; c?: number; nc?: 1; p?: number };
@@ -252,8 +280,11 @@ type KRecipe =
       bg?: number;
       fg?: number;
       for?: string[];
+      use?: string[];
       rh?: number;
       mob?: number;
+      ln?: [number, number, number, number, number, number][];
+      tp?: [number, number, number, number, string[]][];
     };
 
 interface KHandler {
@@ -520,6 +551,9 @@ function genericRecipe(r: GenericRecipeExport): KRecipe {
   if (r.bg !== undefined) out.bg = r.bg;
   if (r.fg !== undefined) out.fg = r.fg;
   if (r.for?.length) out.for = r.for.map((i) => genericKeys[i]).filter((k): k is string => !!k);
+  if (r.u) out.use = r.u.map((i) => genericKeys[i]).filter((k): k is string => !!k);
+  if (r.ln?.length) out.ln = r.ln;
+  if (r.tp?.length) out.tp = r.tp;
   if (r.h) out.rh = r.h;
   if (r.mob !== undefined && genericExport?.mobs?.[r.mob]) out.mob = r.mob;
   return out;
@@ -719,6 +753,8 @@ function numberRecipe(r: KRecipe, amperage = 1): NeiRecipe {
       if (r.bg !== undefined) g.bg = pictureNo(r.bg);
       if (r.fg !== undefined) g.fg = pictureNo(r.fg);
       if (r.mob !== undefined) g.mob = mobNo(r.mob);
+      if (r.ln) g.ln = r.ln;
+      if (r.tp) g.tp = r.tp;
       return g;
     }
   }
@@ -763,10 +799,10 @@ function addRef(key: string, kind: 'm' | 'u', h: number, recipe: number) {
 }
 function slotKeys(s: Slot | null): string[] {
   if (s === null || s === -1) return [];
-  if (typeof s === 'number') return [baseKey(keys[s])];
+  if (typeof s === 'number') return [indexKey(keys[s])];
   const out: string[] = [];
   if (s.o !== undefined) out.push(`ore:${oreList[s.o]}`);
-  if (s.i !== undefined) for (const i of typeof s.i === 'number' ? [s.i] : s.i) out.push(baseKey(keys[i]));
+  if (s.i !== undefined) for (const i of typeof s.i === 'number' ? [s.i] : s.i) out.push(indexKey(keys[i]));
   return out;
 }
 
@@ -803,14 +839,16 @@ allHandlers.forEach((h, hi) => {
     // when there is none; ingredients are used. Handlers captured item by item know exactly which
     // items each recipe was shown for.
     let madeKeys: string[] | null = null;
+    let usedKeys: string[] | null = null;
     if (n.ps) {
       const results = n.ps.filter((p) => p.r === 1);
       made.push(...(results.length ? results : n.ps.filter((p) => p.r === 2)).map((p) => p.s));
       used.push(...n.ps.filter((p) => p.r === 0).map((p) => p.s));
-      if (r.t === 'generic' && r.for?.length) madeKeys = r.for.map(baseKey);
+      if (r.t === 'generic' && r.for?.length) madeKeys = r.for.map(indexKey);
+      if (r.t === 'generic' && r.use) usedKeys = r.use.map(indexKey);
     }
     for (const k of new Set(madeKeys ?? made.flatMap(slotKeys))) addRef(k, 'm', hi, ri);
-    for (const k of new Set(used.flatMap(slotKeys))) addRef(k, 'u', hi, ri);
+    for (const k of new Set(usedKeys ?? used.flatMap(slotKeys))) addRef(k, 'u', hi, ri);
   });
   flush();
   const cats = h.catalysts.map(numberSlot).filter((s) => s !== -1);
@@ -1213,6 +1251,9 @@ const itemsOut: NeiItems = {
   icons: iconOf,
   sheets: sheetSizes,
   ...(fluidOf.size ? { fluid: Object.fromEntries([...fluidOf].map(([k, f]) => [indexOf.get(k)!, f])) } : {}),
+  ...(speciesOf.size
+    ? { species: Object.fromEntries([...speciesOf].filter(([k]) => indexOf.has(k)).map(([k, sp]) => [indexOf.get(k)!, sp])) }
+    : {}),
   ore: oreList.map((n) => [n, (oreMembers.get(n) ?? []).map((k) => indexOf.get(k)).filter((i): i is number => i !== undefined)]),
 };
 writeFileSync(join(outDir, 'items.json'), JSON.stringify(itemsOut));

@@ -11,8 +11,8 @@ import { PopItemList } from './gui/popup.ts';
 import { openLookup, RecipeScreen, type RecipeMode } from './nei/recipeScreen.ts';
 import { NeiInventoryScreen } from './nei/inventoryScreen.ts';
 import { splitString, plainText, setForceMonochrome } from './gui/text.ts';
-import { loadQuestbook, loadVending, quest as getQuest, fullId, linesContaining, view, questNbtFluid, type QuestState } from './store.ts';
-import { nbtFluidOf, questTab, loadNei, itemIndexOf, itemKeyAt } from './nei/data.ts';
+import { loadQuestbook, loadVending, quest as getQuest, fullId, linesContaining, view, questNbtFluid, questNbtSpecies, type QuestState } from './store.ts';
+import { nbtFluidOf, nbtSpeciesOf, questTab, loadNei, itemIndexOf, itemKeyAt } from './nei/data.ts';
 import { toggleItem } from './nei/bookmarks.ts';
 import { installQuestTab } from './nei/quests.ts';
 import { QuestLinesScreen } from './screens/questLines.ts';
@@ -145,6 +145,7 @@ async function start() {
 
   // NEI: left click on an item shows its recipes, right click its uses.
   nbtFluidOf.get = questNbtFluid;
+  nbtSpeciesOf.get = questNbtSpecies;
   itemLookup.open = (key, mode) => {
     if (host.screen) void openLookup(host.screen, key, mode);
   };

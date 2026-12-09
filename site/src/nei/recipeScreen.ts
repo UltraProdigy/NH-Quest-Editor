@@ -308,6 +308,20 @@ export class RecipeScreen extends Screen {
     return null;
   }
 
+  /** A generic handler's own tooltip for the area under the mouse (IRecipeHandler.handleTooltip). */
+  private areaTooltip(mx: number, my: number): string[] | null {
+    const h = this.handler();
+    if (h?.kind !== 'generic') return null;
+    for (const p of this.placed()) {
+      const rec = getRecipe(this.list[this.type].handler, p.recipe);
+      const oy = p.y + h.yShift;
+      for (const [x, y, w, hh, lines] of rec?.tp ?? []) {
+        if (mx >= p.x + x && mx <= p.x + x + w && my >= oy + y && my <= oy + y + hh) return lines;
+      }
+    }
+    return null;
+  }
+
   /** The stack under the mouse: in a recipe or in the catalyst panel. */
   private hovered(mx: number, my: number): { item: number; ps?: PlacedSlot; h?: NeiHandler; px?: number; py?: number } | null {
     const h = this.handler();
@@ -639,6 +653,8 @@ export class RecipeScreen extends Screen {
       lines[0] += LINESPACE;
       return lines;
     }
+    const areaTip = this.areaTooltip(mx, my);
+    if (areaTip) return areaTip;
     for (const { i, r } of this.tabs()) {
       if (inside(r, mx, my)) {
         const h = handlerList()[this.list[i].handler];
