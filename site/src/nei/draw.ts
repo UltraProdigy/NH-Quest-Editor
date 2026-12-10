@@ -85,32 +85,97 @@ export function tooltipBox(gfx: Gfx, x: number, y: number, w: number, h: number)
 
 /**
  * DrawableResource.draw with slices: corners as they are, edges and middle tiled. (u, v, tw, th)
- * is the source in texture units and `k` texture pixels per unit.
+ * is the source in texture units and `k` texture pixels per unit. `b` is the border on every
+ * side, or [left, top, right, bottom].
  */
 export function nineSlice(
   gfx: Gfx, img: CanvasImageSource, u: number, v: number, tw: number, th: number, k: number,
-  x: number, y: number, w: number, h: number, b: number,
+  x: number, y: number, w: number, h: number, b: number | readonly [number, number, number, number], argb = 0xffffffff,
 ) {
-  const mw = tw - 2 * b, mh = th - 2 * b;
-  const iw = w - 2 * b, ih = h - 2 * b;
+  const [bl, bt, br, bb] = typeof b === 'number' ? [b, b, b, b] : b;
+  const mw = tw - bl - br, mh = th - bt - bb;
+  const iw = w - bl - br, ih = h - bt - bb;
   if (mw <= 0 || mh <= 0 || iw <= 0 || ih <= 0) return;
-  const blit = (sx: number, sy: number, sw: number, sh: number, dx: number, dy: number) =>
-    gfx.image(img, (u + sx) * k, (v + sy) * k, sw * k, sh * k, dx, dy, sw, sh);
+  const blit = (sx: number, sy: number, sw: number, sh: number, dx: number, dy: number) => {
+    if (sw > 0 && sh > 0) gfx.image(img, (u + sx) * k, (v + sy) * k, sw * k, sh * k, dx, dy, sw, sh, argb);
+  };
   for (let ox = 0; ox < iw; ox += mw) {
     const cw = Math.min(mw, iw - ox);
-    for (let oy = 0; oy < ih; oy += mh) blit(b, b, cw, Math.min(mh, ih - oy), x + b + ox, y + b + oy);
-    blit(b, 0, cw, b, x + b + ox, y);
-    blit(b, b + mh, cw, b, x + b + ox, y + b + ih);
+    for (let oy = 0; oy < ih; oy += mh) blit(bl, bt, cw, Math.min(mh, ih - oy), x + bl + ox, y + bt + oy);
+    blit(bl, 0, cw, bt, x + bl + ox, y);
+    blit(bl, bt + mh, cw, bb, x + bl + ox, y + bt + ih);
   }
   for (let oy = 0; oy < ih; oy += mh) {
     const ch = Math.min(mh, ih - oy);
-    blit(0, b, b, ch, x, y + b + oy);
-    blit(b + mw, b, b, ch, x + b + iw, y + b + oy);
+    blit(0, bt, bl, ch, x, y + bt + oy);
+    blit(bl + mw, bt, br, ch, x + bl + iw, y + bt + oy);
   }
-  blit(0, 0, b, b, x, y);
-  blit(b + mw, 0, b, b, x + b + iw, y);
-  blit(0, b + mh, b, b, x, y + b + ih);
-  blit(b + mw, b + mh, b, b, x + b + iw, y + b + ih);
+  blit(0, 0, bl, bt, x, y);
+  blit(bl + mw, 0, br, bt, x + bl + iw, y);
+  blit(0, bt + mh, bl, bb, x, y + bt + ih);
+  blit(bl + mw, bt + mh, br, bb, x + bl + iw, y + bt + ih);
+}
+
+// ---------------------------------------------------------------- NEI 2.9 themed textures
+
+type Sides = readonly [number, number, number, number];
+const NONE: Sides = [0, 0, 0, 0];
+
+/**
+ * A UISprite frame (NEI 2.9.19+): nei:textures/gui/<name>.png holds `count` frames stacked top to
+ * bottom, each w x h plus a margin around it that is drawn outside the box. Drawn at another size,
+ * it is nine-sliced with the slice plus the margin as borders. Sides are [left, top, right, bottom].
+ */
+export interface Sprite { name: string; w: number; h: number; frame: number; count: number; margin: Sides; slice: Sides }
+
+const frames = (name: string, w: number, h: number, count: number, margin = NONE, slice = NONE): Sprite[] =>
+  Array.from({ length: count }, (_, frame) => ({ name, w, h, frame, count, margin, slice }));
+
+export function drawSprite(gfx: Gfx, s: Sprite, x: number, y: number, w = s.w, h = s.h, argb = 0xffffffff) {
+  const img = texture(`nei:textures/gui/${s.name}.png`);
+  if (!img) return;
+  const [ml, mt, mr, mb] = s.margin;
+  const fw = s.w + ml + mr, fh = s.h + mt + mb;
+  const k = img.width / fw;
+  if (w === s.w && h === s.h) {
+    gfx.image(img, 0, s.frame * fh * k, fw * k, fh * k, x - ml, y - mt, fw, fh, argb);
+    return;
+  }
+  const b = [s.slice[0] + ml, s.slice[1] + mt, s.slice[2] + mr, s.slice[3] + mb] as const;
+  nineSlice(gfx, img, 0, s.frame * fh, fw, fh, k, x - ml, y - mt, w + ml + mr, h + mt + mb, b, argb);
+}
+
+const [TAB_SELECTED, TAB_UNSELECTED] = frames('recipe/tab', 24, 27, 2);
+const [ICON_PREV, ICON_NEXT] = frames('recipe/icon_nav', 12, 12, 2);
+const [ICON_OVERLAY] = frames('recipe/icon_overlay', 12, 12, 2);
+const [CATALYST_TAB, CATALYST_TAB_JOINED] = frames('recipe/catalyst_tab', 23, 28, 2, [6, 6, 0, 6], [5, 5, 5, 5]);
+const [OPTIONS_TAB, OPTIONS_TAB_JOINED] = frames('recipe/options_tab', 23, 28, 2, [0, 6, 6, 6], [5, 5, 5, 5]);
+const BTN = frames('widgets/button', 12, 12, 4, NONE, [2, 2, 2, 3]);
+
+/** UIRecipeTexture. */
+export const recipeTex = {
+  WINDOW: frames('recipe/window', 176, 109, 1, [6, 6, 6, 6], [5, 33, 5, 5])[0],
+  TAB_SELECTED, TAB_UNSELECTED, ICON_PREV, ICON_NEXT, ICON_OVERLAY,
+  CATALYST_TAB, CATALYST_TAB_JOINED, OPTIONS_TAB, OPTIONS_TAB_JOINED,
+  CATALYST_SLOT: frames('recipe/catalyst_slot', 18, 18, 1, NONE, [1, 1, 1, 1])[0],
+  ICON_SEARCH: frames('recipe/icon_search', 12, 12, 1)[0],
+  ICON_FAVORITE: frames('recipe/icon_favorite', 12, 12, 1)[0],
+  SORT_FAVORITES: frames('recipe/sort_favorites', 16, 16, 1)[0],
+};
+
+/** ButtonSkin foregrounds (ColorUtils' defaults): normal, hover, active, disabled. */
+export const ICON_COLORS = [0xffffffff, 0xffffffa0, 0xffffffa0, 0xff808080] as const;
+export const OPTION_ICON_COLORS = [0xffffffff, 0xffffffa0, 0xff2e2e2e, 0xff808080] as const;
+
+/** ButtonSkin.draw with UIWidgetTexture.BUTTON: the background, then the icon centred and tinted. */
+export function skinButton(
+  gfx: Gfx, r: Rect, icon: Sprite | null, enabled: boolean, hovered: boolean, active = false,
+  colors: readonly number[] = ICON_COLORS,
+) {
+  drawSprite(gfx, BTN[!enabled ? 3 : active ? 2 : hovered ? 1 : 0], r.x, r.y, r.w, r.h);
+  if (!icon) return;
+  const c = !enabled ? colors[3] : hovered ? colors[1] : active ? colors[2] : colors[0];
+  drawSprite(gfx, icon, r.x + Math.trunc((r.w - icon.w) / 2), r.y + Math.trunc((r.h - icon.h) / 2), icon.w, icon.h, c);
 }
 
 /** GuiNEIButton: four corners of a widgets.png button, at most w/2 x h/2 each, and a centred label. */

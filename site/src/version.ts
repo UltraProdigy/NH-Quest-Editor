@@ -7,6 +7,8 @@ export interface VersionInfo {
   label: string;
   /** Texture domains this version ships itself (data/<dir>/assets/<domain>/). */
   assets?: string[];
+  /** NEI's recipe window: 2 for the one NEI 2.9.19 redrew, absent for the older one. */
+  neiGui?: number;
 }
 
 const asked = new URLSearchParams(location.search).get('v');
@@ -23,7 +25,8 @@ export const isDevSite = import.meta.env.DEV || /^(dev\.|localhost$|127\.0\.0\.1
 export const canChange = () => isDevSite && !isSnapshot();
 export const dataDir = () => (isSnapshot() ? `data/v/${version.id}/` : 'data/latest/');
 export const versionAssets = (domain: string) => assetDomains.has(domain);
-export const versionLabel = () => version.list.find((v) => v.id === version.id)?.label ?? version.id;
+export const neiGui = () => version.list.find((v) => v.id === version.id)?.neiGui ?? 1;
+export const versionLabel =() => version.list.find((v) => v.id === version.id)?.label ?? version.id;
 /** "?v=<id>" for a snapshot, "" for latest: for links that should open the same version. */
 export const versionQuery = () => (isSnapshot() ? `?v=${encodeURIComponent(version.id)}` : '');
 

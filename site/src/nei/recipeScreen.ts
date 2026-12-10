@@ -8,6 +8,13 @@
 // - row 2 (y + 17): "<" page ">" buttons, the recipe search toggle and "Page n/m";
 // - recipes from y + 32, each RecipeWidget handler height + yShift tall, as many as fit;
 // - tabs above the window, catalysts to its left.
+//
+// NEI 2.9.19 redrew the window with textures of its own (nei:textures/gui/recipe/), and versions
+// that ship them (neiGui 2) get that layout instead:
+// - the window from window.png, with the header in two 12 px bars at y + 5 and y + 19;
+// - recipes from y + 33, spread evenly down the page;
+// - 24x27 tabs, 23 apart, overlapping the window by 4 px;
+// - catalysts on the left and the recipe options on the right, each in a panel of its own.
 
 import { Screen } from '../gui/screen.ts';
 import { type Gfx, type Tooltip, type TipLine, type TouchView, keys as heldKeys, SwipePager } from '../gui/core.ts';
@@ -19,9 +26,13 @@ import {
 } from './data.ts';
 import { recipeSlots, recipeHeight, drawRecipeWidget, formatChance, questTitle, type PlacedSlot } from './handlers.ts';
 import type { NeiHandler } from './model.ts';
-import { Btn, type Rect, inside, nineSlice, guiButton, neiButton, drawMultilineTip, hotkeyLines, LINESPACE } from './draw.ts';
+import {
+  Btn, type Rect, inside, nineSlice, guiButton, neiButton, drawMultilineTip, hotkeyLines, LINESPACE,
+  drawSprite, skinButton, recipeTex, OPTION_ICON_COLORS,
+} from './draw.ts';
 import { ItemPanelOverlay, addToHistory, bookmarkHotkeys } from './itemPanel.ts';
 import { toggleItem, toggleRecipe, recipeAmount, recipeIdOf, parseRecipeId, type RecipeStack } from './bookmarks.ts';
+import { neiGui } from '../version.ts';
 
 export type RecipeMode = 'recipe' | 'usage';
 
@@ -30,10 +41,23 @@ const TAB = 24;
 const MAX_HEIGHT = 370;
 const BUTTON_W = 13, BUTTON_H = 12;
 const BORDER = 5, TRANSPARENCY = 4;
-
+// NEI 2.9.19+: tab size and spacing, header height, nav button size.
+const TAB2_H = 27, TAB2_STEP = 23, HEADER2 = 33, NAV = 12;
 
 /** Where a recipe widget sits on the current page. */
 interface Placed { recipe: number; x: number; y: number; h: number }
+
+/** NEIClientUtils.cropText. */
+function cropText(s: string, w: number) {
+  if (stringWidth(s) <= w) return s;
+  if (w <= stringWidth('...')) return '...';
+  let out = '';
+  for (const ch of s) {
+    if (stringWidth(out + ch) > w - stringWidth('...')) break;
+    out += ch;
+  }
+  return out + '...';
+}
 
 /** Called when an item in a recipe is clicked: open its recipes (left) or usages (right). */
 export type OpenLookup = (from: Screen, key: string, mode: RecipeMode, rid?: string) => void;
@@ -50,6 +74,10 @@ export class RecipeScreen extends Screen {
   private gt = 0;
   private ySize = 0;
   private pages: number[][] = [];
+  /** Space above the first recipe and between recipes, per page (RecipePageManager.buildSpreadGaps). */
+  private gaps: { top: number; gap: number }[] = [];
+  /** The window NEI 2.9.19 redrew. */
+  private readonly modern = neiGui() >= 2;
   /** NEI's item panel and search around the window. */
   private overlay = new ItemPanelOverlay((key, mode, rid) => this.open(this, key, mode, rid));
   /** A recipe to show first (a bookmark's saved recipe): its page is found once paginated. */
@@ -101,9 +129,16 @@ export class RecipeScreen extends Screen {
 
   build() {
     const W = this.width, H = this.height;
-    this.ySize = Math.min(H - 22 - 22 - TAB, MAX_HEIGHT);
     this.gl = Math.floor((W - X_SIZE) / 2);
-    this.gt = Math.max(22 - 3 + TAB, Math.floor((H - this.ySize) / 2));
+    if (this.modern) {
+      // GuiRecipe.initGui (2.9): the subset widget above, the centred search field below.
+      const avail = H - 18 - 20 - TAB2_H;
+      this.ySize = Math.min(avail, MAX_HEIGHT);
+      this.gt = 18 + TAB2_H - 3 + Math.trunc((avail - this.ySize) / 2);
+    } else {
+      this.ySize = Math.min(H - 22 - 22 - TAB, MAX_HEIGHT);
+      this.gt = Math.max(22 - 3 + TAB, Math.floor((H - this.ySize) / 2));
+    }
     this.paginate();
     this.layoutOverlay();
   }
@@ -116,18 +151,22 @@ export class RecipeScreen extends Screen {
     const cat = this.catalysts();
     const c = this.container();
     const cw = Math.max(c.w, this.handler()?.width ?? 166);
+    const tabs = this.modern ? TAB2_H - 4 : TAB;
+    const opts = this.options();
     this.overlay.layout(this.width, this.height, { x: this.gl, y: this.gt, w: X_SIZE, h: this.ySize }, [
-      { x: this.gl, y: this.gt - TAB, w: X_SIZE, h: this.ySize + TAB },
+      { x: this.gl, y: this.gt - tabs, w: X_SIZE, h: this.ySize + tabs },
       { x: c.x, y: c.y, w: cw, h: c.h },
       ...(cat ? [cat.rect] : []),
+      ...(opts ? [opts.panel] : []),
     ]);
   }
 
   /** RecipePageManager.rebuildPages: as many recipe widgets per page as fit (at least one). */
   private paginate() {
     const h = this.handler();
-    const avail = this.ySize - 32 - 4;
+    const avail = this.container().h;
     this.pages = [];
+    this.gaps = [];
     if (!h) return;
     let page: number[] = [];
     let used = 0;
@@ -144,6 +183,8 @@ export class RecipeScreen extends Screen {
       used += rh;
     }
     if (page.length) this.pages.push(page);
+    this.gaps = this.pages.map(() => ({ top: 0, gap: 0 }));
+    if (this.modern && !one) this.spreadGaps(h, avail);
     if (this.pendingRecipe !== undefined) {
       const at = this.pages.findIndex((p) => p.includes(this.pendingRecipe!));
       if (at >= 0) this.page = at;
@@ -151,6 +192,25 @@ export class RecipeScreen extends Screen {
     }
     this.page = Math.min(this.page, Math.max(0, this.pages.length - 1));
     if (this.tabPage < 0) this.tabPage = Math.floor(this.type / this.tabsPerPage());
+  }
+
+  /**
+   * RecipePageManager.buildSpreadGaps (evenRecipeSpacing, on by default): the space left on a page
+   * goes evenly above and between its recipes. The last page keeps the spacing of a full one.
+   */
+  private spreadGaps(h: NeiHandler, avail: number) {
+    const height = (r: number) => recipeHeight(h, null, r) + h.yShift;
+    const max = this.pages.reduce((m, p) => p.reduce((n, r) => Math.max(n, height(r)), m), 0);
+    const slots = max > 0 ? Math.trunc(avail / max) : 0;
+    if (slots <= 1) return;
+    this.pages.forEach((page, i) => {
+      const total = page.reduce((n, r) => n + height(r), 0);
+      let gap = Math.trunc((avail - total) / (page.length + 1));
+      if (i === this.pages.length - 1) {
+        gap = Math.min(gap, i > 0 ? this.gaps[i - 1].top : Math.trunc((avail - slots * max) / (slots + 1)));
+      }
+      if (gap >= 0) this.gaps[i] = { top: gap, gap };
+    });
   }
 
   private setType(i: number) {
@@ -171,7 +231,26 @@ export class RecipeScreen extends Screen {
 
   // ---------------------------------------------------------------- geometry
 
+  /** 2.9: NavigationBar.place, the handler bar at y + 5 and the page bar under it. */
+  private navBar(row: 0 | 1): Rect {
+    return { x: this.gl + BORDER, y: this.gt + 5 + row * (NAV + 2), w: X_SIZE - 2 * BORDER, h: NAV };
+  }
+  private navButtons(row: 0 | 1): [Rect, Rect] {
+    const b = this.navBar(row);
+    return [
+      { x: b.x, y: b.y, w: NAV, h: NAV },
+      { x: b.x + b.w - NAV, y: b.y, w: NAV, h: NAV },
+    ];
+  }
+  /** 2.9: the bar's plate between its buttons, after the search toggle on the page bar. */
+  private navPlate(row: 0 | 1): Rect {
+    const b = this.navBar(row);
+    const inset = row ? NAV + 2 : 0;
+    return { x: b.x + NAV + 2 + inset, y: b.y, w: b.w - (NAV + 2) * 2 - inset, h: NAV };
+  }
+
   private typeButtons(): [Rect, Rect] {
+    if (this.modern) return this.navButtons(0);
     const y = this.gt + 3;
     return [
       { x: this.gl + BORDER, y, w: BUTTON_W, h: BUTTON_H },
@@ -179,6 +258,7 @@ export class RecipeScreen extends Screen {
     ];
   }
   private pageButtons(): [Rect, Rect] {
+    if (this.modern) return this.navButtons(1);
     const y = this.gt + 17;
     return [
       { x: this.gl + BORDER, y, w: BUTTON_W, h: BUTTON_H },
@@ -186,29 +266,53 @@ export class RecipeScreen extends Screen {
     ];
   }
   private typeArea(): Rect {
+    if (this.modern) return this.navPlate(0);
     const [p, n] = this.typeButtons();
     return { x: p.x + BUTTON_W, y: p.y, w: n.x - p.x - BUTTON_W - 1, h: BUTTON_H };
   }
   private pageArea(): Rect {
+    if (this.modern) return this.navPlate(1);
     const [p, n] = this.pageButtons();
     return { x: p.x + BUTTON_W, y: p.y, w: n.x - p.x - BUTTON_W - 1, h: BUTTON_H };
   }
   private searchButton(): Rect {
+    if (this.modern) {
+      const b = this.navBar(1);
+      return { x: b.x + NAV + 2, y: b.y, w: NAV, h: NAV };
+    }
     return { x: this.gl + BORDER + BUTTON_W, y: this.gt + 17, w: 12, h: 12 };
   }
   private container(): Rect {
+    if (this.modern) return { x: this.gl + BORDER, y: this.gt + HEADER2, w: X_SIZE - 2 * BORDER, h: this.ySize - HEADER2 - BORDER };
     return { x: this.gl + 3, y: this.gt + 32, w: X_SIZE - 6, h: this.ySize - 32 - 4 };
   }
 
+  /** 2.9: GuiRecipeTabs.place, with the tabs centred in the navigation's width. */
+  private tabsWidth() {
+    return Math.min(this.width, X_SIZE);
+  }
   private tabsPerPage() {
+    if (this.modern) return Math.max(1, Math.floor((this.tabsWidth() - 4) / TAB2_STEP));
     return Math.max(1, Math.floor((X_SIZE - 4) / TAB));
   }
   private tabArea(): Rect {
+    if (this.modern) {
+      const w = this.tabsPerPage() * TAB2_STEP, tw = this.tabsWidth();
+      const x = Math.trunc((this.width - tw) / 2) + Math.trunc((tw - w) / 2);
+      return { x, y: this.gt - TAB2_H + 4, w, h: TAB2_H };
+    }
     return { x: this.gl + 4, y: this.gt - TAB + 3, w: this.tabsPerPage() * TAB, h: TAB };
   }
   private tabArrows(): [Rect, Rect] | null {
     if (this.list.length <= this.tabsPerPage()) return null;
     const a = this.tabArea();
+    if (this.modern) {
+      const y = this.gt - 20 + 1;
+      return [
+        { x: a.x - 8 + 1, y, w: 8, h: 20 },
+        { x: a.x + a.w - 1, y, w: 8, h: 20 },
+      ];
+    }
     return [
       { x: a.x - 8 + 1, y: a.y + 2, w: 8, h: TAB - 4 },
       { x: a.x + a.w - 1, y: a.y + 2, w: 8, h: TAB - 4 },
@@ -217,13 +321,25 @@ export class RecipeScreen extends Screen {
   private tabs(): { i: number; r: Rect }[] {
     const per = this.tabsPerPage();
     const a = this.tabArea();
+    const step = this.modern ? TAB2_STEP : TAB;
+    const size = this.modern ? { w: 24, h: TAB2_H } : { w: TAB, h: TAB };
     const out = [];
     for (let k = 0; k < per; k++) {
       const i = this.tabPage * per + k;
       if (i >= this.list.length) break;
-      out.push({ i, r: { x: a.x + k * TAB, y: a.y, w: TAB, h: TAB } });
+      out.push({ i, r: { x: a.x + k * step, y: a.y, ...size } });
     }
     return out;
+  }
+
+  /**
+   * 2.9: GuiRecipeOptions, right of the window. Of its buttons only "favourites first" applies
+   * here ("craftable first" needs an inventory), off as it starts.
+   */
+  private options(): { panel: Rect; button: Rect } | null {
+    if (!this.modern || !this.handler()) return null;
+    const x = this.gl + X_SIZE - BORDER, y = this.gt;
+    return { panel: { x, y, w: 2 + 5 + 16, h: 5 * 2 + 16 }, button: { x: x + 2, y: y + 5, w: 16, h: 16 } };
   }
 
   /** GuiRecipeCatalyst: a grid of 16 px slots, filled column by column from the right. */
@@ -236,10 +352,11 @@ export class RecipeScreen extends Screen {
     if (perCol <= 0) return null;
     const cols = Math.ceil(items.length / perCol);
     const rows = Math.ceil(items.length / cols);
-    const padBlock = 7, padStart = 7, padEnd = 3;
+    // 2.9 pads by 6 (3 on the window's side) and overlaps the window by 5.
+    const padBlock = this.modern ? 6 : 7, padStart = this.modern ? 6 : 7, padEnd = 3;
     const w = cols * 16 + padStart + padEnd;
     const hh = rows * 16 + padBlock * 2;
-    const x = this.gl - w + 4, y = this.gt;
+    const x = this.gl - w + (this.modern ? 5 : 4), y = this.gt;
     const slots = items.map((slot, i) => ({
       x: x + padStart + cols * 16 - 16 - Math.floor(i / rows) * 16,
       y: y + padBlock + (i % rows) * 16,
@@ -258,11 +375,12 @@ export class RecipeScreen extends Screen {
     // allowed by default), and each widget (at least 166 wide) is centred in it.
     const w = Math.max(166, h.width ?? 166);
     const cw = Math.max(c.w, h.width ?? 166);
-    let y = c.y;
+    const { top, gap } = this.gaps[this.page] ?? { top: 0, gap: 0 };
+    let y = c.y + top;
     for (const r of this.pages[this.page] ?? []) {
       const rh = recipeHeight(h, null, r) + h.yShift;
       out.push({ recipe: r, x: c.x + Math.trunc((cw - w) / 2), y, h: rh });
-      y += rh;
+      y += rh + gap;
     }
     return out;
   }
@@ -348,12 +466,54 @@ export class RecipeScreen extends Screen {
 
   draw(gfx: Gfx, mx: number, my: number) {
     const now = gfx.now;
-    this.drawWindow(gfx);
-    this.drawHeader(gfx, mx, my);
-    this.drawTabs(gfx, mx, my);
-    this.drawRecipes(gfx, mx, my, now);
-    this.drawCatalysts(gfx, mx, my);
+    if (this.modern) {
+      // 2.9: the window and tabs, then the panels, recipes and navigation bars over them.
+      drawSprite(gfx, recipeTex.WINDOW, this.gl, this.gt, X_SIZE, this.ySize);
+      this.drawTabs(gfx, mx, my);
+      this.drawCatalysts(gfx, mx, my);
+      this.drawOptions(gfx, mx, my);
+      this.drawRecipes(gfx, mx, my, now);
+      this.drawNavigation(gfx, mx, my);
+    } else {
+      this.drawWindow(gfx);
+      this.drawHeader(gfx, mx, my);
+      this.drawTabs(gfx, mx, my);
+      this.drawRecipes(gfx, mx, my, now);
+      this.drawCatalysts(gfx, mx, my);
+    }
     this.overlay.draw(gfx, mx, my);
+  }
+
+  /** 2.9: NavigationBar and RecipeSearchBar. */
+  private drawNavigation(gfx: Gfx, mx: number, my: number) {
+    const ta = this.typeArea(), pa = this.pageArea();
+    gfx.fill(ta.x, ta.y, ta.w, ta.h, 0x30000000);
+    gfx.fill(pa.x, pa.y, pa.w, pa.h, 0x30000000);
+    const label = (text: string, r: Rect, hoverable: boolean) => {
+      const t = cropText(text, r.w - 2);
+      const tw = stringWidth(t);
+      const x = r.x + Math.trunc(r.w / 2) - Math.trunc(tw / 2), y = r.y + Math.trunc((NAV - 9) / 2) + 1;
+      const hover = hoverable && inside({ x, y, w: tw, h: 9 }, mx, my);
+      drawString(gfx, t, x, y, hover ? 0xffffff55 : 0xffffffff, true);
+    };
+    const h = this.handler();
+    if (h) label(h.name.trim(), ta, this.list.length > 1);
+    label(`Page ${this.page + 1}/${Math.max(1, this.pages.length)}`, pa, false);
+    const icons = [recipeTex.ICON_PREV, recipeTex.ICON_NEXT];
+    const types = this.list.length > 1, paged = this.pages.length > 1;
+    for (const [i, b] of this.typeButtons().entries()) skinButton(gfx, b, icons[i], types, inside(b, mx, my));
+    for (const [i, b] of this.pageButtons().entries()) skinButton(gfx, b, icons[i], paged, inside(b, mx, my));
+    // The recipe search is in game only; its toggle is drawn as NEI draws it.
+    const sb = this.searchButton();
+    skinButton(gfx, sb, recipeTex.ICON_SEARCH, true, inside(sb, mx, my));
+  }
+
+  /** 2.9: the recipe options panel. */
+  private drawOptions(gfx: Gfx, mx: number, my: number) {
+    const o = this.options();
+    if (!o) return;
+    drawSprite(gfx, o.panel.h < this.ySize ? recipeTex.OPTIONS_TAB_JOINED : recipeTex.OPTIONS_TAB, o.panel.x, o.panel.y, o.panel.w, o.panel.h);
+    skinButton(gfx, o.button, recipeTex.SORT_FAVORITES, true, inside(o.button, mx, my), false, OPTION_ICON_COLORS);
   }
 
   /** recipebg.png as a nine-slice with the window's 5 px border (plus 4 px of transparency). */
@@ -395,6 +555,7 @@ export class RecipeScreen extends Screen {
   }
 
   private drawTabs(gfx: Gfx, mx: number, my: number) {
+    if (this.modern) return this.drawTabs2(gfx, mx, my);
     const img = texture('nei:textures/nei_tabbed_sprites.png');
     for (const { i, r } of this.tabs()) {
       if (img) {
@@ -412,6 +573,24 @@ export class RecipeScreen extends Screen {
     }
     const arrows = this.tabArrows();
     if (arrows) for (const [i, b] of arrows.entries()) neiButton(gfx, b, inside(b, mx, my) ? Btn.HOVER : Btn.NORMAL, i ? '>' : '<');
+  }
+
+  /** 2.9: GuiRecipeTab, the icon 6 px above the tab's bottom. */
+  private drawTabs2(gfx: Gfx, mx: number, my: number) {
+    for (const { i, r } of this.tabs()) {
+      const sel = i === this.type;
+      drawSprite(gfx, sel ? recipeTex.TAB_SELECTED : recipeTex.TAB_UNSELECTED, r.x, r.y);
+      const ix = r.x + Math.trunc((r.w - 16) / 2), iy = r.y + r.h - 16 - 6;
+      const h = handlerList()[this.list[i].handler];
+      const icon = h?.icon !== undefined ? slotItems(h.icon)[0] : undefined;
+      if (icon !== undefined && icon >= 0) drawNeiItem(gfx, icon, ix, iy);
+      else if (h) {
+        const t = h.name.slice(0, 2);
+        drawString(gfx, t, ix + 8 - Math.trunc(stringWidth(t) / 2), iy + 4, sel ? 0xffffffa0 : 0xffe0e0e0, true);
+      }
+    }
+    const arrows = this.tabArrows();
+    if (arrows) for (const [i, b] of arrows.entries()) skinButton(gfx, b, i ? recipeTex.ICON_NEXT : recipeTex.ICON_PREV, true, inside(b, mx, my));
   }
 
   private drawRecipes(gfx: Gfx, mx: number, my: number, now: number) {
@@ -440,7 +619,8 @@ export class RecipeScreen extends Screen {
    * GTNH's "P". There is no inventory to fill or favourites to keep here, so they are drawn the
    * way NEI draws them when they do not apply.
    */
-  private drawRecipeButtons(gfx: Gfx, p: Placed, _mx: number, _my: number) {
+  private drawRecipeButtons(gfx: Gfx, p: Placed, mx: number, my: number) {
+    if (this.modern) return this.drawRecipeButtons2(gfx, p, mx, my);
     const x = p.x + 166 - 12;
     let y = p.y + p.h - 12 - 6;
     const sprites = texture('nei:textures/nei_sprites.png');
@@ -457,14 +637,49 @@ export class RecipeScreen extends Screen {
     }
   }
 
+  /**
+   * 2.9: RecipeWidget.layoutButtons, stacked up from 6 px above the recipe's bottom, 2 apart, in
+   * another column when they reach the top. The overlay button is disabled without an inventory;
+   * the favourite button works in game but has nothing to favourite here.
+   */
+  private drawRecipeButtons2(gfx: Gfx, p: Placed, mx: number, my: number) {
+    const h = this.handler()!;
+    const c = this.container();
+    const w = Math.max(166, h.width ?? 166);
+    const space = Math.max(c.w, w) - w - (p.x - c.x);
+    const bottom = p.h - 6, top = h.yShift;
+    const pos: [number, number][] = [];
+    let col = 0, y = bottom;
+    for (let i = 0; i < 3; i++) {
+      if (y !== bottom && y - 12 < top) {
+        col += 12 + 2;
+        y = bottom;
+      }
+      y -= 12;
+      pos.push([col, y]);
+      y -= 2;
+    }
+    const left = w + Math.min(2, space - col - 12);
+    const [overlay, favorite, extra] = pos.map(([bx, by]) => ({ x: p.x + left + bx, y: p.y + by, w: 12, h: 12 }));
+    skinButton(gfx, overlay, recipeTex.ICON_OVERLAY, false, false);
+    skinButton(gfx, favorite, recipeTex.ICON_FAVORITE, true, inside(favorite, mx, my));
+    skinButton(gfx, extra, null, false, false);
+    drawString(gfx, 'P', extra.x + 6 - Math.trunc(stringWidth('P') / 2), extra.y + 2, 0xffe0e0e0, true);
+  }
+
   private drawCatalysts(gfx: Gfx, mx: number, my: number) {
     const cat = this.catalysts();
     if (!cat) return;
     const { rect } = cat;
-    const bg = texture('nei:textures/catalyst_tab.png');
-    if (bg) nineSlice(gfx, bg, 0, 0, bg.width, bg.height, bg.width / 36, rect.x - TRANSPARENCY, rect.y - TRANSPARENCY, rect.w + 2 * TRANSPARENCY, rect.h + 2 * TRANSPARENCY, 6 + TRANSPARENCY);
-    const fg = texture('nei:textures/slot.png');
-    if (fg) nineSlice(gfx, fg, 0, 0, fg.width, fg.height, fg.width / 18, rect.x + 7 - 1, rect.y + 7 - 1, rect.w - 7 - 3 + 2, rect.h - 14 + 2, 1);
+    if (this.modern) {
+      drawSprite(gfx, rect.h < this.ySize ? recipeTex.CATALYST_TAB_JOINED : recipeTex.CATALYST_TAB, rect.x, rect.y, rect.w, rect.h);
+      drawSprite(gfx, recipeTex.CATALYST_SLOT, rect.x + 6 - 1, rect.y + 6 - 1, rect.w - 6 - 3 + 2, rect.h - 12 + 2);
+    } else {
+      const bg = texture('nei:textures/catalyst_tab.png');
+      if (bg) nineSlice(gfx, bg, 0, 0, bg.width, bg.height, bg.width / 36, rect.x - TRANSPARENCY, rect.y - TRANSPARENCY, rect.w + 2 * TRANSPARENCY, rect.h + 2 * TRANSPARENCY, 6 + TRANSPARENCY);
+      const fg = texture('nei:textures/slot.png');
+      if (fg) nineSlice(gfx, fg, 0, 0, fg.width, fg.height, fg.width / 18, rect.x + 7 - 1, rect.y + 7 - 1, rect.w - 7 - 3 + 2, rect.h - 14 + 2, 1);
+    }
     for (const s of cat.slots) {
       drawNeiItem(gfx, s.slot, s.x, s.y);
       if (inside({ x: s.x, y: s.y, w: 16, h: 16 }, mx, my)) gfx.fill(s.x, s.y, 16, 16, 0x80ffffff);
@@ -516,9 +731,12 @@ export class RecipeScreen extends Screen {
 
   private inWindow(mx: number, my: number) {
     const cat = this.catalysts();
+    const opts = this.options();
+    const tabs = this.modern ? TAB2_H - 4 : TAB;
     return (
-      inside({ x: this.gl - TRANSPARENCY, y: this.gt - TAB, w: X_SIZE + 2 * TRANSPARENCY, h: this.ySize + TAB + TRANSPARENCY }, mx, my) ||
-      (!!cat && inside(cat.rect, mx, my))
+      inside({ x: this.gl - TRANSPARENCY, y: this.gt - tabs, w: X_SIZE + 2 * TRANSPARENCY, h: this.ySize + tabs + TRANSPARENCY }, mx, my) ||
+      (!!cat && inside(cat.rect, mx, my)) ||
+      (!!opts && inside(opts.panel, mx, my))
     );
   }
 
@@ -663,6 +881,8 @@ export class RecipeScreen extends Screen {
       }
     }
     if (inside(this.searchButton(), mx, my)) return ['Recipe search' + LINESPACE, '§7Only in game'];
+    const opts = this.options();
+    if (opts && inside(opts.button, mx, my)) return ['Show favorite recipes first (disabled)'];
     return null;
   }
 
