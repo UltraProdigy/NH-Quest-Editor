@@ -285,7 +285,7 @@ export class CompareScreen extends Screen {
     let x = -52;
     for (const k of ['changed', 'added', 'removed'] as ChangeKind[]) {
       const on = ui.kinds.has(k);
-      inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, x, y, 64, 16), {
+      inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, x, y, 60, 16), {
         text: `${on ? '§l' : '§8'}${KIND_NAME[k]}`,
         tooltip: [on ? `Hide ${KIND_NAME[k].toLowerCase()} recipes` : `Show ${KIND_NAME[k].toLowerCase()} recipes`],
         onClick: () => {
@@ -295,10 +295,10 @@ export class CompareScreen extends Screen {
           this.host.refresh();
         },
       }));
-      x += 66;
+      x += 62;
     }
     inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, x, y, 204 - x, 16), {
-      text: 'Open all',
+      text: 'Open in NEI',
       tooltip: ['Open these recipes in NEI\'s recipe window,', 'each changed one before and after.'],
       onClick: () => this.openRecipes(d),
     }));

@@ -22,10 +22,11 @@ import { texture } from '../gui/assets.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import {
   handlerList, recipe as getRecipe, recipesFor, usagesFor, slotItem, slotItems, slotObj, slotAmount, drawNeiItem,
-  itemTooltipLines, itemKeyAt, itemName, itemIndexOf, shiftSlot, questTab, extraRecipes, type HandlerRecipes,
+  itemTooltipLines, itemKeyAt, itemName, itemIndexOf, shiftSlot, questTab, extraRecipes, type HandlerRecipes, type RecipeNote,
 } from './data.ts';
 import { recipeSlots, recipeHeight, drawRecipeWidget, formatChance, questTitle, type PlacedSlot } from './handlers.ts';
-import type { NeiHandler } from './model.ts';
+import type { NeiHandler, NeiRecipe } from './model.ts';
+import { descriptionPlaces } from './gt.ts';
 import {
   Btn, type Rect, inside, nineSlice, guiButton, neiButton, drawMultilineTip, hotkeyLines, LINESPACE,
   drawSprite, skinButton, recipeTex, OPTION_ICON_COLORS,
@@ -46,6 +47,14 @@ const TAB2_H = 27, TAB2_STEP = 23, HEADER2 = 33, NAV = 12;
 
 /** Where a recipe widget sits on the current page. */
 interface Placed { recipe: number; x: number; y: number; h: number }
+
+/** A one-pixel box. */
+function outline(gfx: Gfx, x: number, y: number, w: number, h: number, color: number) {
+  gfx.fill(x, y, w, 1, color);
+  gfx.fill(x, y + h - 1, w, 1, color);
+  gfx.fill(x, y + 1, 1, h - 2, color);
+  gfx.fill(x + w - 1, y + 1, 1, h - 2, color);
+}
 
 /** NEIClientUtils.cropText. */
 function cropText(s: string, w: number) {
@@ -611,18 +620,43 @@ export class RecipeScreen extends Screen {
       drawRecipeWidget(gfx, h, rec, ox, oy, now, mx, my);
       this.drawRecipeButtons(gfx, p, mx, my);
       const note = extraRecipes.note(hi, p.recipe);
-      if (note) this.drawNote(gfx, h, p, note);
+      if (note) this.drawNote(gfx, h, p, rec, note);
     }
     if (tall) gfx.endClip();
   }
 
-  /** Which version a recipe is from, when comparing: a bar down its left edge and a tag at its top right. */
-  private drawNote(gfx: Gfx, h: NeiHandler, p: Placed, note: { text: string; color: number }) {
-    const w = Math.max(166, h.width ?? 166);
+  /**
+   * When comparing versions: a bar down the recipe's left edge in its version's colour (the version
+   * is named in the tooltips), and a box in that colour around each stack or line that changed.
+   */
+  private drawNote(gfx: Gfx, h: NeiHandler, p: Placed, rec: NeiRecipe, note: RecipeNote) {
     gfx.fill(p.x - 3, p.y + h.yShift, 2, Math.max(8, p.h - h.yShift), note.color);
-    const tw = stringWidth(note.text);
-    gfx.fill(p.x + w - tw - 4, p.y + h.yShift, tw + 4, 10, 0xc0000000);
-    drawString(gfx, note.text, p.x + w - tw - 2, p.y + h.yShift + 1, note.color, false);
+    const m = note.marks;
+    if (!m || (!m.slots.size && !m.lines.size)) return;
+    const ox = p.x, oy = p.y + h.yShift;
+    if (m.slots.size) {
+      for (const ps of recipeSlots(h, rec, 0)) {
+        if (!m.slots.has(`${ps.x},${ps.y}`)) continue;
+        outline(gfx, ox + ps.x - 1, oy + ps.y - 1, (ps.w ?? 16) + 2, (ps.h ?? 16) + 2, note.color);
+      }
+    }
+    if (m.lines.size) {
+      for (const d of descriptionPlaces(h, rec)) {
+        if (m.lines.has(d.line)) outline(gfx, ox + d.x - 2, oy + d.y - 2, stringWidth(d.text) + 3, 11, note.color);
+      }
+    }
+  }
+
+  /** The compare note of the recipe whose bar or stacks are under the mouse. */
+  private noteAt(mx: number, my: number, barOnly: boolean): RecipeNote | null {
+    const h = this.handler();
+    if (!h || !this.list.length) return null;
+    const w = Math.max(166, h.width ?? 166);
+    for (const p of this.placed()) {
+      const area = barOnly ? { x: p.x - 5, y: p.y + h.yShift, w: 5, h: p.h - h.yShift } : { x: p.x - 5, y: p.y, w: w + 5, h: p.h };
+      if (inside(area, mx, my)) return extraRecipes.note(this.list[this.type].handler, p.recipe);
+    }
+    return null;
   }
 
   /**
@@ -880,10 +914,14 @@ export class RecipeScreen extends Screen {
       const inRecipe = !!this.focusedRecipe(mx, my);
       lines.splice(1, 0, ...hotkeyLines(cycling, bookmarkHotkeys(inRecipe)));
       lines[0] += LINESPACE;
+      const note = this.noteAt(mx, my, false);
+      if (note) lines.push(note.text);
       return lines;
     }
     const areaTip = this.areaTooltip(mx, my);
     if (areaTip) return areaTip;
+    const bar = this.noteAt(mx, my, true);
+    if (bar) return [bar.text];
     for (const { i, r } of this.tabs()) {
       if (inside(r, mx, my)) {
         const h = handlerList()[this.list[i].handler];

@@ -4,8 +4,10 @@
 import { fetchJson } from '../gui/assets.ts';
 import {
   loadNei, handlerList, itemIndexOf, itemName, oreEntries, slotItems, addHandler, addItem, addOre, addPicture, addMob,
-  extraRecipes, type HandlerRecipes,
+  extraRecipes, type HandlerRecipes, type RecipeNote,
 } from '../nei/data.ts';
+import { recipeSlots, type PlacedSlot } from '../nei/handlers.ts';
+import { descriptionLines } from '../nei/gt.ts';
 import type { NeiHandler, NeiRecipe, Slot } from '../nei/model.ts';
 import { dataDirOf, labelOf, version } from '../version.ts';
 import { mapHandler, mapRecipe, pairFile, versionOrder, SIDE, HEIGHT, type HandlerChange, type VersionChanges } from './recipes.ts';
@@ -16,6 +18,8 @@ export interface Row {
   kind: RowKind;
   /** The items it makes and uses (by key), for finding an item's changes. */
   keys: Set<string>;
+  /** For a changed recipe, what differs from the other half of its pair (worked out when first drawn). */
+  marks?: RecipeNote['marks'];
 }
 
 export interface DiffHandler {
@@ -43,13 +47,75 @@ export interface RecipeDiff {
 
 const rowsOf = new Map<number, Row[]>();
 const NOTE_COLOR: Record<RowKind, number> = { before: 0xffffaa00, after: 0xff55aaff, added: 0xff55ff55, removed: 0xffff5555 };
+const NOTE_CODE: Record<RowKind, string> = { before: '§6', after: '§9', added: '§a', removed: '§c' };
 let noteText: Record<RowKind, string> = { before: '', after: '', added: '', removed: '' };
 
 extraRecipes.get = (h, r) => rowsOf.get(h)?.[r]?.recipe ?? null;
 extraRecipes.note = (h, r) => {
-  const row = rowsOf.get(h)?.[r];
-  return row ? { text: noteText[row.kind], color: NOTE_COLOR[row.kind] } : null;
+  const rows = rowsOf.get(h);
+  const row = rows?.[r];
+  if (!rows || !row) return null;
+  return { text: NOTE_CODE[row.kind] + noteText[row.kind], color: NOTE_COLOR[row.kind], marks: marksOf(h, rows, r) };
 };
+
+/** What differs between the two halves of a changed pair, for both of them at once. */
+function marksOf(h: number, rows: Row[], r: number): Row['marks'] {
+  const row = rows[r];
+  if (row.kind !== 'before' && row.kind !== 'after') return undefined;
+  if (row.marks) return row.marks;
+  const def = handlerList()[h];
+  const [a, b] = row.kind === 'before' ? [row, rows[r + 1]] : [rows[r - 1], row];
+  if (!def || !a || !b) return undefined;
+  const sa = recipeSlots(def, a.recipe, 0).filter((s) => !s.other);
+  const sb = recipeSlots(def, b.recipe, 0).filter((s) => !s.other);
+  // A shaped recipe's stacks only match in place; elsewhere a stack that moved is not a change.
+  const inPlace = def.kind === 'shaped';
+  const la = def.kind === 'gt' ? descriptionLines(def, a.recipe) : [];
+  const lb = def.kind === 'gt' ? descriptionLines(def, b.recipe) : [];
+  a.marks = { slots: changedSlots(sa, sb, inPlace), lines: changedLines(la, lb) };
+  b.marks = { slots: changedSlots(sb, sa, inPlace), lines: changedLines(lb, la) };
+  return row.marks;
+}
+
+const slotPos = (s: PlacedSlot) => `${s.x},${s.y}`;
+const slotGroup = (s: PlacedSlot) => `${s.input ? 1 : 0}${s.fluid ? 1 : 0}`;
+function slotKey(s: Slot): string {
+  if (typeof s === 'number') return `${s}|1||`;
+  const items = s.o !== undefined ? `o${s.o}` : slotItems(s).join(',');
+  return `${items}|${s.n ?? 1}|${s.c ?? ''}|${s.nc ?? ''}`;
+}
+
+/** The stacks of `mine` with no same stack in `theirs`: in the same place, or (unless inPlace) anywhere in its group. */
+function changedSlots(mine: PlacedSlot[], theirs: PlacedSlot[], inPlace: boolean): Set<string> {
+  const at = new Map(theirs.map((s) => [slotPos(s), s]));
+  const used = new Set<PlacedSlot>();
+  const loose: PlacedSlot[] = [];
+  for (const s of mine) {
+    const t = at.get(slotPos(s));
+    if (t && slotKey(t.slot) === slotKey(s.slot)) used.add(t);
+    else loose.push(s);
+  }
+  const out = new Set<string>();
+  for (const s of loose) {
+    const key = slotKey(s.slot), group = slotGroup(s);
+    const t = inPlace ? undefined : theirs.find((o) => !used.has(o) && slotGroup(o) === group && slotKey(o.slot) === key);
+    if (t) used.add(t);
+    else out.add(slotPos(s));
+  }
+  return out;
+}
+
+function changedLines(mine: string[], theirs: string[]): Set<number> {
+  const left = new Map<string, number>();
+  for (const l of theirs) left.set(l, (left.get(l) ?? 0) + 1);
+  const out = new Set<number>();
+  mine.forEach((l, i) => {
+    const n = left.get(l) ?? 0;
+    if (n) left.set(l, n - 1);
+    else if (l) out.add(i);
+  });
+  return out;
+}
 
 const loaded = new Map<string, Promise<RecipeDiff | null>>();
 
@@ -72,7 +138,7 @@ export function recipeDiff(from: string): Promise<RecipeDiff | null> {
 }
 
 function setNotes(d: RecipeDiff) {
-  noteText = { before: labelOf(d.from), after: labelOf(d.to), added: `New in ${labelOf(d.to)}`, removed: `Not in ${labelOf(d.to)}` };
+  noteText = { before: `As in ${labelOf(d.from)}`, after: `As in ${labelOf(d.to)}`, added: `New in ${labelOf(d.to)}`, removed: `Not in ${labelOf(d.to)}` };
 }
 
 async function load(from: string, to: string): Promise<RecipeDiff | null> {

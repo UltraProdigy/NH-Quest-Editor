@@ -242,15 +242,21 @@ function wideReadable(n: number): string {
 }
 export const fluidAmountText = (mb: number) => (mb < 10000 ? `${mb}L` : `${wideReadable(mb)}L`);
 
-export function drawGtForeground(gfx: Gfx, h: NeiHandler, r: NeiRecipe, x: number, y: number, _now: number) {
+/** RecipeDisplayInfo: lines at x 5, from 3 below the background, 10 apart. Relative to the recipe. */
+export function descriptionPlaces(h: NeiHandler, r: NeiRecipe): { line: number; text: string; x: number; y: number }[] {
   const { bgPos, bgSize } = resolve(h);
-  // RecipeDisplayInfo: lines at x 5, from 3 below the background, 10 apart, black unless themed.
-  let ty = y + bgPos[1] + bgSize[1] + 3;
-  for (const line of descriptionLines(h, r)) {
-    if (!line) continue;
-    drawString(gfx, line, x + 5, ty, 0xff000000, false);
-    ty += 10;
-  }
+  let y = bgPos[1] + bgSize[1] + 3;
+  const out: { line: number; text: string; x: number; y: number }[] = [];
+  descriptionLines(h, r).forEach((text, line) => {
+    if (!text) return;
+    out.push({ line, text, x: 5, y });
+    y += 10;
+  });
+  return out;
+}
+
+export function drawGtForeground(gfx: Gfx, h: NeiHandler, r: NeiRecipe, x: number, y: number, _now: number) {
+  for (const p of descriptionPlaces(h, r)) drawString(gfx, p.text, x + p.x, y + p.y, 0xff000000, false);
 }
 
 /** Small text in a slot corner (NEIClientUtils.drawNEIOverlayText at half size). */

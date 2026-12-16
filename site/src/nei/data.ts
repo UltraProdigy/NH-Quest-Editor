@@ -315,9 +315,16 @@ export function recipe(h: number, r: number): NeiRecipe | null {
  */
 export const extraRecipes = {
   get: (_h: number, _r: number): NeiRecipe | null => null,
-  /** A tag drawn on the recipe (which version it is from) and the colour of its edge. */
-  note: (_h: number, _r: number): { text: string; color: number } | null => null,
+  /** Which version a recipe is from (a tooltip line), the colour of its edge and what changed in it. */
+  note: (_h: number, _r: number): RecipeNote | null => null,
 };
+
+export interface RecipeNote {
+  text: string;
+  color: number;
+  /** Stacks (by "x,y" in the recipe) and description lines (by index) that differ from the other version. */
+  marks?: { slots: Set<string>; lines: Set<number> };
+}
 const extraHandlers = new Set<number>();
 const extraPics = new Map<number, string>();
 const extraMobs = new Map<number, string>();
