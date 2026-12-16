@@ -79,7 +79,7 @@ export const oreEntries = () => items?.ore ?? [];
 export function picture(gfx: Gfx, n: number, x: number, y: number) {
   const p = pics[n];
   if (!p || !p[2]) return;
-  const img = image(dataUrl(`${DIR}pictures/${n}.png`));
+  const img = image(extraPics.get(n) ?? dataUrl(`${DIR}pictures/${n}.png`));
   if (img) gfx.image(img, 0, 0, p[2], p[3], x + p[0], y + p[1], p[2], p[3]);
 }
 
@@ -90,7 +90,7 @@ export function picture(gfx: Gfx, n: number, x: number, y: number) {
 export function drawMob(gfx: Gfx, n: number, x: number, y: number, mouse: [number, number] | null) {
   const m = mobPreview;
   if (!m) return;
-  const img = image(dataUrl(`${DIR}mobs/${n}.png`));
+  const img = image(extraMobs.get(n) ?? dataUrl(`${DIR}mobs/${n}.png`));
   if (!img) return;
   const nearest = (list: number[], v: number) => {
     let best = 0;
@@ -286,6 +286,7 @@ export function recipe(h: number, r: number): NeiRecipe | null {
   const hd = handlers[h];
   if (!hd) return null;
   if (hd.kind === 'quest') return questTab.recipe(r);
+  if (extraHandlers.has(h)) return extraRecipes.get(h, r);
   let start = 0;
   for (const [file, count] of hd.chunks) {
     if (r < start + count) {
@@ -304,6 +305,54 @@ export function recipe(h: number, r: number): NeiRecipe | null {
     start += count;
   }
   return null;
+}
+
+// ---------------------------------------------------------------- recipes the site adds
+
+/**
+ * Handlers, items and pictures the site adds after loading (another version's recipes, when
+ * comparing versions): their recipes come from `extraRecipes`.
+ */
+export const extraRecipes = {
+  get: (_h: number, _r: number): NeiRecipe | null => null,
+  /** A tag drawn on the recipe (which version it is from) and the colour of its edge. */
+  note: (_h: number, _r: number): { text: string; color: number } | null => null,
+};
+const extraHandlers = new Set<number>();
+const extraPics = new Map<number, string>();
+const extraMobs = new Map<number, string>();
+
+export function addHandler(h: NeiHandler): number {
+  handlers.push(h);
+  extraHandlers.add(handlers.length - 1);
+  return handlers.length - 1;
+}
+/** An item this version's table lacks; it is drawn by name only. */
+export function addItem(key: string, name: string): number {
+  if (!items) return -1;
+  const i = items.keys.length;
+  items.keys.push(key);
+  items.names.push(name);
+  items.mods.push(-1);
+  items.icons.push(-1);
+  keyIndex.set(key, i);
+  return i;
+}
+export function addOre(name: string, members: number[]): number {
+  if (!items) return -1;
+  items.ore.push([name, members]);
+  return items.ore.length - 1;
+}
+/** A picture from another place (another version's data). */
+export function addPicture(url: string, p: [number, number, number, number]): number {
+  pics.push(p);
+  extraPics.set(pics.length - 1, url);
+  return pics.length - 1;
+}
+let mobCount = 1 << 20;
+export function addMob(url: string): number {
+  extraMobs.set(++mobCount, url);
+  return mobCount;
 }
 
 // ---------------------------------------------------------------- slots

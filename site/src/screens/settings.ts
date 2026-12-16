@@ -12,6 +12,7 @@ import { mapSettings } from './questCanvas.ts';
 import { loadPrefs, savePrefs } from '../prefs.ts';
 import { editing, startEditing, stopEditing } from '../edit/session.ts';
 import { EditsScreen } from './edits.ts';
+import { CompareScreen } from './compare.ts';
 import { reviewHooks } from '../review/hooks.ts';
 import { PopContextMenu } from '../gui/popup.ts';
 import { version, isSnapshot, isDevSite, canChange, versionLabel, switchVersion } from '../version.ts';
@@ -61,6 +62,10 @@ export class SettingsScreen extends Screen {
           this.openPopup(menu);
         },
       ).tooltipLines = ['The latest daily build, or a saved stable', 'version (view only).'];
+      row(() => (version.vs && reviewHooks.active() ? `Comparing: ${reviewHooks.label()}...` : 'Compare versions...'), () => this.host.show(new CompareScreen(this))).tooltipLines = [
+        'What changed in the quests and NEI recipes',
+        'between two versions, and a changelog.',
+      ];
     }
 
     const themes = themeList();

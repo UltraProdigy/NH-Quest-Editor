@@ -22,7 +22,7 @@ import { texture } from '../gui/assets.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import {
   handlerList, recipe as getRecipe, recipesFor, usagesFor, slotItem, slotItems, slotObj, slotAmount, drawNeiItem,
-  itemTooltipLines, itemKeyAt, itemName, itemIndexOf, shiftSlot, questTab, type HandlerRecipes,
+  itemTooltipLines, itemKeyAt, itemName, itemIndexOf, shiftSlot, questTab, extraRecipes, type HandlerRecipes,
 } from './data.ts';
 import { recipeSlots, recipeHeight, drawRecipeWidget, formatChance, questTitle, type PlacedSlot } from './handlers.ts';
 import type { NeiHandler } from './model.ts';
@@ -610,8 +610,19 @@ export class RecipeScreen extends Screen {
       const ox = p.x, oy = p.y + h.yShift;
       drawRecipeWidget(gfx, h, rec, ox, oy, now, mx, my);
       this.drawRecipeButtons(gfx, p, mx, my);
+      const note = extraRecipes.note(hi, p.recipe);
+      if (note) this.drawNote(gfx, h, p, note);
     }
     if (tall) gfx.endClip();
+  }
+
+  /** Which version a recipe is from, when comparing: a bar down its left edge and a tag at its top right. */
+  private drawNote(gfx: Gfx, h: NeiHandler, p: Placed, note: { text: string; color: number }) {
+    const w = Math.max(166, h.width ?? 166);
+    gfx.fill(p.x - 3, p.y + h.yShift, 2, Math.max(8, p.h - h.yShift), note.color);
+    const tw = stringWidth(note.text);
+    gfx.fill(p.x + w - tw - 4, p.y + h.yShift, tw + 4, 10, 0xc0000000);
+    drawString(gfx, note.text, p.x + w - tw - 2, p.y + h.yShift + 1, note.color, false);
   }
 
   /**

@@ -26,6 +26,7 @@ import { loadPrefs } from './prefs.ts';
 import { setRefresh, startEditing, editKey } from './edit/session.ts';
 import { EditsScreen } from './screens/edits.ts';
 import { ReviewScreen, ReviewPickerScreen } from './screens/review.ts';
+import { CompareScreen, compareUi } from './screens/compare.ts';
 import { installReview } from './review/install.ts';
 import { startReview } from './review/session.ts';
 import { installTouchBar } from './touchbar.ts';
@@ -114,11 +115,10 @@ async function start() {
     if (editKey(e)) e.preventDefault();
   }, true);
   // Editing and review work on the latest questbook only; saved versions are view-only.
-  if (canChange()) {
-    if (prefs.editMode) void startEditing();
-    // Review mode (a modpack pull request); ?pr=<number> in the address starts it.
-    installReview(() => host.refresh());
-  }
+  if (canChange() && prefs.editMode) void startEditing();
+  // Review mode: a modpack pull request (?pr=<number>, where editing is possible) or another
+  // version compared with this one (?vs=<version>).
+  installReview(() => host.refresh());
 
   host.navigateToLine = (from, lineId) => {
     let s: Screen | null = from;
@@ -247,6 +247,14 @@ async function start() {
         host.show(new ReviewScreen(lines, n), false);
         void startReview(n);
       } else host.show(new ReviewPickerScreen(lines), false);
+      return;
+    }
+    if (kind === 'compare') {
+      if (host.screen instanceof CompareScreen) return;
+      const lines = new QuestLinesScreen(null);
+      lines.host = host;
+      if (arg === 'recipes') compareUi.tab = 'recipes';
+      host.show(new CompareScreen(lines), false);
       return;
     }
     if (kind === 'settings') {

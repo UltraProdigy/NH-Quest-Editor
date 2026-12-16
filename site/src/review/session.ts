@@ -1,14 +1,21 @@
 // Review mode: the questbook as a pull request would leave it, with its changes listed and
 // marked. The pull request is part of the address (?pr=<number>), so a link to any screen opens
-// the same review.
+// the same review. Comparing two versions (?vs=<id>) uses the same marks.
 
 import { invalidate } from '../gui/frame.ts';
 import { loadRawBundle, showInstead } from '../edit/session.ts';
 import { sha1Hex } from '../lib/sha1.ts';
 import type { Placement, QuestbookData } from '../lib/model.ts';
-import { placementIn, type FieldChange, type ReviewItem, type ItemStatus } from './diff.ts';
+import { placementIn, type FieldChange, type ReviewItem, type ItemStatus, type PrResult } from './diff.ts';
 import { pullRequest, GitHubError, type PullRequest } from './github.ts';
-import { loadPull, type LoadedPull } from './load.ts';
+import { loadPull } from './load.ts';
+import { labelOf } from '../version.ts';
+
+/** What review mode shows: the questbook before and after, and the changes between them. */
+export interface ReviewData {
+  result: Pick<PrResult, 'before' | 'after' | 'baseBook' | 'headBook'>;
+  items: ReviewItem[];
+}
 
 export const reviewing = {
   /** The pull request being reviewed (also while it loads). */
@@ -17,7 +24,9 @@ export const reviewing = {
   progress: '',
   error: '',
   pr: null as PullRequest | null,
-  data: null as LoadedPull | null,
+  data: null as ReviewData | null,
+  /** Set when two versions are compared instead of a pull request reviewed. */
+  compare: null as { from: string; to: string } | null,
   /** Show master as it is (before the pull request) instead of with it. */
   showBefore: false,
 };
@@ -33,11 +42,12 @@ let loadToken = 0;
 export async function startReview(n: number, force = false): Promise<boolean> {
   if (!force && reviewing.number === n && (reviewing.data || reviewing.loading)) return !!reviewing.data;
   const token = ++loadToken;
+  reviewing.compare = null;
   reviewing.number = n;
   reviewing.loading = true;
   reviewing.error = '';
   reviewing.progress = 'Loading the pull request...';
-  if (reviewing.data?.pr.number !== n) {
+  if (!reviewing.data || reviewing.pr?.number !== n) {
     reviewing.data = null;
     reviewing.pr = null;
   }
@@ -80,11 +90,57 @@ export async function startReview(n: number, force = false): Promise<boolean> {
 
 export function stopReview() {
   loadToken++;
-  Object.assign(reviewing, { number: 0, loading: false, progress: '', error: '', pr: null, data: null, showBefore: false });
+  const compared = !!reviewing.compare;
+  Object.assign(reviewing, { number: 0, loading: false, progress: '', error: '', pr: null, data: null, showBefore: false, compare: null });
   clearIndex();
-  setAddress(0);
+  if (compared) setCompareAddress('');
+  else setAddress(0);
   showInstead(null);
 }
+
+/** Compare the version shown (after) with another one (before), loaded by `load`. */
+export async function startCompare(from: string, to: string, load: () => Promise<ReviewData>): Promise<boolean> {
+  const token = ++loadToken;
+  Object.assign(reviewing, { number: 0, pr: null, data: null, showBefore: false, compare: { from, to }, loading: true, error: '' });
+  reviewing.progress = `Loading the quests of ${labelOf(from)}...`;
+  setAddress(0);
+  setCompareAddress(from);
+  onRefresh();
+  invalidate();
+  try {
+    const data = await load();
+    if (token !== loadToken) return false;
+    reviewing.data = data;
+    index(data);
+    show();
+    return true;
+  } catch (e) {
+    if (token !== loadToken) return false;
+    reviewing.error = (e as Error).message || `Could not load ${labelOf(from)}`;
+    onRefresh();
+    return false;
+  } finally {
+    if (token === loadToken) {
+      reviewing.loading = false;
+      reviewing.progress = '';
+      invalidate();
+    }
+  }
+}
+
+function setCompareAddress(from: string) {
+  const url = new URL(location.href);
+  if (from) url.searchParams.set('vs', from);
+  else url.searchParams.delete('vs');
+  if (url.href !== location.href) history.replaceState(history.state, '', url.href);
+}
+
+/** "PR #123" or "2.9.2 to Latest daily". */
+export const reviewName = () => (reviewing.compare ? `${labelOf(reviewing.compare.from)} to ${labelOf(reviewing.compare.to)}` : `PR #${reviewing.number}`);
+/** The questbook before or after: "before" or a version's name. */
+export const sideName = (before: boolean) => (reviewing.compare ? labelOf(before ? reviewing.compare.from : reviewing.compare.to) : before ? 'before' : 'after');
+/** "before the pull request" or "in 2.9.2". */
+export const sideLong = (before: boolean) => (reviewing.compare ? `in ${sideName(before)}` : `${sideName(before)} the pull request`);
 
 export function setShowBefore(v: boolean) {
   reviewing.showBefore = v;
@@ -131,7 +187,7 @@ function clearIndex() {
   perLine.clear();
 }
 
-function index(d: LoadedPull) {
+function index(d: ReviewData) {
   clearIndex();
   const { before, after } = d.result;
   const add = (line: string, quest: string) => {
@@ -210,18 +266,21 @@ function loadTicks(): Record<string, Record<string, string>> {
 let ticks = loadTicks();
 
 /** Ticked items stay ticked until the pull request changes that object again. */
+const tickKey = () => (reviewing.compare ? `${reviewing.compare.from}..${reviewing.compare.to}` : String(reviewing.number));
+
 export function isTicked(it: ReviewItem): boolean {
-  return ticks[reviewing.number]?.[it.key] === hashOf(it);
+  return ticks[tickKey()]?.[it.key] === hashOf(it);
 }
 
 export function setTicked(items: ReviewItem[], v: boolean) {
   ticks = loadTicks();
-  const t = (ticks[reviewing.number] ??= {});
+  const key = tickKey();
+  const t = (ticks[key] ??= {});
   for (const it of items) {
     if (v) t[it.key] = hashOf(it);
     else delete t[it.key];
   }
-  if (!Object.keys(t).length) delete ticks[reviewing.number];
+  if (!Object.keys(t).length) delete ticks[key];
   try {
     localStorage.setItem(TICKS_KEY, JSON.stringify(ticks));
   } catch {

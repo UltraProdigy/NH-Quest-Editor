@@ -99,11 +99,11 @@ export class QuestScreen extends Screen {
           new PanelButton(Transform.at(Align.TOP_RIGHT, -32, 10, 16, 16), {
             icon: icon('notice'),
             iconColor: staticColor(whole ?? STATUS_COLOR.changed),
-            tooltip: [...changes, '', `§7Showing ${reviewHooks.showingBefore() ? 'before' : 'after'} the pull request.`, '§7Click or press B to switch.'],
+            tooltip: [...changes, '', `§7Showing the quest ${reviewHooks.sideLong(reviewHooks.showingBefore())}.`, '§7Click or press B to switch.'],
             onClick: () => reviewHooks.toggleBefore(),
           }),
         );
-        const which = reviewHooks.showingBefore() ? '§cbefore' : '§2after';
+        const which = `${reviewHooks.showingBefore() ? '§c' : '§2'}${reviewHooks.side(reviewHooks.showingBefore())}`;
         const what = whole === STATUS_COLOR.added ? '§2new quest§r, ' : whole === STATUS_COLOR.removed ? '§4removed quest§r, ' : '';
         bg.add(new PanelTextBox(Transform.at(Align.TOP_RIGHT, -236, 14, 200, 10), `${what}${which}§r §7(B)`).setAlignment(2).setColor(col('text_main')));
       }
