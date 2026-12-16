@@ -253,7 +253,7 @@ async function start() {
       if (host.screen instanceof CompareScreen) return;
       const lines = new QuestLinesScreen(null);
       lines.host = host;
-      if (arg === 'recipes') compareUi.tab = 'recipes';
+      if (arg === 'recipes' || arg === 'changelog') compareUi.tab = arg;
       host.show(new CompareScreen(lines), false);
       return;
     }

@@ -1,5 +1,5 @@
-// Comparing two versions: what changed in the quests and in NEI's recipes, and a changelog to
-// download. Not part of BetterQuesting; styled like its option screens.
+// Comparing two versions: what changed in the quests and in NEI's recipes, and a changelog page
+// of both. Not part of BetterQuesting; styled like its option screens.
 
 import { Screen } from '../gui/screen.ts';
 import { CanvasEmpty, Transform, Align, Rect, type Panel } from '../gui/core.ts';
@@ -10,7 +10,7 @@ import { PopContextMenu } from '../gui/popup.ts';
 import { stripFormatting } from '../gui/font.ts';
 import { tr } from '../gui/lang.ts';
 import { line as getLine, quest as getQuest, linesContaining } from '../store.ts';
-import { reviewing, setShowBefore, stopReview, sideName } from '../review/session.ts';
+import { reviewing, setShowBefore, stopReview } from '../review/session.ts';
 import type { ReviewItem } from '../review/diff.ts';
 import { itemTitle, itemDetails, lineName } from '../review/format.ts';
 import { version, labelOf } from '../version.ts';
@@ -21,18 +21,19 @@ import { RecipeScreen, openLookup } from '../nei/recipeScreen.ts';
 import { handlerList, itemName, slotItems } from '../nei/data.ts';
 import type { NeiRecipe } from '../nei/model.ts';
 import { QuestScreen } from './quest.ts';
+import { addSideSwitch } from './sideSwitch.ts';
 
 const MAX_DETAILS = 6;
 const KIND_NAME: Record<ChangeKind, string> = { changed: 'Changed', added: 'New', removed: 'Removed' };
 
 const ui = {
-  tab: 'quests' as 'quests' | 'recipes',
+  tab: 'quests' as 'quests' | 'recipes' | 'changelog',
   search: '',
   kinds: new Set<ChangeKind>(['changed', 'added', 'removed']),
   scroll: 0,
 };
 
-/** The compare screen's tab (main.ts opens #/compare/recipes on the recipes). */
+/** The compare screen's tab (main.ts opens #/compare/recipes and #/compare/changelog on theirs). */
 export const compareUi = ui;
 
 const recipes = { from: '', data: null as RecipeDiff | null, loading: false, missing: false };
@@ -62,16 +63,6 @@ function compare(from: string, to: string) {
 
 const comparing = () => !!reviewing.compare && reviewing.compare.to === version.id;
 
-function download(name: string, text: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-}
-
 export class CompareScreen extends Screen {
   private list: CanvasScrolling | null = null;
   private field: PanelTextField | null = null;
@@ -80,7 +71,17 @@ export class CompareScreen extends Screen {
     return 'Compare versions';
   }
   route() {
-    return '#/compare';
+    return ui.tab === 'quests' ? '#/compare' : `#/compare/${ui.tab}`;
+  }
+
+  key(e: KeyboardEvent) {
+    if (!this.popup && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'b' && comparing() && reviewing.data) {
+      this.keepScroll();
+      setShowBefore(!reviewing.showBefore);
+      this.host.refresh();
+      return true;
+    }
+    return super.key(e);
   }
 
   private keepScroll() {
@@ -157,7 +158,7 @@ export class CompareScreen extends Screen {
       return;
     }
     const data = reviewing.data;
-    if (ui.tab === 'recipes') this.loadRecipes(from);
+    if (ui.tab !== 'quests') this.loadRecipes(from);
 
     const tab = (x: number, w: number, id: typeof ui.tab, text: string) =>
       inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, x, y, w, 16), {
@@ -170,26 +171,22 @@ export class CompareScreen extends Screen {
         },
       }));
     const recipeCount = recipes.from === from && recipes.data ? ` (${recipes.data.handlers.reduce((n, h) => n + h.added + h.removed + h.changed, 0)})` : '';
-    tab(-204, 100, 'quests', `Quests (${data.items.length})`);
-    tab(-102, 100, 'recipes', `NEI recipes${recipeCount}`);
-    inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, 0, y, 100, 16), {
-      text: `Showing: ${sideName(reviewing.showBefore)}`,
-      tooltip: ['Show the questbook of the version before or after.', 'B switches too.'],
-      onClick: () => {
-        setShowBefore(!reviewing.showBefore);
-        this.keepScroll();
-        this.host.refresh();
-      },
-    }));
-    inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, 102, y, 102, 16), {
-      text: 'Changelog',
-      tooltip: ['Download every change, quests and NEI recipes,', 'as a text file (Markdown).'],
-      onClick: () => void this.changelog(from, data.items),
-    }));
+    tab(-204, 134, 'quests', `Quests (${data.items.length})`);
+    tab(-68, 134, 'recipes', `NEI recipes${recipeCount}`);
+    tab(68, 136, 'changelog', 'Changelog');
     y += 22;
 
-    if (ui.tab === 'quests') this.buildQuests(inner, y, data.items, data.result.before.lines, data.result.after.lines);
-    else this.buildRecipes(inner, y);
+    if (ui.tab === 'quests') {
+      // Which questbook the editor's screens show; quests open in it.
+      inner.add(new PanelTextBox(Transform.at(Align.TOP_CENTER, -204, y + 4, 200, 10), 'Showing in the questbook:').setColor(col('text_main')));
+      addSideSwitch(inner, Align.TOP_CENTER, 204, y, () => {
+        this.keepScroll();
+        this.host.refresh();
+      });
+      y += 22;
+      this.buildQuests(inner, y, data.items, data.result.before.lines, data.result.after.lines);
+    } else if (ui.tab === 'recipes') this.buildRecipes(inner, y);
+    else this.buildChangelog(inner, y, from, data.items);
     done();
   }
 
@@ -364,39 +361,84 @@ export class CompareScreen extends Screen {
 
   // ---------------------------------------------------------------- changelog
 
-  private async changelog(from: string, items: ReviewItem[]) {
-    const d = await recipeDiff(from);
-    const out = [`# Changes from ${labelOf(from)} to ${labelOf(version.id)}`, '', `## Quests (${items.length} change${items.length === 1 ? '' : 's'})`, ''];
-    const groups = groupByLine(items, reviewing.data?.result.before.lines ?? []);
-    for (const [g, list] of groups) {
-      out.push(`### ${groupTitle(g)}`, '');
-      for (const it of list) {
-        out.push(`- ${stripFormatting(itemTitle(it))}`);
-        for (const l of itemDetails(it)) out.push(`  - ${stripFormatting(l)}`);
+  /** Every change as a page of text: the quests, then the NEI recipes. */
+  private buildChangelog(inner: CanvasEmpty, y: number, from: string, items: ReviewItem[]) {
+    const list = (this.list = inner.add(new CanvasScrolling(new Transform(Align.FULL_BOX, [0, y, 16, 24]))));
+    const sb = inner.add(new PanelVScrollBar(new Transform(Align.RIGHT_EDGE, [-8, y, 0, 24])));
+    list.scrollY = sb;
+    const w = list.transform.w();
+    const panels: Panel[] = [];
+    let cy = 0;
+    const text = (s: string, x = 0, color = col('text_main')) => {
+      const t = new PanelTextBox(new Rect(x, cy, w - x, 0), s, true).setColor(color);
+      t.init();
+      panels.push(t);
+      cy += Math.max(10, t.transform.h());
+    };
+    const link = (s: string, tip: string, onClick: () => void) => {
+      const b = new PanelButton(new Rect(0, cy, w, 12), { text: s, align: 0, textures: [null, null, null], tooltip: [tip], onClick });
+      b.colors = [col('text_header'), col('text_header'), col('text_highlight')];
+      b.shadow = false;
+      panels.push(b);
+      cy += 12;
+    };
+    const s = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
+    text(`§lChanges from ${labelOf(from)} to ${labelOf(version.id)}`, 0, col('text_header'));
+    cy += 6;
+    text(`§lQuests§r §7(${s(items.length, 'change')})`, 0, col('text_header'));
+    cy += 2;
+    if (!items.length) text('No quest changed.', 8);
+    for (const [g, group] of groupByLine(items, reviewing.data?.result.before.lines ?? [])) {
+      text(`§n${groupTitle(g)}`, 4, col('text_header'));
+      for (const it of group) {
+        const b = new PanelButton(new Rect(8, cy, w - 8, 12), {
+          text: itemTitle(it), align: 0, textures: [null, null, null],
+          tooltip: [it.kind === 'q' ? 'Open the quest' : 'Show it on the quest line'],
+          onClick: () => this.goTo(it),
+        });
+        b.colors = [col('text_main'), col('text_main'), col('text_highlight')];
+        b.shadow = false;
+        panels.push(b);
+        cy += 12;
+        for (const l of itemDetails(it)) text(`§7${l}`, 16);
       }
-      out.push('');
+      cy += 4;
     }
-    if (d) {
+    cy += 6;
+
+    const d = recipes.from === from ? recipes.data : null;
+    if (!d) text(recipes.missing ? '§lNEI recipes§r §7(no recipe changes on the site for these versions)' : 'Loading the NEI recipe changes...', 0, col('text_header'));
+    else {
       const total = d.handlers.reduce((n, h) => n + h.added + h.removed + h.changed, 0);
-      out.push(`## NEI recipes (${total} change${total === 1 ? '' : 's'})`, '');
+      text(`§lNEI recipes§r §7(${s(total, 'change')})`, 0, col('text_header'));
+      cy += 2;
       for (const h of d.handlers) {
         const def = handlerList()[h.h];
-        out.push(`### ${h.name}: ${h.added} new, ${h.removed} removed, ${h.changed} changed`, '');
+        const recipe = (i: number) => (def ? recipeText(def.kind, h.rows[i].recipe) : '');
+        link(`§n${h.name}§r §2+${h.added} §c-${h.removed} §9~${h.changed}`, 'Open these in NEI\'s recipe window', () => this.openRecipes(d, h));
         h.rows.forEach((row, i) => {
-          const text = def ? recipeText(def.kind, row.recipe) : '';
-          if (row.kind === 'added') out.push(`- New: ${text}`);
-          else if (row.kind === 'removed') out.push(`- Removed: ${text}`);
+          if (row.kind === 'added') text(`§2+§r ${recipe(i)}`, 8);
+          else if (row.kind === 'removed') text(`§c-§r ${recipe(i)}`, 8);
           else if (row.kind === 'before') {
-            const after = def ? recipeText(def.kind, h.rows[i + 1].recipe) : '';
-            out.push(text === after ? `- Changed: ${after}` : `- Changed: ${text}`, ...(text === after ? [] : [`  - now: ${after}`]));
+            const was = recipe(i), now = recipe(i + 1);
+            text(`§9~§r ${was}`, 8);
+            if (now !== was) text(`§7now:§r ${now}`, 16);
           }
         });
-        out.push('');
+        cy += 4;
       }
-      if (d.items.added.length) out.push(`## Items new in NEI (${d.items.added.length})`, '', ...d.items.added.map((n) => `- ${n}`), '');
-      if (d.items.removed.length) out.push(`## Items no longer in NEI (${d.items.removed.length})`, '', ...d.items.removed.map((n) => `- ${n}`), '');
-    } else out.push('## NEI recipes', '', 'No recipe changes on the site for these versions.', '');
-    download(`changes-${from}-to-${version.id}.md`, out.join('\n'));
+      for (const [l, what] of [[d.items.added, `Items new in NEI's list`], [d.items.removed, `Items no longer in NEI's list`]] as const) {
+        if (!l.length) continue;
+        cy += 4;
+        text(`§l${what}§r §7(${l.length})`, 0, col('text_header'));
+        for (const n of l) text(n, 8);
+      }
+    }
+    list.addAll(panels);
+    sb.enabled = list.scrollBounds.rh > 0;
+    list.setScrollY(ui.scroll);
+    list.updatePanelScroll();
   }
 }
 

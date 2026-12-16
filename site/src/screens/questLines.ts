@@ -30,6 +30,7 @@ import { EditsScreen } from './edits.ts';
 import { reviewHooks } from '../review/hooks.ts';
 import { versionQuery, version } from '../version.ts';
 import { CompareScreen } from './compare.ts';
+import { addSideSwitch } from './sideSwitch.ts';
 
 const GRAY = staticColor(0xff444444);
 const WHITE = staticColor(0xffffffff);
@@ -359,6 +360,9 @@ export class QuestLinesScreen extends Screen {
     if (this.cvChapterTray.isOpen) this.buildChapterList();
     this.cvLines.setScrollY(ui.chapterScroll);
     this.cvLines.updatePanelScroll();
+
+    // Reviewing or comparing: which questbook the map shows, over its top-right corner.
+    if (reviewHooks.active()) addSideSwitch(bg, Align.TOP_RIGHT, -14, 30);
 
     if (this.pendingFocus) {
       const id = this.pendingFocus;
