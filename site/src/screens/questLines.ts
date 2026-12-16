@@ -28,7 +28,9 @@ import { QuestLinesEditorScreen } from './editor/lineEditor.ts';
 import { DesignerScreen } from './editor/designer.ts';
 import { EditsScreen } from './edits.ts';
 import { reviewHooks } from '../review/hooks.ts';
-import { versionQuery } from '../version.ts';
+import { versionQuery, version } from '../version.ts';
+import { CompareScreen } from './compare.ts';
+import { addSideSwitch } from './sideSwitch.ts';
 
 const GRAY = staticColor(0xff444444);
 const WHITE = staticColor(0xffffffff);
@@ -129,6 +131,17 @@ export class QuestLinesScreen extends Screen {
           ? [`Reviewing ${reviewHooks.label()}`, '§7The changes, with a checkbox each']
           : ['Review a pull request', '§7See a modpack pull request\'s quest changes'],
         onClick: () => reviewHooks.open(this),
+      }),
+    );
+    // Comparing two versions: what changed in the quests and NEI recipes.
+    if (version.list.length > 1) bg.add(
+      new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, canChange() ? -72 : -56, 32, 16), {
+        icon: icon('books'),
+        iconColor: version.vs && reviewHooks.active() ? pulseColor(staticColor(0xff2f7cf6), WHITE, 2, 0) : null,
+        tooltip: version.vs && reviewHooks.active()
+          ? [`Comparing ${reviewHooks.label()}`, '§7Every change in the quests and NEI recipes']
+          : ['Compare versions', '§7What changed in the quests and NEI recipes', '§7between two versions'],
+        onClick: () => this.host.show(new CompareScreen(this)),
       }),
     );
     // In edit mode: BetterQuesting's editor buttons (quest lines and the designer), and the
@@ -308,7 +321,7 @@ export class QuestLinesScreen extends Screen {
       const b = side({
         icon: icon('refresh'),
         tooltip: [
-          reviewHooks.showingBefore() ? 'Showing: before the pull request' : 'Showing: after the pull request',
+          `Showing: the questbook ${reviewHooks.sideLong(reviewHooks.showingBefore())}`,
           '§7Click or press B to switch',
         ],
         onClick: () => reviewHooks.toggleBefore(),
@@ -347,6 +360,9 @@ export class QuestLinesScreen extends Screen {
     if (this.cvChapterTray.isOpen) this.buildChapterList();
     this.cvLines.setScrollY(ui.chapterScroll);
     this.cvLines.updatePanelScroll();
+
+    // Reviewing or comparing: which questbook the map shows, over its top-right corner.
+    if (reviewHooks.active()) addSideSwitch(bg, Align.TOP_RIGHT, -14, 30);
 
     if (this.pendingFocus) {
       const id = this.pendingFocus;

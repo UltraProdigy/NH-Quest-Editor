@@ -218,6 +218,9 @@ jobs:
           DAILY_TAG: ${{ steps.gamedata.outputs.tag }}
         run: npm run data:versions
 
+      - name: Compare recipes between versions
+        run: npm run data:changes
+
       - name: Build site
         run: npm run build
 

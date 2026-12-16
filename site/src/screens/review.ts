@@ -18,6 +18,7 @@ import {
   reviewing, startReview, stopReview, setShowBefore, isTicked, setTicked, tickedCount,
 } from '../review/session.ts';
 import type { ReviewItem } from '../review/diff.ts';
+import type { LoadedPull } from '../review/load.ts';
 import { itemTitle, itemDetails, lineName } from '../review/format.ts';
 import { QuestScreen } from './quest.ts';
 
@@ -278,7 +279,7 @@ export class ReviewScreen extends Screen {
     const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
     const inner = bg.add(new CanvasEmpty(new Transform(Align.FULL_BOX, [16, 16, 16, 16])));
     const pr = reviewing.number === this.n ? reviewing.pr : null;
-    const data = reviewing.number === this.n ? reviewing.data : null;
+    const data = reviewing.number === this.n ? (reviewing.data as LoadedPull | null) : null;
     const header = pr ? `§lPull request #${pr.number}: ${pr.title}` : `§lPull request #${this.n}`;
     inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 0, 0, -12]), header).setAlignment(1).setColor(col('text_header')));
 

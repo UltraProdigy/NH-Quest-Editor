@@ -1,5 +1,6 @@
-// What the questbook screens ask review mode (filled in by review/install.ts). Kept free of
-// imports, so screens can use it without depending on GitHub or the diff.
+// What the questbook screens ask review mode (filled in by review/install.ts): a pull request
+// under review, or two versions compared. Kept free of imports, so screens can use it without
+// depending on GitHub or the diff.
 
 import type { QuestLine, Quest } from '../lib/model.ts';
 
@@ -34,9 +35,13 @@ export const reviewHooks = {
   active: () => false,
   /** "PR #123" and whether before or after is shown, for headers. */
   label: () => '',
+  /** The questbook before or after, in a word or two: "before", or a version's name. */
+  side: (before: boolean): string => (before ? 'before' : 'after'),
+  /** The same as part of a sentence: "before the pull request", "in 2.9.2". */
+  sideLong: (before: boolean): string => `${before ? 'before' : 'after'} the pull request`,
   showingBefore: () => false,
   toggleBefore: () => {},
-  /** Open the review screen (or the picker). */
+  /** Open the review or compare screen (or the picker). */
   open: (_from: unknown) => {},
   /** Number of changes in a quest line, for the line list. */
   lineCount: (_lineId: string) => 0,

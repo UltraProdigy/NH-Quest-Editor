@@ -4,25 +4,31 @@ import type { Screen } from '../gui/screen.ts';
 import { reviewHooks, STATUS_COLOR, type Ghost } from './hooks.ts';
 import {
   reviewing, isReviewing, setShowBefore, questMark, questItem, placementItem, lineChangeCount, ghostsIn, isTicked, questFields,
-  otherBook, setReviewRefresh, startReview, addressPr,
+  otherBook, setReviewRefresh, startReview, addressPr, reviewName, sideName, sideLong,
 } from './session.ts';
 import { fieldLine, diffText, value } from './format.ts';
 import { book } from '../store.ts';
 import { processTags } from '../gui/text.ts';
 import { ReviewScreen, ReviewPickerScreen } from '../screens/review.ts';
+import { CompareScreen } from '../screens/compare.ts';
+import { startVersionCompare } from '../compare/start.ts';
+import { canChange, version } from '../version.ts';
 
+/** Fill in the review hooks. Pull requests can be reviewed only where `canChange()`; versions compared anywhere. */
 export function installReview(refresh: () => void) {
   setReviewRefresh(refresh);
   const h = reviewHooks;
   h.active = isReviewing;
-  h.label = () => (reviewing.data ? `PR #${reviewing.number} · ${reviewing.showBefore ? 'before' : 'after'}` : '');
+  h.label = () => (reviewing.data ? `${reviewName()} · ${sideName(reviewing.showBefore)}` : '');
+  h.side = sideName;
+  h.sideLong = sideLong;
   h.showingBefore = () => reviewing.showBefore;
   h.toggleBefore = () => {
     if (isReviewing()) setShowBefore(!reviewing.showBefore);
   };
   h.open = (from) => {
     const s = from as Screen;
-    s.host.show(reviewing.number ? new ReviewScreen(s, reviewing.number) : new ReviewPickerScreen(s));
+    s.host.show(reviewing.compare ? new CompareScreen(s) : reviewing.number ? new ReviewScreen(s, reviewing.number) : new ReviewPickerScreen(s));
   };
   h.lineCount = lineChangeCount;
   h.questMark = (lineId, questId) => {
@@ -35,7 +41,7 @@ export function installReview(refresh: () => void) {
     const q = questItem(questId);
     const e = lineId ? placementItem(lineId, questId) : undefined;
     if (!q && !e) return [];
-    const out = [`§bChanged in PR #${reviewing.number}:`];
+    const out = [`§bChanged in ${reviewName()}:`];
     if (q?.status === 'added') out.push('§aNew quest');
     if (q?.status === 'removed') out.push('§cQuest removed');
     if (e?.status === 'added') out.push('§aPlaced in this line');
@@ -51,7 +57,8 @@ export function installReview(refresh: () => void) {
     return ghostsIn(line.id, book).map((g): Ghost => {
       const [, x, y, w, hh] = g.at;
       const name = other?.quests[g.questId]?.name ?? g.questId;
-      const where = reviewing.showBefore ? 'after' : 'before';
+      const where = sideLong(!reviewing.showBefore);
+      const pr = !reviewing.compare;
       return {
         quest: other?.quests[g.questId] ?? null,
         rect: [x, y, w, hh],
@@ -59,8 +66,12 @@ export function installReview(refresh: () => void) {
         to: g.now ? [g.now[1], g.now[2], g.now[3], g.now[4]] : undefined,
         tooltip: [
           name,
-          g.status === 'moved' ? `§3Here ${where} the pull request` : g.status === 'removed' ? '§cTaken out by the pull request' : '§aAdded by the pull request',
-          '§7B: switch between before and after',
+          g.status === 'moved'
+            ? `§3Here ${where}`
+            : g.status === 'removed'
+              ? pr ? '§cTaken out by the pull request' : `§cOnly ${sideLong(true)}`
+              : pr ? '§aAdded by the pull request' : `§aOnly ${sideLong(false)}`,
+          `§7B: switch between ${sideName(true)} and ${sideName(false)}`,
         ],
       };
     });
@@ -92,7 +103,8 @@ export function installReview(refresh: () => void) {
     return value(reviewing.showBefore ? f.after : f.before, 'prop');
   };
 
-  // A link with ?pr=<number> opens that review.
-  const n = addressPr();
+  // A link with ?pr=<number> opens that review, one with ?vs=<version> that comparison.
+  const n = canChange() ? addressPr() : 0;
   if (n) void startReview(n);
+  else if (version.vs) void startVersionCompare(version.vs);
 }

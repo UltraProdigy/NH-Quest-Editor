@@ -21,6 +21,7 @@ import { canEdit } from './editor/common.ts';
 import { QuestEditorScreen } from './editor/questEditor.ts';
 import { PanelFill } from './questCanvas.ts';
 import { reviewHooks, STATUS_COLOR, type QuestArea } from '../review/hooks.ts';
+import { addSideSwitch } from './sideSwitch.ts';
 
 const mono = (s: string) => (forceMonochrome ? stripFormatting(s) : s);
 const IMG = /\[img height=([1-9]\d*)\] *(.*?:.*?) *\[\/img\]/g;
@@ -99,13 +100,13 @@ export class QuestScreen extends Screen {
           new PanelButton(Transform.at(Align.TOP_RIGHT, -32, 10, 16, 16), {
             icon: icon('notice'),
             iconColor: staticColor(whole ?? STATUS_COLOR.changed),
-            tooltip: [...changes, '', `§7Showing ${reviewHooks.showingBefore() ? 'before' : 'after'} the pull request.`, '§7Click or press B to switch.'],
+            tooltip: [...changes, '', `§7Showing the quest ${reviewHooks.sideLong(reviewHooks.showingBefore())}.`, '§7Click or press B to switch.'],
             onClick: () => reviewHooks.toggleBefore(),
           }),
         );
-        const which = reviewHooks.showingBefore() ? '§cbefore' : '§2after';
-        const what = whole === STATUS_COLOR.added ? '§2new quest§r, ' : whole === STATUS_COLOR.removed ? '§4removed quest§r, ' : '';
-        bg.add(new PanelTextBox(Transform.at(Align.TOP_RIGHT, -236, 14, 200, 10), `${what}${which}§r §7(B)`).setAlignment(2).setColor(col('text_main')));
+        const sw = addSideSwitch(bg, Align.TOP_RIGHT, -36, 10);
+        const what = whole === STATUS_COLOR.added ? '§2New quest' : whole === STATUS_COLOR.removed ? '§4Removed quest' : '';
+        if (what) bg.add(new PanelTextBox(Transform.at(Align.TOP_RIGHT, -40 - sw - 120, 14, 120, 10), what).setAlignment(2).setColor(col('text_main')));
       }
     }
 

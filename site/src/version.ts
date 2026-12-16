@@ -11,10 +11,13 @@ export interface VersionInfo {
   neiGui?: number;
 }
 
-const asked = new URLSearchParams(location.search).get('v');
+const params = new URLSearchParams(location.search);
+const valid = (v: string | null) => (v && /^[\w.+-]+$/.test(v) ? v : '');
 
 export const version = {
-  id: asked && /^[\w.+-]+$/.test(asked) ? asked : 'latest',
+  id: valid(params.get('v')) || 'latest',
+  /** The version it is compared with (?vs=<id>), or ''. */
+  vs: valid(params.get('vs')),
   list: [] as VersionInfo[],
 };
 let assetDomains = new Set<string>();
@@ -23,10 +26,12 @@ export const isSnapshot = () => version.id !== 'latest';
 /** Editing and review show only on the dev site (dev.questbook.gtnh.app) and local builds. */
 export const isDevSite = import.meta.env.DEV || /^(dev\.|localhost$|127\.0\.0\.1$)/.test(location.hostname);
 export const canChange = () => isDevSite && !isSnapshot();
-export const dataDir = () => (isSnapshot() ? `data/v/${version.id}/` : 'data/latest/');
+export const dataDirOf = (id: string) => (id === 'latest' ? 'data/latest/' : `data/v/${id}/`);
+export const dataDir = () => dataDirOf(version.id);
 export const versionAssets = (domain: string) => assetDomains.has(domain);
 export const neiGui = () => version.list.find((v) => v.id === version.id)?.neiGui ?? 1;
-export const versionLabel =() => version.list.find((v) => v.id === version.id)?.label ?? version.id;
+export const labelOf = (id: string) => version.list.find((v) => v.id === id)?.label ?? id;
+export const versionLabel = () => labelOf(version.id);
 /** "?v=<id>" for a snapshot, "" for latest: for links that should open the same version. */
 export const versionQuery = () => (isSnapshot() ? `?v=${encodeURIComponent(version.id)}` : '');
 
@@ -38,6 +43,7 @@ export async function loadVersions(base: string) {
     // no list: latest only
   }
   if (!version.list.some((v) => v.id === version.id)) version.id = 'latest';
+  if (version.vs === version.id || !version.list.some((v) => v.id === version.vs)) version.vs = '';
   assetDomains = new Set(version.list.find((v) => v.id === version.id)?.assets ?? []);
 }
 
@@ -45,6 +51,7 @@ export async function loadVersions(base: string) {
 export function switchVersion(id: string) {
   const url = new URL(location.href);
   url.searchParams.delete('pr');
+  url.searchParams.delete('vs');
   if (id === 'latest') url.searchParams.delete('v');
   else url.searchParams.set('v', id);
   location.assign(url.href);
