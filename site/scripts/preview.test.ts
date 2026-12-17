@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { previewParams, pagePath, withPreviewTags, shardPath } from '../worker/meta.ts';
+import { previewParams, neiRedirect, pagePath, withPreviewTags, shardPath, questIndex, siteName } from '../worker/meta.ts';
+import type { QuestbookData } from '../src/lib/model.ts';
 import { shardOf } from '../src/nei/model.ts';
 
 const params = (u: string) => previewParams(new URL(u, 'https://questbook.gtnh.app'))?.toString() ?? null;
@@ -10,7 +11,11 @@ test('recipe pages get preview parameters, other addresses none', () => {
     'recipe=gregtech%3Agt.metaitem.01%4032702&handler=gt.recipe.assembler&page=3&v=2.9.2');
   assert.equal(params('/usage/fluid%3Awater'), 'usage=fluid%3Awater');
   assert.equal(params('/preview.png?usage=fluid%3Awater&page=2'), 'usage=fluid%3Awater');
-  assert.equal(params('/quest/abc'), null);
+  assert.equal(params('/quest/abc=='), 'quest=abc');
+  assert.equal(params('/quest/a%2Bb%2Fc/properties?v=2.9.3'), 'quest=a%2Bb%2Fc&v=2.9.3');
+  assert.equal(params('/preview.png?quest=abc'), 'quest=abc');
+  assert.equal(params('/quest/a%3Cb'), null);
+  assert.equal(params('/line/abc'), null);
   assert.equal(params('/recipe/'), null);
   assert.equal(params('/?recipe=x'), null);
   assert.equal(params('/recipe/x?v=../../etc'), 'recipe=x');
@@ -20,6 +25,7 @@ test('the page path is the one the site writes', () => {
   const p = previewParams(new URL('https://x/recipe/gregtech%3Agt.metaitem.01%4032702/gt.recipe.assembler/3?v=2.9.2'))!;
   assert.equal(pagePath(p), '/recipe/gregtech:gt.metaitem.01@32702/gt.recipe.assembler/3?v=2.9.2');
   assert.equal(pagePath(previewParams(new URL('https://x/usage/a%23b%2Fc'))!), '/usage/a%23b%2Fc');
+  assert.equal(pagePath(previewParams(new URL('https://x/quest/a%2Bb%2Fc?v=2.9.3'))!), '/quest/a%2Bb%2Fc?v=2.9.3');
 });
 
 test('the item index shard is the one the site reads', () => {
@@ -30,8 +36,37 @@ test('the item index shard is the one the site reads', () => {
 
 test('preview tags go in the head, escaped', () => {
   const html = '<html><head><title>GTNH Questbook</title></head><body></body></html>';
-  const out = withPreviewTags(html, { title: '§6Gold "Ingot" · Recipes', description: 'Smelting', image: 'https://x/preview.png?a=1&b=2', url: 'https://x/?a' });
+  const out = withPreviewTags(html, { site: 'GTNH 2.9.3 NEI Recipes', title: '§6Gold "Ingot" · Recipes', description: 'Smelting', image: 'https://x/preview.png?a=1&b=2', url: 'https://x/?a' });
+  assert.match(out, /<meta property="og:site_name" content="GTNH 2.9.3 NEI Recipes" \/>/);
   assert.match(out, /<title>Gold &quot;Ingot&quot; · Recipes · GTNH Questbook<\/title>/);
   assert.match(out, /<meta property="og:image" content="https:\/\/x\/preview.png\?a=1&amp;b=2" \/>/);
   assert.match(out, /<meta name="twitter:card" content="summary_large_image" \/>\n  <\/head>/);
+});
+
+test('the line above the title names the version and what the page is', () => {
+  assert.equal(siteName('recipe', '2.9.3'), 'GTNH 2.9.3 NEI Recipes');
+  assert.equal(siteName('usage', 'Daily 412'), 'GTNH Daily 412 NEI Uses');
+  assert.equal(siteName('quest', ''), 'GTNH Questbook');
+});
+
+test('quests are found by short id, with the lines they are in', () => {
+  const book = {
+    quests: { 'AAA=': { id: 'AAA=', name: '§aFirst' }, BBB: { id: 'BBB', name: 'Second' } },
+    lines: [
+      { name: 'Tier 0', quests: [['AAA=', 0, 0, 24, 24]] },
+      { name: 'Tips', quests: [['AAA=', 0, 0, 24, 24], ['BBB', 0, 0, 24, 24]] },
+    ],
+  } as unknown as QuestbookData;
+  const index = questIndex(book);
+  assert.deepEqual(index.get('AAA'), { name: '§aFirst', lines: ['Tier 0', 'Tips'] });
+  assert.deepEqual(index.get('BBB'), { name: 'Second', lines: ['Tips'] });
+});
+
+test('nei.gtnh.app opens the questbook at NEI', () => {
+  const to = (u: string) => neiRedirect(new URL(u));
+  assert.equal(to('https://nei.gtnh.app/'), 'https://questbook.gtnh.app/nei');
+  assert.equal(to('https://nei.gtnh.app/?v=2.9.3'), 'https://questbook.gtnh.app/nei?v=2.9.3');
+  assert.equal(to('https://dev.nei.gtnh.app/recipe/minecraft:stick@0'), 'https://dev.questbook.gtnh.app/recipe/minecraft:stick@0');
+  assert.equal(to('https://questbook.gtnh.app/'), null);
+  assert.equal(to('https://dev.questbook.gtnh.app/nei'), null);
 });

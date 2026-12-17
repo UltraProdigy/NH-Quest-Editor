@@ -484,6 +484,11 @@ export class RecipeScreen extends Screen {
     return null;
   }
 
+  /** The tab shown, for link previews. */
+  previewLabel(): string {
+    return this.handler()?.name.trim() ?? '';
+  }
+
   /** The window with its tabs and side panels, for link preview pictures. */
   previewRect(): Rect {
     const c = this.container();

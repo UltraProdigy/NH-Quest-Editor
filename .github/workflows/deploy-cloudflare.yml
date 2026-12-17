@@ -47,6 +47,7 @@ jobs:
             site/package-lock.json
             site/worker/
             site/src/nei/model.ts
+            site/src/lib/model.ts
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
