@@ -1,4 +1,5 @@
 // The site's Worker. Files (dist/) are served by Cloudflare without running this; it gets the rest:
+// - nei.gtnh.app, which sends people to the questbook's NEI item list (or the same page there);
 // - the site's pages (/quest/<id>, /compare, ...), which are all index.html;
 // - recipe and quest pages (/recipe/<item>/<handler>/<page>, /usage/..., /quest/<id>) get it with
 //   Open Graph tags: the name, the NEI tab or quest line, and a picture of the window;
@@ -7,7 +8,7 @@
 
 import puppeteer from '@cloudflare/puppeteer';
 import {
-  previewParams, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, SITE_PAGES,
+  previewParams, neiRedirect, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, SITE_PAGES,
   type QuestIndex,
 } from './meta.ts';
 import type { NeiIndexShard, NeiHandlers } from '../src/nei/model.ts';
@@ -30,6 +31,8 @@ const CRAWLER_WAIT_MS = 8000;
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    const nei = neiRedirect(url);
+    if (nei) return Response.redirect(nei, 302);
     if (request.method === 'GET' || request.method === 'HEAD') {
       if (url.pathname === '/preview.png') return previewImage(url, env, ctx);
       const p = previewParams(url);

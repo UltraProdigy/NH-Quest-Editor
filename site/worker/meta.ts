@@ -53,6 +53,17 @@ export function pagePath(p: URLSearchParams): string {
   return p.has('v') ? `${path}?v=${encodeURIComponent(p.get('v')!)}` : path;
 }
 
+/**
+ * nei.gtnh.app (and dev.nei.) is the questbook site opened at NEI's item list: its address on the
+ * questbook host, or null for any other host.
+ */
+export function neiRedirect(url: URL): string | null {
+  if (!/^(dev\.)?nei\./.test(url.hostname)) return null;
+  const to = new URL(url.pathname === '/' ? '/nei' : url.pathname, `https://${url.hostname.replace(/^(dev\.)?nei\./, '$1questbook.')}`);
+  to.search = url.search;
+  return to.href;
+}
+
 /** The site's own pages (src/main.ts openRoute), which are all index.html. */
 export const SITE_PAGES = new Set(['recipe', 'usage', 'nei', 'quest', 'line', 'search', 'edits', 'review', 'compare', 'settings']);
 

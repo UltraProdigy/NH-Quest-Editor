@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName } from '../worker/meta.ts';
+import { previewParams, neiRedirect, pagePath, withPreviewTags, shardPath, questIndex, siteName } from '../worker/meta.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 import { shardOf } from '../src/nei/model.ts';
 
@@ -60,4 +60,13 @@ test('quests are found by short id, with the lines they are in', () => {
   const index = questIndex(book);
   assert.deepEqual(index.get('AAA'), { name: '§aFirst', lines: ['Tier 0', 'Tips'] });
   assert.deepEqual(index.get('BBB'), { name: 'Second', lines: ['Tips'] });
+});
+
+test('nei.gtnh.app opens the questbook at NEI', () => {
+  const to = (u: string) => neiRedirect(new URL(u));
+  assert.equal(to('https://nei.gtnh.app/'), 'https://questbook.gtnh.app/nei');
+  assert.equal(to('https://nei.gtnh.app/?v=2.9.3'), 'https://questbook.gtnh.app/nei?v=2.9.3');
+  assert.equal(to('https://dev.nei.gtnh.app/recipe/minecraft:stick@0'), 'https://dev.questbook.gtnh.app/recipe/minecraft:stick@0');
+  assert.equal(to('https://questbook.gtnh.app/'), null);
+  assert.equal(to('https://dev.questbook.gtnh.app/nei'), null);
 });
