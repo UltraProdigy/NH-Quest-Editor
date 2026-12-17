@@ -81,6 +81,13 @@ export function image(url: string): HTMLImageElement | null {
 
 export const texture = (loc: string) => image(resourceUrl(loc));
 
+/** Images asked for that are still loading. */
+export function pendingImages(): number {
+  let n = 0;
+  for (const e of images.values()) if (!e.ok && !e.failed) n++;
+  return n;
+}
+
 /** Call `cb` once the image at `url` (already requested with image()) has loaded. */
 export function whenLoaded(url: string, cb: () => void) {
   const e = images.get(url);

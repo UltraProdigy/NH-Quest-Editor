@@ -30,12 +30,15 @@ import { CompareScreen, compareUi } from './screens/compare.ts';
 import { installReview } from './review/install.ts';
 import { startReview } from './review/session.ts';
 import { installTouchBar } from './touchbar.ts';
+import { currentRoute, addressFor, showsRoute, normRoute, previewMode } from './address.ts';
+import { watchLoading, installPreview, PREVIEW_SCALE } from './preview.ts';
 
 const SITE_TITLE = 'GTNH Questbook';
 const canvas = document.getElementById('gui') as HTMLCanvasElement;
 const status = document.getElementById('status')!;
 
 async function start() {
+  if (previewMode) watchLoading();
   await loadVersions(import.meta.env.BASE_URL);
   const siteTitle = isSnapshot() ? `${SITE_TITLE} ${versionLabel()}` : SITE_TITLE;
   const [, , themes] = await Promise.all([
@@ -99,14 +102,14 @@ async function start() {
         }
         return;
       }
-      if (location.hash !== hash) {
-        if (push) history.pushState({ depth: depth() + 1 }, '', hash);
-        else history.replaceState({ depth: depth() }, '', hash);
+      if (!showsRoute(hash)) {
+        if (push) history.pushState({ depth: depth() + 1 }, '', addressFor(hash));
+        else history.replaceState({ depth: depth() }, '', addressFor(hash));
       }
     },
   });
   touchBar = installTouchBar(host);
-  host.setScale(prefs.scale);
+  host.setScale(previewMode ? PREVIEW_SCALE : prefs.scale);
 
   // Edit mode: screens rebuild after every change; Ctrl + Z / Ctrl + Y undo and redo.
   setRefresh(() => host.refresh());
@@ -191,12 +194,13 @@ async function start() {
   };
 
   const openRoute = async () => {
-    const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+    const route = currentRoute();
+    const parts = route.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     const [kind, arg, sub] = parts;
     if ((kind === 'recipe' || kind === 'usage') && arg) {
       // Reuse the recipe screen chain when going back and forth in the browser history.
       const cur = host.screen;
-      if (cur instanceof RecipeScreen && cur.route() === location.hash) return;
+      if (cur instanceof RecipeScreen && normRoute(cur.route()) === route) return;
       const lines = new QuestLinesScreen(null);
       lines.host = host;
       const ok = await openLookup(lines, arg, kind as RecipeMode, { handler: sub, page: Number(parts[3]) || undefined }, false);
@@ -270,7 +274,7 @@ async function start() {
       // Our own step back: the screen is shown already; the entry may name it differently.
       ownBack = false;
       const hash = host.screen?.route();
-      if (hash && location.hash !== hash) history.replaceState({ depth: depth() }, '', hash);
+      if (hash && !showsRoute(hash)) history.replaceState({ depth: depth() }, '', addressFor(hash));
       return;
     }
     // The browser's back button: when the entry is a screen we came from, close back to it so it
@@ -278,7 +282,7 @@ async function start() {
     let n = 0;
     for (let s = host.screen?.parent ?? null; s; s = s.parent) {
       n++;
-      if (s.route() === location.hash) {
+      if (normRoute(s.route()) === currentRoute()) {
         followingHistory = true;
         try {
           for (let i = 0; i < n; i++) host.back();
@@ -291,6 +295,7 @@ async function start() {
     void openRoute();
   });
   await openRoute();
+  if (previewMode) installPreview(host);
   status.remove();
 }
 

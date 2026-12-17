@@ -34,6 +34,7 @@ import {
 import { ItemPanelOverlay, addToHistory, bookmarkHotkeys } from './itemPanel.ts';
 import { toggleItem, toggleRecipe, recipeAmount, recipeIdOf, parseRecipeId, type RecipeStack } from './bookmarks.ts';
 import { neiGui } from '../version.ts';
+import { previewMode } from '../address.ts';
 
 export type RecipeMode = 'recipe' | 'usage';
 
@@ -149,7 +150,19 @@ export class RecipeScreen extends Screen {
       this.gt = Math.max(22 - 3 + TAB, Math.floor((H - this.ySize) / 2));
     }
     this.paginate();
+    // Link preview pictures: a handler whose recipes fit on one page gets a window just tall enough.
+    if (previewMode && this.pages.length === 1) this.fitToPage();
     this.layoutOverlay();
+  }
+
+  private fitToPage() {
+    const h = this.handler();
+    if (!h) return;
+    const used = this.pages[0].reduce((n, r) => n + recipeHeight(h, null, r) + h.yShift, 0);
+    const y = Math.max(166, Math.min(this.ySize, used + this.ySize - this.container().h + 8));
+    this.gt += Math.trunc((this.ySize - y) / 2);
+    this.ySize = y;
+    this.paginate();
   }
 
   /**
@@ -471,6 +484,25 @@ export class RecipeScreen extends Screen {
     return null;
   }
 
+  /** The window with its tabs and side panels, for link preview pictures. */
+  previewRect(): Rect {
+    const c = this.container();
+    const cat = this.catalysts();
+    const opts = this.options();
+    const tabs = this.tabArea();
+    const rects: Rect[] = [
+      { x: this.gl - TRANSPARENCY, y: this.gt - TRANSPARENCY, w: X_SIZE + 2 * TRANSPARENCY, h: this.ySize + 2 * TRANSPARENCY },
+      tabs,
+      { x: c.x, y: c.y, w: Math.max(c.w, this.handler()?.width ?? 0), h: c.h },
+      ...(this.tabArrows() ?? []),
+      ...(cat ? [cat.rect] : []),
+      ...(opts ? [opts.panel] : []),
+    ];
+    const x0 = Math.min(...rects.map((r) => r.x)) - 4, y0 = Math.min(...rects.map((r) => r.y)) - 4;
+    const x1 = Math.max(...rects.map((r) => r.x + r.w)) + 4, y1 = Math.max(...rects.map((r) => r.y + r.h)) + 4;
+    return { x: Math.max(0, x0), y: Math.max(0, y0), w: Math.min(this.width, x1) - Math.max(0, x0), h: Math.min(this.height, y1) - Math.max(0, y0) };
+  }
+
   // ---------------------------------------------------------------- drawing
 
   draw(gfx: Gfx, mx: number, my: number) {
@@ -490,7 +522,7 @@ export class RecipeScreen extends Screen {
       this.drawRecipes(gfx, mx, my, now);
       this.drawCatalysts(gfx, mx, my);
     }
-    this.overlay.draw(gfx, mx, my);
+    if (!previewMode) this.overlay.draw(gfx, mx, my);
   }
 
   /** 2.9: NavigationBar and RecipeSearchBar. */

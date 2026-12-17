@@ -499,7 +499,7 @@ export class QuestLinesScreen extends Screen {
   /** Right-click menu on a quest (GuiQuestLines' context menu, minus the in-game actions). */
   private questMenu(q: Quest, mx: number, my: number) {
     const close = () => this.closePopup();
-    const link = () => `${location.origin}${location.pathname}${versionQuery()}#/quest/${shortId(q.id)}`;
+    const link = () => `${location.origin}/quest/${shortId(q.id)}${versionQuery()}`;
     const deps = q.pre.map(([id]) => getQuest(id)).filter((x): x is Quest => !!x);
     const dependants = dependantsOf(q.id).map((id) => getQuest(id)).filter((x): x is Quest => !!x);
     const labels = [

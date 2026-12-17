@@ -27,3 +27,6 @@ site/public/data/
 site/public/assets/*
 !site/public/assets/betterquesting/
 !site/public/assets/bq_standard/
+
+# Wrangler local state
+.wrangler/

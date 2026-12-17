@@ -1,8 +1,8 @@
 import { defineConfig } from 'vite';
 
-// Relative base so the site works both at the Pages project path and locally.
+// Served at the root: pages have paths of their own (/quest/<id>), so assets can't be relative.
 export default defineConfig({
-  base: './',
+  base: '/',
   build: {
     target: 'es2022',
     assetsDir: 'app',

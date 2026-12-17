@@ -1,8 +1,13 @@
-// The questbook site on Cloudflare: a Worker with only static assets (site/dist), no script.
+// The questbook site on Cloudflare: static assets (site/dist), plus a script (worker/index.ts) for
+// the paths that aren't files: the site's pages, recipe link previews and their pictures.
 // questbook.gtnh.app and dev.questbook.gtnh.app are attached in the dashboard. Adding "routes" here would replace them on deploy.
 {
   "name": "nh-quest-editor",
   "account_id": "13e0e075e1186d4df8ad1090a80d95d6",
   "compatibility_date": "2026-11-01",
-  "assets": { "directory": "./dist" }
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "worker/index.ts",
+  "assets": { "directory": "./dist", "binding": "ASSETS" },
+  // Browser Rendering, for the recipe pictures.
+  "browser": { "binding": "BROWSER" }
 }

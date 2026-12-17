@@ -33,7 +33,7 @@ const ui = {
   scroll: 0,
 };
 
-/** The compare screen's tab (main.ts opens #/compare/recipes and #/compare/changelog on theirs). */
+/** The compare screen's tab (main.ts opens /compare/recipes and /compare/changelog on theirs). */
 export const compareUi = ui;
 
 const recipes = { from: '', data: null as RecipeDiff | null, loading: false, missing: false };
@@ -53,7 +53,8 @@ function compare(from: string, to: string) {
     if (to === 'latest') url.searchParams.delete('v');
     else url.searchParams.set('v', to);
     url.searchParams.set('vs', from);
-    url.hash = '#/compare';
+    url.pathname = '/compare';
+    url.hash = '';
     location.assign(url.href);
     return;
   }

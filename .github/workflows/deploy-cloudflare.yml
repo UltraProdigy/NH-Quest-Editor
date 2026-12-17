@@ -1,7 +1,7 @@
 name: Deploy to Cloudflare
 
-# Uploads a site build (a Pages artifact from build-site.yml) to the nh-quest-editor Worker
-# (site/wrangler.jsonc). Wrangler only uploads files whose contents changed.
+# Uploads a site build (a Pages artifact from build-site.yml) and the Worker script (site/worker) to
+# the nh-quest-editor Worker (site/wrangler.jsonc). Wrangler only uploads files whose contents changed.
 # Skipped until the CLOUDFLARE_API_TOKEN secret exists.
 
 on:
@@ -40,7 +40,13 @@ jobs:
         if: steps.creds.outputs.ok == 'true'
         uses: actions/checkout@v5
         with:
-          sparse-checkout: site/wrangler.jsonc
+          # The Worker script and what it imports (the recipe link previews).
+          sparse-checkout: |
+            site/wrangler.jsonc
+            site/package.json
+            site/package-lock.json
+            site/worker/
+            site/src/nei/model.ts
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -74,6 +80,11 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 24
+
+      - name: Install the Worker's dependencies
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: site
+        run: npm ci --omit=dev
 
       - name: Deploy
         if: steps.creds.outputs.ok == 'true'
