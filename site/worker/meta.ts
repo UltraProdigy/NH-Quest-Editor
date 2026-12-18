@@ -1,7 +1,7 @@
 // Link previews for recipe and quest pages: which addresses get one, and the tags that name the
 // picture. Kept free of Workers types so the tests can run it.
 
-import { shardOf } from '../src/nei/model.ts';
+import { shardOf, type NeiHandlers } from '../src/nei/model.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 
 export type Mode = 'recipe' | 'usage' | 'quest';
@@ -85,6 +85,26 @@ export function questIndex(book: QuestbookData): QuestIndex {
     }
   }
   return out;
+}
+
+/** Each NEI tab's name, and how many recipes it has in all (a page shows at least one), by id. */
+export type TabIndex = Map<string, { name: string; recipes: number; quest: boolean }>;
+
+export function tabIndex(h: NeiHandlers): TabIndex {
+  return new Map(h.handlers.map((x) => [x.id, { name: x.name.trim(), recipes: x.count, quest: x.kind === 'quest' }]));
+}
+
+/**
+ * Whether the address's tab is one of this version's and its page could exist: no further than the
+ * tab's recipe count (the quest tab's recipes are the quests).
+ */
+export function tabAllows(p: URLSearchParams, tabs: TabIndex | null, quests: () => Promise<number>): Promise<boolean> | boolean {
+  if (!p.has('handler')) return true;
+  const tab = tabs?.get(p.get('handler')!);
+  if (!tab) return false;
+  const page = Number(p.get('page') ?? '1');
+  if (page <= tab.recipes) return true;
+  return tab.quest ? quests().then((n) => page <= n) : false;
 }
 
 /** The small line above the title: "GTNH <version> NEI Recipes", "GTNH <version> Questbook". */

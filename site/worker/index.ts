@@ -10,7 +10,7 @@
 import puppeteer from '@cloudflare/puppeteer';
 import {
   previewParams, neiRedirect, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, SITE_PAGES,
-  type QuestIndex,
+  tabIndex, tabAllows, type QuestIndex, type TabIndex,
 } from './meta.ts';
 import {
   isLinkPreviewer, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
@@ -59,31 +59,47 @@ async function assetJson<T>(env: Env, url: URL, path: string): Promise<T | null>
   return r.ok ? ((await r.json()) as T) : null;
 }
 
-// The questbook is a few megabytes: each Worker instance reads it once per version (and the
-// latest daily's again after a while) and keeps only names and quest lines.
-const quests = new Map<string, { at: number; index: Promise<QuestIndex | null> }>();
-const QUESTS_TTL_MS = 10 * 60 * 1000;
+// The questbook is a few megabytes and the NEI tab list ~800 KB: each Worker instance reads
+// them once per version (and the latest daily's again after a while) and keeps only what it needs.
+const CACHE_TTL_MS = 10 * 60 * 1000;
+type VersionCache<T> = Map<string, { at: number; value: Promise<T | null> }>;
 
-function questsOf(env: Env, url: URL, p: URLSearchParams): Promise<QuestIndex | null> {
+function perVersion<T>(cache: VersionCache<T>, p: URLSearchParams, load: (dir: string) => Promise<T | null>): Promise<T | null> {
   const dir = dataDirOf(p);
-  const hit = quests.get(dir);
-  if (hit && (p.has('v') || Date.now() - hit.at < QUESTS_TTL_MS)) return hit.index;
-  const index = assetJson<QuestbookData>(env, url, `${dir}questbook.json`)
-    .then((b) => (b ? questIndex(b) : null))
-    .catch(() => null);
-  quests.set(dir, { at: Date.now(), index });
-  void index.then((i) => {
-    if (!i) quests.delete(dir);
+  const hit = cache.get(dir);
+  if (hit && (p.has('v') || Date.now() - hit.at < CACHE_TTL_MS)) return hit.value;
+  const value = load(dir).catch(() => null);
+  cache.set(dir, { at: Date.now(), value });
+  void value.then((v) => {
+    if (!v) cache.delete(dir);
   });
-  return index;
+  return value;
 }
 
-/** Whether the data knows the quest or item (so made-up addresses don't each start a browser). */
+const quests: VersionCache<QuestIndex> = new Map();
+const questsOf = (env: Env, url: URL, p: URLSearchParams) =>
+  perVersion(quests, p, async (dir) => {
+    const b = await assetJson<QuestbookData>(env, url, `${dir}questbook.json`);
+    return b ? questIndex(b) : null;
+  });
+
+const tabs: VersionCache<TabIndex> = new Map();
+const tabsOf = (env: Env, url: URL, p: URLSearchParams) =>
+  perVersion(tabs, p, async (dir) => {
+    const h = await assetJson<NeiHandlers>(env, url, `${dir}nei/handlers.json`);
+    return h ? tabIndex(h) : null;
+  });
+
+/**
+ * Whether the data knows the quest, or the item and its tab and page, so made-up addresses never
+ * start a browser or read R2. Reads only the site's own files (free).
+ */
 async function exists(env: Env, url: URL, p: URLSearchParams): Promise<boolean> {
   const mode = modeOf(p);
   if (mode === 'quest') return !!(await questsOf(env, url, p))?.has(p.get('quest')!);
   const shard = await assetJson<NeiIndexShard>(env, url, shardPath(p));
-  return !!shard?.[p.get(mode)!];
+  if (!shard?.[p.get(mode)!]) return false;
+  return tabAllows(p, p.has('handler') ? await tabsOf(env, url, p) : null, async () => (await questsOf(env, url, p))?.size ?? 0);
 }
 
 async function versionLabel(env: Env, url: URL, p: URLSearchParams): Promise<string> {
@@ -124,10 +140,7 @@ async function previewPage(request: Request, url: URL, p: URLSearchParams, env: 
     // The item's name, and under it the tab shown. The address names the tab only when it isn't
     // the first one, so the picture's page says which it drew.
     let tab = header('label');
-    if (!tab && p.has('handler')) {
-      const handlers = await assetJson<NeiHandlers>(env, url, `${dataDirOf(p)}nei/handlers.json`);
-      tab = handlers?.handlers.find((h) => h.id === p.get('handler'))?.name.trim() ?? '';
-    }
+    if (!tab && p.has('handler')) tab = (await tabsOf(env, url, p))?.get(p.get('handler')!)?.name ?? '';
     title = header('title') || (mode === 'recipe' ? 'Recipes' : 'Uses');
     description = [tab, p.get('page') && `Page ${p.get('page')}`].filter(Boolean).join(', ');
   }
@@ -151,6 +164,7 @@ async function previewImage(request: Request, url: URL, env: Env, ctx: Execution
   const key = new URL(`${url.origin}/preview.png?${p}`).href;
   const hit = await caches.default.match(key);
   if (hit) return hit;
+  if (!(await exists(env, url, p))) return new Response('No preview', { status: 404, headers: { 'cache-control': 'no-store' } });
   const now = new Date();
   let stored = await storedPictureBody(bucket(env), p, now).catch(() => null);
   if (!stored && isLinkPreviewer(request.headers.get('user-agent'))) {
@@ -185,10 +199,10 @@ function storedOrRender(p: URLSearchParams, env: Env, origin: string) {
 }
 
 async function takeAndStore(p: URLSearchParams, env: Env, origin: string): Promise<{ png: ArrayBuffer; picture: Picture } | null> {
+  if (!(await exists(env, new URL(origin), p))) return null;
   const now = new Date();
   const stored = await storedPictureBody(bucket(env), p, now);
   if (stored) return stored;
-  if (!(await exists(env, new URL(origin), p))) return null;
   if (overCap(await readCount(bucket(env), now), capOf(env))) {
     console.warn('Preview budget spent this month', p.toString());
     return null;

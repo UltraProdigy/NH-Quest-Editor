@@ -30,7 +30,7 @@ export interface Bucket {
  */
 const PREVIEWERS = new RegExp(
   [
-    'discordbot', 'twitterbot', 'facebookexternalhit', 'facebookcatalog', 'slackbot', 'telegrambot', 'whatsapp',
+    'discordbot', 'twitterbot', 'facebookexternalhit', 'facebookcatalog', 'slack', 'telegrambot', 'whatsapp',
     'linkedinbot', 'redditbot', 'mastodon', 'cardyb', 'skypeuripreview', 'microsoftpreview', 'embedly',
     'iframely', 'vkshare', 'pinterestbot', 'zulip', 'synapse', 'snap url preview',
   ].join('|'),
