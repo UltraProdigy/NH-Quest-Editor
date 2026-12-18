@@ -1,7 +1,7 @@
 // Link previews for recipe and quest pages: which addresses get one, and the tags that name the
 // picture. Kept free of Workers types so the tests can run it.
 
-import { shardOf } from '../src/nei/model.ts';
+import { shardOf, type NeiHandlers } from '../src/nei/model.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 
 export type Mode = 'recipe' | 'usage' | 'quest';
@@ -87,6 +87,26 @@ export function questIndex(book: QuestbookData): QuestIndex {
   return out;
 }
 
+/** Each NEI tab's name, and how many recipes it has in all (a page shows at least one), by id. */
+export type TabIndex = Map<string, { name: string; recipes: number; quest: boolean }>;
+
+export function tabIndex(h: NeiHandlers): TabIndex {
+  return new Map(h.handlers.map((x) => [x.id, { name: x.name.trim(), recipes: x.count, quest: x.kind === 'quest' }]));
+}
+
+/**
+ * Whether the address's tab is one of this version's and its page could exist: no further than the
+ * tab's recipe count (the quest tab's recipes are the quests).
+ */
+export function tabAllows(p: URLSearchParams, tabs: TabIndex | null, quests: () => Promise<number>): Promise<boolean> | boolean {
+  if (!p.has('handler')) return true;
+  const tab = tabs?.get(p.get('handler')!);
+  if (!tab) return false;
+  const page = Number(p.get('page') ?? '1');
+  if (page <= tab.recipes) return true;
+  return tab.quest ? quests().then((n) => page <= n) : false;
+}
+
 /** The small line above the title: "GTNH <version> NEI Recipes", "GTNH <version> Questbook". */
 export function siteName(mode: Mode, versionLabel: string): string {
   const what = mode === 'quest' ? 'Questbook' : mode === 'recipe' ? 'NEI Recipes' : 'NEI Uses';
@@ -97,10 +117,10 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 /** Minecraft formatting codes off a name. */
 const plain = (s: string) => s.replace(/§./g, '').trim();
 
-/** Open Graph and Twitter card tags, put in the page's head (and its title replaced). */
+/** Open Graph and Twitter card tags, put in the page's head (and its title replaced). No image: a text-only card. */
 export function withPreviewTags(
   html: string,
-  t: { site: string; title: string; description: string; image: string; url: string },
+  t: { site: string; title: string; description: string; image?: string; url: string },
 ): string {
   const title = esc(plain(t.title));
   const description = esc(plain(t.description));
@@ -110,8 +130,8 @@ export function withPreviewTags(
     `<meta property="og:title" content="${title}" />`,
     ...(description ? [`<meta property="og:description" content="${description}" />`] : []),
     `<meta property="og:url" content="${esc(t.url)}" />`,
-    `<meta property="og:image" content="${esc(t.image)}" />`,
-    `<meta name="twitter:card" content="summary_large_image" />`,
+    ...(t.image ? [`<meta property="og:image" content="${esc(t.image)}" />`] : []),
+    `<meta name="twitter:card" content="${t.image ? 'summary_large_image' : 'summary'}" />`,
   ].join('\n    ');
   return html
     .replace(/<title>[^<]*<\/title>/, `<title>${title} · GTNH Questbook</title>`)
