@@ -1,10 +1,11 @@
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { iconOrder, layout, packAll, SHEET_BYTES } from './pack-icons.ts';
+import { iconOrder, layout, packAll, packIcons, SHEET_BYTES } from './pack-icons.ts';
 import { collect } from './version-objects.ts';
 import { objectOf } from '../src/lib/versionData.ts';
 
@@ -30,7 +31,7 @@ async function version(dir: string) {
   const icons: Record<string, [number, number, number, boolean?]> = {
     'line.png': [32, 32, 1],
     'q1.png': [32, 96, 2], // three frames
-    'q2.png': [64, 64, 3],
+    'q2.png': [64, 128, 3], // lit: colours and a light layer
     'task.png': [32, 32, 4],
     'big.png': [256, 256, 5, true], // over SHEET_BYTES: stays alone
     'recipe.png': [32, 64, 6],
@@ -148,3 +149,95 @@ test('packed icons are pixel for pixel the same, wherever they are written', asy
     rmSync(dir, { recursive: true });
   }
 });
+
+test('odd icons stay their own file with a warning instead of failing or drawing a neighbour', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pack-'));
+  try {
+    const from = join(dir, 'in'), to = join(dir, 'out');
+    mkdirSync(from);
+    const files: Record<string, Buffer> = {
+      'ok1.png': await png(32, 32, 1),
+      'ok2.png': await png(32, 64, 2),
+      'grey.png': await sharp(Buffer.alloc(32 * 32, 90), { raw: { width: 32, height: 32, channels: 1 } }).png().toBuffer(),
+      'deep.png': await sharp(pixels(32, 32, 3), { raw: { width: 32, height: 32, channels: 4 } }).toColourspace('rgb16').png().toBuffer(),
+      'short.png': await png(32, 64, 4), // three frames named, two drawn
+      'unlit.png': await png(32, 32, 5), // lit, but no light layer
+      'ragged.png': await png(32, 40, 6),
+      'fake.png': Buffer.from('not a png at all, long enough to read a header'),
+    };
+    const good = await png(32, 32, 7);
+    files['broken.png'] = Buffer.concat([good.subarray(0, 40), Buffer.alloc(good.length - 40)]); // header fine, data not
+    for (const [n, b] of Object.entries(files)) writeFileSync(join(from, n), b);
+    const items: Record<string, { i: string; f?: number; l?: number; x?: number; s?: number }> = {
+      'a@0': { i: 'ok1.png' }, 'b@0': { i: 'grey.png' }, 'c@0': { i: 'deep.png' }, 'd@0': { i: 'short.png', f: 3 },
+      'e@0': { i: 'unlit.png', l: 1 }, 'f@0': { i: 'ragged.png' }, 'g@0': { i: 'fake.png' }, 'h@0': { i: 'broken.png' },
+      'i@0': { i: 'ok2.png', f: 2 },
+    };
+    const index = { items };
+    const p = await packIcons(index, null, from, to);
+    const odd = ['grey.png', 'deep.png', 'short.png', 'unlit.png', 'ragged.png', 'fake.png', 'broken.png'];
+    assert.equal(p.warnings.length, odd.length, p.warnings.join('\n'));
+    for (const n of odd) assert.ok(p.warnings.some((w) => w.startsWith(`${n}: `)), n);
+    for (const info of Object.values(items)) {
+      const src = Object.keys(files).find((n) => sha(files[n]) === sha(readFileSync(join(to, info.i))));
+      if (src && odd.includes(src)) assert.equal(info.x, undefined, src); // whole file, as it was
+    }
+    // The good ones still share a sheet.
+    assert.equal(items['a@0'].i, items['i@0'].i);
+    assert.equal(items['a@0'].s, 32);
+    assert.equal(p.sheets, 1);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('the sheet pixel cap counts the padding of short strips beside tall ones', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pack-'));
+  try {
+    const from = join(dir, 'in');
+    mkdirSync(from);
+    const solid = (w: number, h: number) => sharp({ create: { width: w, height: h, channels: 4, background: { r: 9, g: 9, b: 9, alpha: 1 } } }).png().toBuffer();
+    writeFileSync(join(from, 'tall.png'), await solid(32, 16384)); // 0.5 Mpx of icon, 16384 rows
+    writeFileSync(join(from, 'wide.png'), await solid(256, 256)); // beside it: a 256 x 16384 column
+    writeFileSync(join(from, 'small.png'), await solid(32, 32));
+    const items = { 'a@0': { i: 'tall.png', f: 512 }, 'b@0': { i: 'wide.png' }, 'c@0': { i: 'small.png' } } as Record<string, { i: string; f?: number; x?: number }>;
+    const p = await packIcons({ items }, null, from, join(dir, 'out'));
+    assert.deepEqual(p.warnings, []);
+    assert.equal(items['a@0'].x, undefined); // its own file: the next icon would make the sheet too big
+    assert.equal(items['b@0'].i, items['c@0'].i);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('a run stopped while swapping a moved version\'s icons is finished or undone on the next run', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pack-'));
+  try {
+    const clean = join(dir, 'clean'), data = join(dir, 'data');
+    await version(join(clean, 'v/2.9.1'));
+    cpSync(clean, data, { recursive: true });
+    const moved = { '2.9.1': 'versions/2.9.1/manifest.x.json' };
+    await packAll(clean, moved, () => {});
+    const want = readFileSync(join(clean, 'v/2.9.1/items.json'), 'utf8');
+    const v = join(data, 'v/2.9.1');
+    // Stopped after the old icons moved aside and before items.json was swapped in.
+    renameSync(join(v, 'icons'), join(v, 'icons.old'));
+    mkdirSync(join(v, 'icons'));
+    writeFileSync(join(v, 'icons', 'partial.png'), 'x');
+    writeFileSync(join(v, 'items.json.packed'), '{}');
+    mkdirSync(join(v, 'icons.packed'));
+    await packAll(data, moved, () => {});
+    assert.equal(readFileSync(join(v, 'items.json'), 'utf8'), want);
+    assert.deepEqual(readdirSync(v).sort(), readdirSync(join(clean, 'v/2.9.1')).sort());
+    assert.deepEqual(readdirSync(join(v, 'icons')).sort(), readdirSync(join(clean, 'v/2.9.1/icons')).sort());
+    // Stopped after items.json was swapped in: only the old icons are left to remove.
+    mkdirSync(join(v, 'icons.old'));
+    await packAll(data, moved, () => {});
+    assert.ok(!existsSync(join(v, 'icons.old')));
+    assert.equal(readFileSync(join(v, 'items.json'), 'utf8'), want);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+const sha = (b: Buffer) => createHash('sha1').update(b).digest('hex');
