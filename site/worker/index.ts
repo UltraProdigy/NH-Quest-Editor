@@ -4,28 +4,37 @@
 // - recipe and quest pages (/recipe/<item>/<handler>/<page>, /usage/..., /quest/<id>) get it with
 //   Open Graph tags: the name, the NEI tab or quest line, and a picture of the window;
 // - /preview.png?<same query> opens that page in a headless browser (Browser Rendering), takes a
-//   screenshot of the window once it has drawn (src/preview.ts) and caches it.
+//   screenshot of the window once it has drawn (src/preview.ts) and keeps it in R2 (previews.ts).
+//   Only link-preview apps start a render, and only while the month's render budget lasts.
 
 import puppeteer from '@cloudflare/puppeteer';
 import {
   previewParams, neiRedirect, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, SITE_PAGES,
   type QuestIndex,
 } from './meta.ts';
+import {
+  isLinkPreviewer, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
+  type Bucket, type Picture,
+} from './previews.ts';
 import type { NeiIndexShard, NeiHandlers } from '../src/nei/model.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 
 interface Env {
   ASSETS: Fetcher;
   BROWSER: Fetcher;
+  DATA: R2Bucket;
+  PREVIEW_CAP_RENDERS?: string;
+  PREVIEW_CAP_HOURS?: string;
 }
+
+const bucket = (env: Env) => env.DATA as unknown as Bucket;
 
 /**
  * The size the site is opened at, at GUI scale 2: 480x440 GUI pixels for recipes (the tallest
  * recipe window); a 16:9 screen for quests, whose window fills it.
  */
 const VIEWPORT = { recipe: { width: 960, height: 880 }, quest: { width: 1280, height: 720 } };
-/** Link preview crawlers, which get the page once the picture is ready (or after a while). */
-const CRAWLER = /bot|crawler|spider|preview|embed|facebookexternalhit|slack|telegram|whatsapp/i;
+/** How long a link-preview app's page request waits for a new picture. */
 const CRAWLER_WAIT_MS = 8000;
 
 export default {
@@ -34,7 +43,7 @@ export default {
     const nei = neiRedirect(url);
     if (nei) return Response.redirect(nei, 302);
     if (request.method === 'GET' || request.method === 'HEAD') {
-      if (url.pathname === '/preview.png') return previewImage(url, env, ctx);
+      if (url.pathname === '/preview.png') return previewImage(request, url, env, ctx);
       const p = previewParams(url);
       if (p) return previewPage(request, url, p, env, ctx);
       if (SITE_PAGES.has(url.pathname.split('/')[1])) return env.ASSETS.fetch(new URL('/', url.origin));
@@ -88,18 +97,23 @@ async function previewPage(request: Request, url: URL, p: URLSearchParams, env: 
   if (!page.ok || !(await exists(env, url, p))) return page;
   const mode = modeOf(p);
   const image = new URL(`${url.origin}/preview.png?${p}`);
-  // A crawler asks for the picture right after the page, and taking it can be slow: start now, and
-  // wait a little, so it's ready (or nearly) by then and the page can name what it shows.
-  let shot = await cached(image);
-  if (!shot && CRAWLER.test(request.headers.get('user-agent') ?? '')) {
-    const rendering = cachedOrRender(image, p, env, ctx);
-    ctx.waitUntil(rendering);
-    shot = await Promise.race([rendering, new Promise<null>((r) => setTimeout(() => r(null), CRAWLER_WAIT_MS))]);
+  // A link-preview app asks for the picture right after the page, and taking it can be slow: start
+  // now, and wait a little, so it's ready (or nearly) by then and the page can name what it shows.
+  // Other visitors never start a render or read R2; their page names what the data alone can.
+  let shot: Picture | null = null;
+  let hasImage = true;
+  if (isLinkPreviewer(request.headers.get('user-agent'))) {
+    shot = await storedPicture(bucket(env), p, new Date()).catch(() => null);
+    if (!shot) {
+      const rendering = storedOrRender(p, env, url.origin);
+      ctx.waitUntil(rendering);
+      const result = await Promise.race([rendering, new Promise<'wait'>((r) => setTimeout(() => r('wait'), CRAWLER_WAIT_MS))]);
+      // Past the month's budget (or a failed render) the card goes out without a picture.
+      if (result === null) hasImage = false;
+      else if (result !== 'wait') shot = result.picture;
+    }
   }
-  const header = (name: string) => {
-    const v = shot?.headers.get(name);
-    return v ? decodeURIComponent(v) : '';
-  };
+  const header = (name: 'title' | 'label') => shot?.[name] ?? '';
   let title: string, description: string;
   if (mode === 'quest') {
     // The quest's name, and under it the quest lines it is in.
@@ -109,19 +123,19 @@ async function previewPage(request: Request, url: URL, p: URLSearchParams, env: 
   } else {
     // The item's name, and under it the tab shown. The address names the tab only when it isn't
     // the first one, so the picture's page says which it drew.
-    let tab = header('x-preview-label');
+    let tab = header('label');
     if (!tab && p.has('handler')) {
       const handlers = await assetJson<NeiHandlers>(env, url, `${dataDirOf(p)}nei/handlers.json`);
       tab = handlers?.handlers.find((h) => h.id === p.get('handler'))?.name.trim() ?? '';
     }
-    title = header('x-preview-title') || (mode === 'recipe' ? 'Recipes' : 'Uses');
+    title = header('title') || (mode === 'recipe' ? 'Recipes' : 'Uses');
     description = [tab, p.get('page') && `Page ${p.get('page')}`].filter(Boolean).join(', ');
   }
   const html = withPreviewTags(await page.text(), {
     site: siteName(mode, await versionLabel(env, url, p)),
     title,
     description,
-    image: image.href,
+    image: hasImage ? image.href : undefined,
     url: url.href,
   });
   const headers = new Headers(page.headers);
@@ -131,45 +145,69 @@ async function previewPage(request: Request, url: URL, p: URLSearchParams, env: 
   return new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
 }
 
-async function previewImage(url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
+async function previewImage(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
   const p = previewParams(url);
   if (!p) return new Response('Not a preview page', { status: 404 });
-  const res = await cachedOrRender(new URL(`${url.origin}/preview.png?${p}`), p, env, ctx);
-  return res ?? new Response('No preview', { status: 404, headers: { 'cache-control': 'no-store' } });
-}
-
-/** The cached picture. Ones taken before pictures said their NEI tab are taken again. */
-async function cached(key: URL): Promise<Response | null> {
-  const hit = await caches.default.match(key.href);
-  return hit?.headers.has('x-preview-label') ? hit : null;
-}
-
-/** The picture from the cache, or taken now (and cached), or null when it can't be. */
-async function cachedOrRender(key: URL, p: URLSearchParams, env: Env, ctx: ExecutionContext): Promise<Response | null> {
-  const hit = await cached(key);
+  const key = new URL(`${url.origin}/preview.png?${p}`).href;
+  const hit = await caches.default.match(key);
   if (hit) return hit;
-  if (!(await exists(env, key, p))) return null;
-  let shot: { png: Uint8Array; title: string; label: string };
+  const now = new Date();
+  let stored = await storedPictureBody(bucket(env), p, now).catch(() => null);
+  if (!stored && isLinkPreviewer(request.headers.get('user-agent'))) {
+    const r = await storedOrRender(p, env, url.origin);
+    if (r) stored = r;
+  }
+  if (!stored) return new Response('No preview', { status: 404, headers: { 'cache-control': 'no-store' } });
+  const res = new Response(stored.png, {
+    headers: { 'content-type': 'image/png', 'cache-control': `public, max-age=${cacheSeconds(p, stored.picture.uploaded, now)}` },
+  });
+  ctx.waitUntil(caches.default.put(key, res.clone()));
+  return res;
+}
+
+// The page and its picture arrive together; one render serves both.
+const inFlight = new Map<string, Promise<{ png: ArrayBuffer; picture: Picture } | null>>();
+
+/** The stored picture, or one taken now (and stored), or null when it can't be or the month's budget is spent. */
+function storedOrRender(p: URLSearchParams, env: Env, origin: string) {
+  const id = previewKey(p);
+  let job = inFlight.get(id);
+  if (!job) {
+    job = takeAndStore(p, env, origin)
+      .catch((e) => {
+        console.error('Preview store failed', p.toString(), e);
+        return null;
+      })
+      .finally(() => inFlight.delete(id));
+    inFlight.set(id, job);
+  }
+  return job;
+}
+
+async function takeAndStore(p: URLSearchParams, env: Env, origin: string): Promise<{ png: ArrayBuffer; picture: Picture } | null> {
+  const now = new Date();
+  const stored = await storedPictureBody(bucket(env), p, now);
+  if (stored) return stored;
+  if (!(await exists(env, new URL(origin), p))) return null;
+  if (overCap(await readCount(bucket(env), now), capOf(env))) {
+    console.warn('Preview budget spent this month', p.toString());
+    return null;
+  }
+  const started = Date.now();
+  let shot: { png: Uint8Array; title: string; label: string } | null = null;
   try {
     const path = pagePath(p);
     const viewport = modeOf(p) === 'quest' ? VIEWPORT.quest : VIEWPORT.recipe;
-    shot = await render(env, `${key.origin}${path}${path.includes('?') ? '&' : '?'}preview=1`, viewport);
+    shot = await render(env, `${origin}${path}${path.includes('?') ? '&' : '?'}preview=1`, viewport);
   } catch (e) {
-    console.error('Preview failed', key.search, e);
-    return null;
+    console.error('Preview failed', p.toString(), e);
   }
-  // Saved versions never change; the latest daily's data can, once a day.
-  const res = new Response(shot.png, {
-    headers: {
-      'content-type': 'image/png',
-      'cache-control': `public, max-age=${p.has('v') ? 2592000 : 86400}`,
-      // The window's title ("<item> · Recipes") and the NEI tab it shows, for the page's tags.
-      'x-preview-title': encodeURIComponent(shot.title),
-      'x-preview-label': encodeURIComponent(shot.label),
-    },
-  });
-  ctx.waitUntil(caches.default.put(key.href, res.clone()));
-  return res;
+  // Failed renders spent browser time too.
+  await addRender(bucket(env), now, Date.now() - started).catch((e) => console.error('Render count failed', e));
+  if (!shot) return null;
+  await storePicture(bucket(env), p, shot.png, shot.title, shot.label).catch((e) => console.error('Preview not stored', e));
+  const png = shot.png.slice().buffer as ArrayBuffer;
+  return { png, picture: { title: shot.title, label: shot.label, uploaded: now } };
 }
 
 async function render(

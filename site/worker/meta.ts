@@ -97,10 +97,10 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 /** Minecraft formatting codes off a name. */
 const plain = (s: string) => s.replace(/§./g, '').trim();
 
-/** Open Graph and Twitter card tags, put in the page's head (and its title replaced). */
+/** Open Graph and Twitter card tags, put in the page's head (and its title replaced). No image: a text-only card. */
 export function withPreviewTags(
   html: string,
-  t: { site: string; title: string; description: string; image: string; url: string },
+  t: { site: string; title: string; description: string; image?: string; url: string },
 ): string {
   const title = esc(plain(t.title));
   const description = esc(plain(t.description));
@@ -110,8 +110,8 @@ export function withPreviewTags(
     `<meta property="og:title" content="${title}" />`,
     ...(description ? [`<meta property="og:description" content="${description}" />`] : []),
     `<meta property="og:url" content="${esc(t.url)}" />`,
-    `<meta property="og:image" content="${esc(t.image)}" />`,
-    `<meta name="twitter:card" content="summary_large_image" />`,
+    ...(t.image ? [`<meta property="og:image" content="${esc(t.image)}" />`] : []),
+    `<meta name="twitter:card" content="${t.image ? 'summary_large_image' : 'summary'}" />`,
   ].join('\n    ');
   return html
     .replace(/<title>[^<]*<\/title>/, `<title>${title} · GTNH Questbook</title>`)
