@@ -72,7 +72,7 @@ jobs:
           node-version: 24
 
       - name: Check static asset budget
-        # Warns at 75,000 files, fails at 90,000 or on a file over 25 MiB; per-folder counts in the summary.
+        # Warns at 75,000 files, fails above 90,000 or on a file over 25 MiB; per-folder counts in the summary.
         if: steps.creds.outputs.ok == 'true'
         working-directory: site
         run: node scripts/asset-budget.ts dist

@@ -1,7 +1,4 @@
-// Counts the files and bytes of a site build against the Workers static asset limits (100,000 files
-// per version, 25 MiB per file) and prints a report with a per-folder breakdown. In GitHub Actions
-// the report also goes in the job summary. Exits 1 if the build must not be deployed.
-//
+// Checks a site build against the Workers static asset limits; prints a per-folder report (also to the job summary).
 // Usage: node scripts/asset-budget.ts [dist dir]
 
 import { appendFileSync, readdirSync, statSync } from 'node:fs';
@@ -72,7 +69,7 @@ export function judge(b: Budget): Verdict {
   if (b.files > limits.failFiles) {
     v.errors.push(`${num(b.files)} files, over the ${num(limits.failFiles)} guard (Cloudflare's limit is ${num(limits.maxFiles)}).`);
   } else if (b.files >= limits.warnFiles) {
-    v.warnings.push(`${num(b.files)} files, past the ${num(limits.warnFiles)} alarm (deploys fail at ${num(limits.failFiles)}).`);
+    v.warnings.push(`${num(b.files)} files, past the ${num(limits.warnFiles)} alarm (deploys fail above ${num(limits.failFiles)}).`);
   }
   for (const f of b.large) {
     if (f.bytes > limits.maxBytes) v.errors.push(`${f.path} is ${size(f.bytes)}, over Cloudflare's 25 MiB per file.`);
@@ -86,7 +83,7 @@ export function report(b: Budget, v: Verdict): string {
   const lines = [
     `### Static asset budget: ${status}`,
     '',
-    `**${num(b.files)}** files (warn ${num(limits.warnFiles)}, fail ${num(limits.failFiles)}, limit ${num(limits.maxFiles)}), **${size(b.bytes)}** in all, ${num(b.large.length)} over 20 MiB.`,
+    `**${num(b.files)}** files (warn ${num(limits.warnFiles)}, fail above ${num(limits.failFiles)}, limit ${num(limits.maxFiles)}), **${size(b.bytes)}** in all, ${num(b.large.length)} over 20 MiB.`,
     '',
   ];
   for (const e of v.errors) lines.push(`- :x: ${e}`);
