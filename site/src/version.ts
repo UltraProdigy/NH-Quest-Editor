@@ -34,20 +34,22 @@ export const canChange = () => isDevSite && !isSnapshot();
 export const dataDirOf = (id: string) => (id === 'latest' ? 'data/latest/' : `data/v/${id}/`);
 
 const BASE = import.meta.env.BASE_URL;
-const manifests = new Map<string, Promise<VersionManifest | null>>();
+const manifests = new Map<string, Promise<VersionManifest>>();
 const loaded = new Map<string, VersionManifest>();
 
-/** Fetches the manifest of a version kept in R2 (once); the others need none. */
+/** Fetches the manifest of a version kept in R2 (once); the others need none. Rejects if it can't. */
 export function loadManifest(id: string): Promise<unknown> {
   const url = version.list.find((v) => v.id === id)?.manifest;
   if (!url) return Promise.resolve();
   let p = manifests.get(id);
   if (!p) {
-    p = fetch(url)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((m: unknown) => (isManifest(m) ? m : null))
-      .catch(() => null);
-    p.then((m) => (m ? loaded.set(id, m) : manifests.delete(id)));
+    p = fetch(url).then(async (r) => {
+      const m: unknown = r.ok ? await r.json() : null;
+      if (!isManifest(m)) throw new Error(`couldn't read the file list of ${labelOf(id)} (${r.ok ? 'bad format' : `HTTP ${r.status}`})`);
+      loaded.set(id, m);
+      return m;
+    });
+    p.catch(() => manifests.delete(id));
     manifests.set(id, p);
   }
   return p;
@@ -55,9 +57,12 @@ export function loadManifest(id: string): Promise<unknown> {
 
 /** A file of a version's data: the site's own, or its object in R2 (its manifest loaded first). */
 export function dataUrlOf(id: string, path: string): string {
+  const manifest = version.list.find((v) => v.id === id)?.manifest;
+  if (!manifest) return `${BASE}${dataDirOf(id)}${path}`;
   const m = loaded.get(id);
-  const url = m && remoteUrl(new URL(version.list.find((v) => v.id === id)!.manifest!).origin, m, path);
-  return url || `${BASE}${dataDirOf(id)}${path}`;
+  if (!m) throw new Error(`The file list of ${labelOf(id)} isn't loaded`);
+  // A path the version doesn't have gets the site's own 404 rather than an R2 read.
+  return remoteUrl(new URL(manifest).origin, m, path) ?? `${BASE}${dataDirOf(id)}${path}`;
 }
 
 export const versionAssets = (domain: string) => assetDomains.has(domain);

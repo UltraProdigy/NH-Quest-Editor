@@ -56,11 +56,10 @@ export default {
 
 type VersionList = { versions: { id: string; label: string; manifest?: string }[] };
 
-// Manifests and objects never change once uploaded. The Origin header makes R2 add CORS headers,
-// so the copy the edge caches is one browsers can use too.
-const SITE_ORIGIN = 'https://questbook.gtnh.app';
+// Manifests and objects never change once uploaded; a miss or error is kept only briefly. Browsers
+// get CORS headers from a zone rule on data.gtnh.app, so the cached copy doesn't need them.
 const fromR2 = (href: string) =>
-  fetch(href, { headers: { origin: SITE_ORIGIN }, cf: { cacheEverything: true, cacheTtl: 31536000 } });
+  fetch(href, { cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 31536000, '404': 60, '500-599': -1 } } });
 
 const manifests = new Map<string, Promise<VersionManifest | null>>();
 function manifestOf(href: string): Promise<VersionManifest | null> {
@@ -76,17 +75,27 @@ function manifestOf(href: string): Promise<VersionManifest | null> {
   return p;
 }
 
+// versions.json is part of this Worker version's files, so it's read once per instance.
+let versionList: Promise<VersionList | null> | undefined;
+function versionsOf(env: Env, url: URL): Promise<VersionList | null> {
+  if (!versionList) {
+    versionList = env.ASSETS.fetch(new URL('/data/versions.json', url.origin))
+      .then(async (r) => (r.ok ? ((await r.json()) as VersionList) : null))
+      .catch(() => null);
+    void versionList.then((l) => l || (versionList = undefined));
+  }
+  return versionList;
+}
+
 /** A file of the site, or of a saved version kept in R2 (by its data/v/<id>/ path). */
 async function asset(env: Env, url: URL, path: string): Promise<Response> {
   const saved = savedPath(path);
-  if (saved) {
-    const r = await env.ASSETS.fetch(new URL('/data/versions.json', url.origin));
-    const href = r.ok ? ((await r.json()) as VersionList).versions.find((v) => v.id === saved.id)?.manifest : undefined;
-    if (href) {
-      const m = await manifestOf(href);
-      const to = m && remoteUrl(new URL(href).origin, m, saved.path);
-      return to ? fromR2(to) : new Response('Not found', { status: 404 });
-    }
+  const href = saved && (await versionsOf(env, url))?.versions.find((v) => v.id === saved.id)?.manifest;
+  if (href) {
+    const m = await manifestOf(href);
+    if (!m) return new Response(`File list of ${saved.id} unavailable`, { status: 502 });
+    const to = remoteUrl(new URL(href).origin, m, saved.path);
+    return to ? fromR2(to) : new Response('Not found', { status: 404 });
   }
   return env.ASSETS.fetch(new URL(`/${path}`, url.origin));
 }
@@ -141,7 +150,7 @@ async function exists(env: Env, url: URL, p: URLSearchParams): Promise<boolean> 
 
 async function versionLabel(env: Env, url: URL, p: URLSearchParams): Promise<string> {
   const id = p.get('v') ?? 'latest';
-  const list = await assetJson<VersionList>(env, url, 'data/versions.json');
+  const list = await versionsOf(env, url);
   return list?.versions.find((v) => v.id === id)?.label ?? (p.get('v') || '');
 }
 

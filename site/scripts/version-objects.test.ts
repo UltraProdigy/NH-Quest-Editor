@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { collect, plan, parseObjects, projectStatic, contentType } from './version-objects.ts';
+import { collect, plan, parseObjects, projectStatic, contentType, uploadRows, IMMUTABLE } from './version-objects.ts';
 import { moveVersions } from './move-versions.ts';
 import { extOf, objectOf, remoteUrl, savedPath, objectsKey, manifestKey, isManifest, type VersionManifest } from '../src/lib/versionData.ts';
 
@@ -99,6 +99,14 @@ test('identical files are stored once, and pooled or not the version comes out t
     const fixed = plan(collect(data, '2.9.0'), new Set(parseObjects(a.objectsText)));
     assert.deepEqual(fixed.added, [sha('fixed sheet') + '.png']);
     assert.equal(fixed.classA, 3);
+
+    // Every PUT carries its type and Cache-Control; the manifest and objects list go last.
+    const rows = uploadRows(a, pa, (name) => `/made/${name}`, (key) => `/out/${key}`);
+    assert.equal(rows.length, 7);
+    assert.ok(rows.every((r) => r[4] === IMMUTABLE && r[3] === contentType(r[0])), JSON.stringify(rows));
+    assert.deepEqual(rows.slice(-2).map((r) => r[0]), [a.manifestKey, objectsKey(a.manifestKey)]);
+    assert.equal(rows.find((r) => r[0].endsWith(a.manifest.files['items.json']))![1], `/made/${a.manifest.files['items.json']}`);
+    assert.equal(rows.at(-2)![2], Buffer.byteLength(a.manifestText));
   } finally {
     rmSync(dir, { recursive: true });
   }
@@ -127,7 +135,7 @@ test('static files left once versions are in R2', () => {
   }
 });
 
-test('the build leaves moved versions out and points at their manifest', () => {
+test('the build leaves moved versions out and points at their manifest', async () => {
   const dir = tree({
     'data/versions.json': { format: 1, versions: [{ id: 'latest', label: 'L' }, { id: '2.9.1', label: '2.9.1' }, { id: '2.9.0', label: '2.9.0' }] },
     'data/v/2.9.0/questbook.json': '{}',
@@ -137,14 +145,27 @@ test('the build leaves moved versions out and points at their manifest', () => {
     const data = join(dir, 'data');
     const key = collect(data, '2.9.0').manifestKey;
     const logs: string[] = [];
-    const none = moveVersions(data, { origin: 'https://data.gtnh.app/', moved: {} }, (l) => logs.push(l));
+    const checked: string[] = [];
+    const up = async (u: string) => (checked.push(u), true);
+    const none = await moveVersions(data, { origin: 'https://data.gtnh.app/', moved: {} }, (l) => logs.push(l), up);
     assert.deepEqual(none, []);
     assert.ok(existsSync(join(data, 'v/2.9.0')));
 
-    const done = moveVersions(
-      data, { origin: 'https://data.gtnh.app/', moved: { '2.9.0': key, '2.9.1': 'versions/2.9.1/manifest.0000.json', '2.9.4': 'x' } },
-      (l) => logs.push(l),
+    assert.deepEqual(checked, []);
+    // A manifest that isn't in the bucket yet fails the build and leaves everything in place.
+    const before = readFileSync(join(data, 'versions.json'), 'utf8');
+    await assert.rejects(
+      moveVersions(data, { origin: 'https://data.gtnh.app/', moved: { '2.9.0': key } }, (l) => logs.push(l), async () => false),
+      /2\.9\.0: https:\/\/data\.gtnh\.app\/versions\/2\.9\.0\/manifest\.[0-9a-f]+\.json isn't reachable/,
     );
+    assert.ok(existsSync(join(data, 'v/2.9.0')));
+    assert.equal(readFileSync(join(data, 'versions.json'), 'utf8'), before);
+
+    const done = await moveVersions(
+      data, { origin: 'https://data.gtnh.app/', moved: { '2.9.0': key, '2.9.1': 'versions/2.9.1/manifest.0000.json', '2.9.4': 'x' } },
+      (l) => logs.push(l), up,
+    );
+    assert.deepEqual(checked, [`https://data.gtnh.app/${key}`, 'https://data.gtnh.app/versions/2.9.1/manifest.0000.json']);
     assert.deepEqual(done, ['2.9.0', '2.9.1']);
     assert.ok(!existsSync(join(data, 'v/2.9.0')) && !existsSync(join(data, 'v/2.9.1')));
     const list = JSON.parse(readFileSync(join(data, 'versions.json'), 'utf8'));
@@ -191,7 +212,10 @@ test('the Worker reads a moved version from R2 through its manifest', async () =
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     fetched.push(url);
-    assert.equal(new Headers(init?.headers).get('origin'), 'https://questbook.gtnh.app');
+    assert.equal(new Headers(init?.headers).get('origin'), null);
+    const cf = (init as { cf?: { cacheTtlByStatus?: Record<string, number>; cacheTtl?: number } } | undefined)?.cf;
+    assert.equal(cf?.cacheTtl, undefined);
+    assert.deepEqual(cf?.cacheTtlByStatus, { '200-299': 31536000, '404': 60, '500-599': -1 });
     return url in remote ? Response.json(remote[url]) : new Response('', { status: 404 });
   }) as typeof fetch;
   try {
@@ -205,6 +229,8 @@ test('the Worker reads a moved version from R2 through its manifest', async () =
     // The manifest is read once per Worker instance.
     await worker.fetch(new Request('https://questbook.gtnh.app/quest/nope?v=2.9.0'), env, { waitUntil() {}, passThroughOnException() {} });
     assert.equal(fetched.filter((u) => u.includes('manifest')).length, 1);
+    // So is versions.json.
+    assert.equal(asked.filter((p) => p === '/data/versions.json').length, 1);
   } finally {
     globalThis.fetch = realFetch;
   }

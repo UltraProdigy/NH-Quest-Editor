@@ -1,7 +1,8 @@
 // Turns a saved version's site data (public/data/v/<id>/) into the objects and manifest it is
 // stored as in R2 (layout in src/lib/versionData.ts), and works out which objects the bucket lacks.
 // Uploads nothing: it prints what an upload would write, and with --out writes the manifests and
-// an upload list (key, source file, bytes, content type) for the upload step.
+// an upload list for the upload step: upload-<id>.tsv, one PUT per row, in order, with columns
+// key, source file, bytes, Content-Type, Cache-Control.
 //
 // Usage: node scripts/version-objects.ts [--have <objects list or folder>]... [--remote] [--out <dir>]
 //          [--dist <site build>] <data dir> <id>...
@@ -143,7 +144,7 @@ export const parseObjects = (text: string) => text.split('\n').map((l) => l.trim
 
 const TYPES: Record<string, string> = {
   '.json': 'application/json', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8', '.bin': 'application/octet-stream',
-  '.lang': 'text/plain; charset=utf-8', '.gif': 'image/gif', '.jpg': 'image/jpeg', '.webp': 'image/webp',
+  '.lang': 'text/plain; charset=utf-8', '.mcmeta': 'application/json', '.gif': 'image/gif', '.jpg': 'image/jpeg', '.webp': 'image/webp',
 };
 export const contentType = (path: string) => TYPES[extOf(path)] ?? 'application/octet-stream';
 export const IMMUTABLE = 'public, max-age=31536000, immutable';
@@ -189,18 +190,30 @@ function writeOut(out: string, c: Collected, p: Plan) {
   };
   writeFileSync(at(c.manifestKey), c.manifestText);
   writeFileSync(at(objectsKey(c.manifestKey)), c.objectsText);
-  const rows = [];
+  const rows = uploadRows(c, p, (name, data) => {
+    const f = at(OBJECTS + name);
+    writeFileSync(f, data);
+    return f;
+  }, (key) => resolve(join(out, key)));
+  writeFileSync(join(out, `upload-${c.id}.tsv`), rows.map((r) => r.join('\t')).join('\n') + '\n');
+}
+
+export type UploadRow = [key: string, file: string, bytes: number, contentType: string, cacheControl: string];
+
+/** The PUTs of an upload, in order: new objects, then the manifest and objects list that name them. */
+export function uploadRows(
+  c: Collected, p: Plan, write: (name: string, data: Buffer) => string, fileOf: (key: string) => string,
+): UploadRow[] {
+  const rows: UploadRow[] = [];
   for (const name of p.added) {
     const s = c.objects.get(name)!;
-    let file = s.file;
-    if (!file) writeFileSync((file = at(OBJECTS + name)), s.data!);
-    rows.push([OBJECTS + name, resolve(file), s.bytes, contentType(name)].join('\t'));
+    const file = s.file ?? write(name, s.data!);
+    rows.push([OBJECTS + name, resolve(file), s.bytes, contentType(name), IMMUTABLE]);
   }
-  // Manifest and objects list last, once every object they name is up.
-  rows.push([c.manifestKey, resolve(join(out, c.manifestKey)), c.manifestText.length, contentType('.json')].join('\t'));
   const ol = objectsKey(c.manifestKey);
-  rows.push([ol, resolve(join(out, ol)), c.objectsText.length, contentType('.txt')].join('\t'));
-  writeFileSync(join(out, `upload-${c.id}.tsv`), rows.join('\n') + '\n');
+  rows.push([c.manifestKey, fileOf(c.manifestKey), Buffer.byteLength(c.manifestText), contentType(c.manifestKey), IMMUTABLE]);
+  rows.push([ol, fileOf(ol), Buffer.byteLength(c.objectsText), contentType(ol), IMMUTABLE]);
+  return rows;
 }
 
 const mib = (n: number) => `${(n / 1048576).toFixed(1)} MiB`;
