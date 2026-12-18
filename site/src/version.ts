@@ -82,7 +82,8 @@ export async function loadVersions(base: string) {
   if (!version.list.some((v) => v.id === version.id)) version.id = 'latest';
   if (version.vs === version.id || !version.list.some((v) => v.id === version.vs)) version.vs = '';
   assetDomains = new Set(version.list.find((v) => v.id === version.id)?.assets ?? []);
-  await Promise.all([loadManifest(version.id), version.vs && loadManifest(version.vs)]);
+  // The compared version's (?vs=) loads with its questbook, so a failure there stops only the comparison.
+  await loadManifest(version.id);
 }
 
 /** Reopen the site at another version. A fresh load, so nothing of the old one is kept. */

@@ -1,6 +1,6 @@
 // Takes the saved versions served from R2 (r2-versions.json) out of the site build: removes their
 // data/v/<id>/ and gives their versions.json entry the manifest's address. Run after the steps that
-// still read their data (pool-icons, build-versions, diff-versions). An empty list changes nothing.
+// still read their data (pack-icons, build-versions, diff-versions). An empty list changes nothing.
 // A version whose manifest data.gtnh.app doesn't serve fails the build (upload first, list it after).
 //
 // Usage: node scripts/move-versions.ts [--no-check] [data dir]

@@ -47,16 +47,16 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-type ItemsJson = { iconDir?: string; items: Record<string, { i?: string }> };
+type ItemsJson = { iconDir?: string; packed?: 1; items: Record<string, { i?: string }> };
 
 /**
  * The quest icons go in by content too, and items.json names them so (iconDir "icons/", which the
- * manifest marks as named). Icons pooled already (iconDir "/data/icons/") are named by content.
+ * manifest marks as named). Icons pooled or packed already (pack-icons.ts) are named by content.
  */
 function itemsObject(root: string, dataDir: string, objects: Map<string, Source>): Buffer {
   const index = JSON.parse(readFileSync(join(root, 'items.json'), 'utf8')) as ItemsJson;
   const from = index.iconDir?.startsWith('/') ? join(dirname(dataDir), index.iconDir) : join(root, index.iconDir ?? 'icons/');
-  const pooled = !!index.iconDir?.startsWith('/');
+  const byName = !!index.iconDir?.startsWith('/') || index.packed === 1;
   const names = new Map<string, string>();
   const items: ItemsJson['items'] = {};
   for (const [key, info] of Object.entries(index.items)) {
@@ -67,7 +67,7 @@ function itemsObject(root: string, dataDir: string, objects: Map<string, Source>
     let name = names.get(info.i);
     if (!name) {
       const file = join(from, info.i);
-      if (pooled && NAMED.test(info.i)) name = info.i;
+      if (byName && NAMED.test(info.i)) name = info.i;
       else name = objectName(sha20(readFileSync(file)), info.i);
       if (!objects.has(name)) objects.set(name, { file, bytes: statSync(file).size });
       names.set(info.i, name);

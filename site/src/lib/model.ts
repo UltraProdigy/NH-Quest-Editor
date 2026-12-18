@@ -109,8 +109,12 @@ export interface VendingData {
 export interface ItemInfo {
   /** Display name. */
   n: string;
-  /** Icon file name inside data/icons/, if one was rendered. */
+  /** Icon file name inside data/icons/, if one was rendered: the icon's own, or a sheet of several. */
   i?: string;
+  /** In a sheet: where the icon's strip starts, and its layer size (absent: the whole file, as wide as a layer). */
+  x?: number;
+  y?: number;
+  s?: number;
   /** Mod id. */
   m?: string;
   /**

@@ -3,8 +3,8 @@
 // Icons rendered from the exact quest stacks (exporter QuestStackIconExporter) are vertical strips
 // of square layers: animation frames, then for lit items a light layer and an optional texture
 // layer. Layers are 32 to 256 px (the exporter stores each icon at the smallest size that loses
-// nothing), and everything here works in the image's own pixels. Three things the game does at draw
-// time are redone here:
+// nothing), and everything here works in the strip's own pixels; a strip is its own file or part of
+// a sheet (scripts/pack-icons.ts). Three things the game does at draw time are redone here:
 //
 // - Animations: the frame is picked from the game-tick clock (20 ticks a second). Items that change
 //   on every render (Infinity's random pulse, a glitch) come as samples, and a random one is shown on
@@ -26,17 +26,29 @@ import { lightScale, frameAt, randomFrame } from './itemMath.ts';
 
 // ---------------------------------------------------------------- lighting
 
-const pixelCache = new WeakMap<HTMLImageElement, Uint8ClampedArray>();
-function pixels(img: HTMLImageElement): Uint8ClampedArray {
-  let d = pixelCache.get(img);
+/** An icon's strip of square layers: the whole image, or its part of a sheet. */
+interface Strip { x: number; y: number; S: number; layers: number }
+
+const stripOf = (img: HTMLImageElement, info: ItemInfo): Strip => {
+  const S = info.s ?? img.width;
+  return { x: info.x ?? 0, y: info.y ?? 0, S, layers: info.s ? (info.f ?? 1) + (info.l ?? 0) : Math.floor(img.height / S) };
+};
+
+const pixelCache = new WeakMap<HTMLImageElement, Map<string, Uint8ClampedArray>>();
+/** The strip's pixels only, so a sheet isn't read whole for one icon. */
+function pixels(img: HTMLImageElement, s: Strip): Uint8ClampedArray {
+  let m = pixelCache.get(img);
+  if (!m) pixelCache.set(img, (m = new Map()));
+  const key = `${s.x},${s.y}`;
+  let d = m.get(key);
   if (!d) {
     const c = document.createElement('canvas');
-    c.width = img.width;
-    c.height = img.height;
+    c.width = s.S;
+    c.height = s.S * s.layers;
     const g = c.getContext('2d', { willReadFrequently: true })!;
-    g.drawImage(img, 0, 0);
-    d = g.getImageData(0, 0, img.width, img.height).data;
-    pixelCache.set(img, d);
+    g.drawImage(img, -s.x, -s.y);
+    d = g.getImageData(0, 0, c.width, c.height).data;
+    m.set(key, d);
   }
   return d;
 }
@@ -65,9 +77,9 @@ function cached(key: string): HTMLCanvasElement | undefined {
  * The lit layer for one frame at modelview scale k (bucketed to 1/8 octave), cached. `now` is the
  * time of the frame being drawn, for the per-frame budget.
  */
-export function relight(img: HTMLImageElement, info: ItemInfo, frame: number, k: number, now = -1): HTMLCanvasElement {
+export function relight(img: HTMLImageElement, info: ItemInfo, strip: Strip, frame: number, k: number, now = -1): HTMLCanvasElement {
   const bucket = Math.round(Math.log2(Math.max(k, 1 / 64)) * 8);
-  const base = `${img.src}|${frame}|`;
+  const base = `${img.src}|${strip.x},${strip.y}|${frame}|`;
   const hit = cached(base + bucket);
   if (hit) return hit;
   if (now !== budgetFrame) {
@@ -84,19 +96,19 @@ export function relight(img: HTMLImageElement, info: ItemInfo, frame: number, k:
     }
   }
   const started = performance.now();
-  const canvas = relightBucket(img, info, frame, bucket);
+  const canvas = relightBucket(img, info, strip, frame, bucket);
   budgetUsed += performance.now() - started;
   litCache.set(base + bucket, canvas);
   if (litCache.size > LIT_CACHE_SIZE) litCache.delete(litCache.keys().next().value!);
   return canvas;
 }
 
-function relightBucket(img: HTMLImageElement, info: ItemInfo, frame: number, bucket: number): HTMLCanvasElement {
+function relightBucket(img: HTMLImageElement, info: ItemInfo, strip: Strip, frame: number, bucket: number): HTMLCanvasElement {
   const [c0, c1] = lightScale(2 ** (bucket / 8));
-  const S = img.width;
+  const S = strip.S;
   const N = S * S * 4;
   const frames = info.f ?? 1;
-  const px = pixels(img);
+  const px = pixels(img, strip);
   const u = frame * N, d = frames * N, t = info.l === 2 ? (frames + 1) * N : -1;
   const out = new ImageData(S, S);
   const o = out.data;
@@ -204,7 +216,8 @@ function drawGlint(
  * `size` at (x, y), with its animation frame, BetterQuesting's lighting and the glint.
  */
 export function drawIcon(gfx: Gfx, img: HTMLImageElement, info: ItemInfo, x: number, y: number, size: number) {
-  const S = img.width;
+  const strip = stripOf(img, info);
+  const S = strip.S;
   let frame = 0;
   if (info.f && info.f > 1 && info.r) {
     animating(true);
@@ -214,12 +227,12 @@ export function drawIcon(gfx: Gfx, img: HTMLImageElement, info: ItemInfo, x: num
     frame = frameAt(info.t, gfx.now, info.b === 1);
   }
   let src: CanvasImageSource = img;
-  let sy = frame * S;
-  if (info.l && img.height >= S * ((info.f ?? 1) + info.l)) {
+  let sx = strip.x, sy = strip.y + frame * S;
+  if (info.l && strip.layers >= (info.f ?? 1) + info.l) {
     const k = (size * gfx.s) / (16 * gfx.base);
-    src = relight(img, info, frame, k, gfx.now);
-    sy = 0;
+    src = relight(img, info, strip, frame, k, gfx.now);
+    sx = sy = 0;
   }
-  gfx.icon(src, 0, sy, S, S, x - size / 2, y - size / 2, size * 2, size * 2);
-  if (info.g) drawGlint(gfx, src, 0, sy, S, x, y, size);
+  gfx.icon(src, sx, sy, S, S, x - size / 2, y - size / 2, size * 2, size * 2);
+  if (info.g) drawGlint(gfx, src, sx, sy, S, x, y, size);
 }
