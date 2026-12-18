@@ -46,6 +46,7 @@ jobs:
             site/package.json
             site/package-lock.json
             site/worker/
+            site/scripts/asset-budget.ts
             site/src/nei/model.ts
             site/src/lib/model.ts
           sparse-checkout-cone-mode: false
@@ -58,29 +59,23 @@ jobs:
           name: ${{ inputs.artifact }}
           path: ../site-artifact
 
-      - name: Unpack and check limits
+      - name: Unpack site build
         if: steps.creds.outputs.ok == 'true'
         run: |
           mkdir -p site/dist
           tar -xf ../site-artifact/artifact.tar -C site/dist
-          # Workers static assets: 100,000 files per version and 25 MiB per file on Workers Paid.
-          files=$(find site/dist -type f | wc -l)
-          big=$(find site/dist -type f -size +25M)
-          echo "Files: $files, size: $(du -sh site/dist | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ -n "$big" ]; then
-            echo "::error title=File too large::Over 25 MiB: $big"
-            exit 1
-          fi
-          if [ "$files" -gt 90000 ]; then
-            echo "::error title=Too many files::$files files, the limit is 100,000."
-            exit 1
-          fi
 
       - name: Set up Node
         if: steps.creds.outputs.ok == 'true'
         uses: actions/setup-node@v5
         with:
           node-version: 24
+
+      - name: Check static asset budget
+        # Warns at 75,000 files, fails at 90,000 or on a file over 25 MiB; per-folder counts in the summary.
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: site
+        run: node scripts/asset-budget.ts dist
 
       - name: Install the Worker's dependencies
         if: steps.creds.outputs.ok == 'true'
