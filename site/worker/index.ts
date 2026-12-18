@@ -6,6 +6,7 @@
 // - /preview.png?<same query> opens that page in a headless browser (Browser Rendering), takes a
 //   screenshot of the window once it has drawn (src/preview.ts) and keeps it in R2 (previews.ts).
 //   Only link-preview apps start a render, and only while the month's render budget lasts.
+// Saved versions with a manifest in data/versions.json are read from data.gtnh.app, not the site's files.
 
 import puppeteer from '@cloudflare/puppeteer';
 import {
@@ -16,6 +17,7 @@ import {
   isLinkPreviewer, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
   type Bucket, type Picture,
 } from './previews.ts';
+import { isManifest, remoteUrl, savedPath, type VersionManifest } from '../src/lib/versionData.ts';
 import type { NeiIndexShard, NeiHandlers } from '../src/nei/model.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 
@@ -52,7 +54,42 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-const asset = (env: Env, url: URL, path: string) => env.ASSETS.fetch(new URL(`/${path}`, url.origin));
+type VersionList = { versions: { id: string; label: string; manifest?: string }[] };
+
+// Manifests and objects never change once uploaded. The Origin header makes R2 add CORS headers,
+// so the copy the edge caches is one browsers can use too.
+const SITE_ORIGIN = 'https://questbook.gtnh.app';
+const fromR2 = (href: string) =>
+  fetch(href, { headers: { origin: SITE_ORIGIN }, cf: { cacheEverything: true, cacheTtl: 31536000 } });
+
+const manifests = new Map<string, Promise<VersionManifest | null>>();
+function manifestOf(href: string): Promise<VersionManifest | null> {
+  let p = manifests.get(href);
+  if (!p) {
+    p = fromR2(href)
+      .then(async (r) => (r.ok ? ((await r.json()) as unknown) : null))
+      .then((m) => (isManifest(m) ? m : null))
+      .catch(() => null);
+    void p.then((m) => m || manifests.delete(href));
+    manifests.set(href, p);
+  }
+  return p;
+}
+
+/** A file of the site, or of a saved version kept in R2 (by its data/v/<id>/ path). */
+async function asset(env: Env, url: URL, path: string): Promise<Response> {
+  const saved = savedPath(path);
+  if (saved) {
+    const r = await env.ASSETS.fetch(new URL('/data/versions.json', url.origin));
+    const href = r.ok ? ((await r.json()) as VersionList).versions.find((v) => v.id === saved.id)?.manifest : undefined;
+    if (href) {
+      const m = await manifestOf(href);
+      const to = m && remoteUrl(new URL(href).origin, m, saved.path);
+      return to ? fromR2(to) : new Response('Not found', { status: 404 });
+    }
+  }
+  return env.ASSETS.fetch(new URL(`/${path}`, url.origin));
+}
 
 async function assetJson<T>(env: Env, url: URL, path: string): Promise<T | null> {
   const r = await asset(env, url, path);
@@ -104,7 +141,7 @@ async function exists(env: Env, url: URL, p: URLSearchParams): Promise<boolean> 
 
 async function versionLabel(env: Env, url: URL, p: URLSearchParams): Promise<string> {
   const id = p.get('v') ?? 'latest';
-  const list = await assetJson<{ versions: { id: string; label: string }[] }>(env, url, 'data/versions.json');
+  const list = await assetJson<VersionList>(env, url, 'data/versions.json');
   return list?.versions.find((v) => v.id === id)?.label ?? (p.get('v') || '');
 }
 

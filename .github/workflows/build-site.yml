@@ -221,6 +221,10 @@ jobs:
       - name: Compare recipes between versions
         run: npm run data:changes
 
+      - name: Leave out saved versions served from R2
+        # r2-versions.json lists them; their files are read from data.gtnh.app instead.
+        run: npm run data:move-versions
+
       - name: Build site
         run: npm run build
 

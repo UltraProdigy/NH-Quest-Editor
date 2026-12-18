@@ -5,7 +5,7 @@ import type { QuestbookData } from '../lib/model.ts';
 import { startCompare, stopReview, reviewing } from '../review/session.ts';
 import { fetchJson } from '../gui/assets.ts';
 import { book } from '../store.ts';
-import { version, dataDirOf } from '../version.ts';
+import { version, dataUrlOf, loadManifest } from '../version.ts';
 import { compareItems } from './quests.ts';
 
 const books = new Map<string, Promise<QuestbookData>>();
@@ -14,7 +14,7 @@ export function versionBook(id: string): Promise<QuestbookData> {
   if (id === version.id) return Promise.resolve(book);
   let p = books.get(id);
   if (!p) {
-    p = fetchJson<QuestbookData>(`${import.meta.env.BASE_URL}${dataDirOf(id)}questbook.json`);
+    p = loadManifest(id).then(() => fetchJson<QuestbookData>(dataUrlOf(id, 'questbook.json')));
     p.catch(() => books.delete(id));
     books.set(id, p);
   }
