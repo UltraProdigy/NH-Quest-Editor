@@ -1,15 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { selectStages, compareBuilds, layOut, mergeManifests, describe, type Asset, type Marker } from './game-data.ts';
+import { delimiter, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { selectStages, compareBuilds, buildProblem, layOut, mergeManifests, describe, STAGE_ASSETS, type Asset, type Marker } from './game-data.ts';
 
 const DAILY = 'daily-2026-12-18+897';
 let nextId = 100;
 const at = (min: number) => new Date(Date.UTC(2026, 11, 18, 12, min)).toISOString().replace('.000Z', 'Z');
-const asset = (name: string, min: number, id = nextId++): Asset => ({ name, id, updated_at: at(min) });
+const asset = (name: string, min: number, id = nextId++): Asset => ({ name, id, updated_at: at(min), digest: `sha256:${name}` });
 /** A release as a full export leaves it, published at minute `min`. */
 const full = (min: number, withStages = false) => [
   asset('daily-tag.txt', min),
@@ -29,14 +31,15 @@ const marker = (stages: string[], build = DAILY, packVersion: string | null = nu
   build,
   kind: packVersion ? 'stable' : 'daily',
   packVersion,
+  files: Object.fromEntries(Object.values(STAGE_ASSETS).flat().map((n) => [n, `sha256:${n}`])),
 });
 const fromOf = (sel: ReturnType<typeof selectStages>) =>
-  Object.fromEntries(Object.entries(sel!.stages).map(([k, v]) => [k, `${v.from} ${v.build}`]));
+  Object.fromEntries(Object.entries(sel.stages).map(([k, v]) => [k, `${v.from} ${v.build}`]));
 const id = (assets: Asset[], name: string) => assets.find((a) => a.name === name)!.id;
 
 test('an old release (no stages.json) is a full export, keyed as before', () => {
   const r = full(0);
-  const sel = selectStages(r, DAILY, {})!;
+  const sel = selectStages(r, DAILY, {});
   assert.deepEqual(fromOf(sel), { data: `full ${DAILY}`, items: `full ${DAILY}`, quests: `full ${DAILY}` });
   assert.equal(sel.mixed, false);
   assert.equal(sel.tag, DAILY);
@@ -47,24 +50,24 @@ test('an old release (no stages.json) is a full export, keyed as before', () => 
 
 test('the key sorts ids as numbers, like the jq it replaces', () => {
   const r = [asset('export.json.gz', 0, 10), asset('icons-full.tar.gz', 0, 9), asset('daily-tag.txt', 0, 8)];
-  assert.equal(selectStages(r, DAILY, {})!.key, '9-10');
+  assert.equal(selectStages(r, DAILY, {}).key, '9-10');
 });
 
 test('a full export with its stages.json is still read as full', () => {
   const r = full(0, true);
-  const sel = selectStages(r, DAILY, {})!;
+  const sel = selectStages(r, DAILY, {});
   assert.equal(sel.mixed, false);
-  assert.equal(sel.key, selectStages(r.filter((a) => a.name !== 'stages.json'), DAILY, {})!.key);
+  assert.equal(sel.key, selectStages(r.filter((a) => a.name !== 'stages.json'), DAILY, {}).key);
 });
 
 test('a data-only publish newer than the full export replaces only data', () => {
   const r = [...full(0), ...partial('data', 30)];
-  const sel = selectStages(r, DAILY, { data: marker(['data']) })!;
+  const sel = selectStages(r, DAILY, { data: marker(['data']) });
   assert.deepEqual(fromOf(sel), { data: `partial ${DAILY}`, items: `full ${DAILY}`, quests: `full ${DAILY}` });
   assert.equal(sel.mixed, true);
-  assert.equal(sel.stages.data!.published, at(31));
+  assert.equal(sel.stages.data.published, at(31));
   // Rebuilds once a partial is in, and again when it's replaced.
-  assert.notEqual(sel.key, selectStages(full(0), DAILY, {})!.key);
+  assert.notEqual(sel.key, selectStages(full(0), DAILY, {}).key);
   for (const n of ['data.export.json.gz', 'data.nei-layouts.tar.gz', 'export.json.gz', 'icons-full.tar.gz']) {
     assert.ok(sel.key.split('-').includes(String(id(r, n))), n);
   }
@@ -73,7 +76,7 @@ test('a data-only publish newer than the full export replaces only data', () => 
 
 test('a quests-only publish newer than the full export replaces only quests', () => {
   const r = [...full(0), ...partial('quests', 30)];
-  const sel = selectStages(r, DAILY, { quests: marker(['quests']) })!;
+  const sel = selectStages(r, DAILY, { quests: marker(['quests']) });
   assert.deepEqual(fromOf(sel), { data: `full ${DAILY}`, items: `full ${DAILY}`, quests: `partial ${DAILY}` });
   assert.equal(sel.tag, DAILY);
 });
@@ -81,13 +84,13 @@ test('a quests-only publish newer than the full export replaces only quests', ()
 test('an items run publishes data and items; both are used', () => {
   const r = [...full(0), ...partial('data', 30), ...partial('items', 32)];
   const m = marker(['data', 'items']);
-  const sel = selectStages(r, DAILY, { data: m, items: m })!;
+  const sel = selectStages(r, DAILY, { data: m, items: m });
   assert.deepEqual(fromOf(sel), { data: `partial ${DAILY}`, items: `partial ${DAILY}`, quests: `full ${DAILY}` });
 });
 
 test('a full export published after a partial one wins', () => {
   const r = [...partial('data', 0), ...partial('quests', 5), ...full(30, true)];
-  const sel = selectStages(r, DAILY, { data: marker(['data']), quests: marker(['quests']) })!;
+  const sel = selectStages(r, DAILY, { data: marker(['data']), quests: marker(['quests']) });
   assert.equal(sel.mixed, false);
   assert.deepEqual(sel.notes, []);
 });
@@ -95,59 +98,99 @@ test('a full export published after a partial one wins', () => {
 test('a partial publish in progress or stopped is skipped', () => {
   // data.export.json.gz re-uploaded after the old data.stages.json: a new publish under way.
   const r = [...full(0), ...partial('data', 30)];
-  r.find((a) => a.name === 'data.export.json.gz')!.updated_at = at(40);
-  const sel = selectStages(r, DAILY, { data: marker(['data']) })!;
-  assert.equal(sel.stages.data!.from, 'full');
+  Object.assign(r.find((a) => a.name === 'data.export.json.gz')!, { updated_at: at(40), digest: 'sha256:other' });
+  const sel = selectStages(r, DAILY, { data: marker(['data']) });
+  assert.equal(sel.stages.data.from, 'full');
   assert.match(sel.notes.join(), /incomplete/);
 
   const missing = [...full(0), ...partial('data', 30)].filter((a) => a.name !== 'data.nei-layouts.tar.gz');
-  const sel2 = selectStages(missing, DAILY, { data: marker(['data']) })!;
-  assert.equal(sel2.stages.data!.from, 'full');
+  const sel2 = selectStages(missing, DAILY, { data: marker(['data']) });
+  assert.equal(sel2.stages.data.from, 'full');
   assert.match(sel2.notes.join(), /lacks data\.nei-layouts\.tar\.gz/);
+
+  // No digest to check against: not trusted either.
+  const bare = { ...marker(['data']), files: undefined };
+  assert.equal(selectStages([...full(0), ...partial('data', 30)], DAILY, { data: bare }).stages.data.from, 'full');
 
   // Files up, stages.json not yet: nothing says the stage is there.
   const noMarker = [...full(0), ...partial('data', 30)].filter((a) => a.name !== 'data.stages.json');
-  assert.equal(selectStages(noMarker, DAILY, {})!.mixed, false);
+  assert.equal(selectStages(noMarker, DAILY, {}).mixed, false);
 });
 
 test('a stages.json that is unreadable or lists other stages is skipped', () => {
   const r = [...full(0), ...partial('quests', 30)];
-  assert.equal(selectStages(r, DAILY, { quests: null })!.stages.quests!.from, 'full');
-  assert.equal(selectStages(r, DAILY, { quests: marker(['data']) })!.stages.quests!.from, 'full');
+  assert.equal(selectStages(r, DAILY, { quests: null }).stages.quests.from, 'full');
+  assert.equal(selectStages(r, DAILY, { quests: marker(['data']) }).stages.quests.from, 'full');
 });
 
 test('daily builds: a partial from an older build is skipped, a newer one is used and flagged', () => {
   const r = [...full(0), ...partial('data', 30)];
-  const older = selectStages(r, DAILY, { data: marker(['data'], 'daily-2026-12-17+890') })!;
-  assert.equal(older.stages.data!.from, 'full');
-  assert.match(older.notes.join(), /not newer/);
+  const older = selectStages(r, DAILY, { data: marker(['data'], 'daily-2026-12-17+890') });
+  assert.equal(older.stages.data.from, 'full');
+  assert.match(older.notes.join(), /is older than/);
 
-  const newer = selectStages(r, DAILY, { data: marker(['data'], 'daily-2026-12-19+901') })!;
-  assert.equal(newer.stages.data!.from, 'partial');
+  const newer = selectStages(r, DAILY, { data: marker(['data'], 'daily-2026-12-19+901') });
+  assert.equal(newer.stages.data.from, 'partial');
   assert.equal(newer.tag, 'daily-2026-12-19+901');
   assert.match(newer.notes.join(), /different builds/);
 
-  const sameDayLater = selectStages(r, DAILY, { data: marker(['data'], 'daily-2026-12-18+898') })!;
-  assert.equal(sameDayLater.stages.data!.from, 'partial');
+  const sameDayLater = selectStages(r, DAILY, { data: marker(['data'], 'daily-2026-12-18+898') });
+  assert.equal(sameDayLater.stages.data.from, 'partial');
 
-  const unknown = selectStages(r, DAILY, { data: marker(['data'], 'nightly-7') })!;
-  assert.equal(unknown.stages.data!.from, 'full');
+  const unknown = selectStages(r, DAILY, { data: marker(['data'], 'nightly-7') });
+  assert.equal(unknown.stages.data.from, 'full');
 });
 
 test('saved versions: game-data-<version> works the same, the build is the version', () => {
   const r = [...full(0), ...partial('quests', 30)];
-  const sel = selectStages(r, '2.9.3', { quests: marker(['quests'], '2.9.3', '2.9.3') })!;
+  const sel = selectStages(r, '2.9.3', { quests: marker(['quests'], '2.9.3', '2.9.3') });
   assert.deepEqual(fromOf(sel), { data: 'full 2.9.3', items: 'full 2.9.3', quests: 'partial 2.9.3' });
-  const other = selectStages(r, '2.9.3', { quests: marker(['quests'], '2.9.2', '2.9.2') })!;
-  assert.equal(other.stages.quests!.from, 'full');
+  const other = selectStages(r, '2.9.3', { quests: marker(['quests'], '2.9.2', '2.9.2') });
+  assert.equal(other.stages.quests.from, 'full');
 });
 
-test('no full export: a data publish alone is used, without one there is nothing to build', () => {
-  const sel = selectStages(partial('data', 0), '', { data: marker(['data']) })!;
-  assert.deepEqual(fromOf(sel), { data: `partial ${DAILY}` });
-  assert.match(sel.notes.join(), /items: no full export/);
-  assert.equal(selectStages(partial('quests', 0), '', { quests: marker(['quests']) }), null);
-  assert.equal(selectStages([], '', {}), null);
+test('a partial publish with files of two runs is skipped, even under a later marker', () => {
+  const r = [...full(0), ...partial('data', 30)];
+  r.find((a) => a.name === 'data.nei-layouts.tar.gz')!.digest = 'sha256:the other run';
+  const sel = selectStages(r, DAILY, { data: marker(['data']) });
+  assert.equal(sel.stages.data.from, 'full');
+  assert.match(sel.notes.join(), /don't match data\.stages\.json/);
+});
+
+test('a full export that is not all there throws, with or without a partial beside it', () => {
+  for (const gone of ['export.json.gz', 'icons-full.tar.gz']) {
+    const r = full(30).filter((a) => a.name !== gone);
+    assert.throws(() => selectStages(r, DAILY, {}), new RegExp(`lacks ${gone}`));
+    assert.throws(() => selectStages([...r, ...partial('data', 0)], DAILY, { data: marker(['data']) }), /lacks/);
+  }
+  assert.throws(() => selectStages([], '', {}), /lacks export\.json\.gz, icons-full\.tar\.gz/);
+});
+
+test('a stage the full export never holds outlives newer full exports', () => {
+  const table = { ...STAGE_ASSETS, books: ['books.tar.gz'] };
+  const books = [asset('books.tar.gz', 0), asset('books.stages.json', 1)];
+  const m = (build: string) => ({ books: { stages: ['books'], build, files: { 'books.tar.gz': 'sha256:books.tar.gz' } } });
+  const r = [...books, ...full(30)];
+  const sel = selectStages(r, DAILY, m('daily-2026-12-10+850'), table);
+  assert.equal(sel.stages.books.from, 'partial');
+  assert.equal(sel.stages.data.from, 'full');
+  assert.equal(sel.recipesKey, selectStages(r, DAILY, {}).key);
+  // Still the same version for a saved one, and absent rather than "full" without a publish.
+  assert.equal(selectStages(r, '2.9.3', m('2.9.2'), table).stages.books, undefined);
+  assert.equal(selectStages(full(30), DAILY, {}, table).stages.books, undefined);
+});
+
+test('the recipe key changes with data and items, not with quests', () => {
+  const base = full(0);
+  const before = selectStages(base, DAILY, {});
+  assert.equal(before.recipesKey, before.key);
+  const quests = selectStages([...base, ...partial('quests', 30)], DAILY, { quests: marker(['quests']) });
+  assert.equal(quests.recipesKey, before.key);
+  assert.notEqual(quests.key, before.key);
+  for (const stage of ['data', 'items'] as const) {
+    const sel = selectStages([...base, ...partial(stage, 30)], DAILY, { [stage]: marker([stage]) });
+    assert.notEqual(sel.recipesKey, before.key, stage);
+  }
 });
 
 test('compareBuilds orders daily tags by date, then build number', () => {
@@ -155,6 +198,7 @@ test('compareBuilds orders daily tags by date, then build number', () => {
   assert.equal(compareBuilds('daily-2026-12-19+1', DAILY), 1);
   assert.equal(compareBuilds('daily-2026-12-18+90', DAILY), -1);
   assert.equal(compareBuilds('2.9.3', '2.9.2'), null);
+  assert.equal(compareBuilds('', ''), null);
 });
 
 test('quest manifests: the newer run wins for a key both have', () => {
@@ -211,7 +255,7 @@ function release(root: string) {
   return a;
 }
 
-function lay(root: string, sel: NonNullable<ReturnType<typeof selectStages>>) {
+function lay(root: string, sel: ReturnType<typeof selectStages>) {
   const assets = release(root);
   const out = join(root, 'out');
   const dl = join(root, 'dl');
@@ -229,7 +273,7 @@ function lay(root: string, sel: NonNullable<ReturnType<typeof selectStages>>) {
 
 test('layout: all full is the full export as it was', () => {
   const root = mkdtempSync(join(tmpdir(), 'game-data-'));
-  const { read, got, manifest } = lay(root, selectStages(full(0), DAILY, {})!);
+  const { read, got, manifest } = lay(root, selectStages(full(0), DAILY, {}));
   assert.deepEqual(got.sort(), ['export.json.gz', 'gui-textures.tar.gz', 'icons-full.tar.gz']);
   assert.equal(read('export.json.gz'), 'export v1');
   assert.equal(read('icons/stone-1.png'), 'stone v1');
@@ -244,7 +288,7 @@ test('layout: data, items and quests from three publishes', () => {
   const root = mkdtempSync(join(tmpdir(), 'game-data-'));
   const r = [...full(0), ...partial('data', 20), ...partial('items', 22), ...partial('quests', 40)];
   const m = marker(['data', 'items']);
-  const sel = selectStages(r, DAILY, { data: m, items: m, quests: marker(['quests'], 'daily-2026-12-18+899') })!;
+  const sel = selectStages(r, DAILY, { data: m, items: m, quests: marker(['quests'], 'daily-2026-12-18+899') });
   const { read, manifest } = lay(root, sel);
   assert.equal(read('export.json.gz'), 'export v2');
   assert.equal(read('gui-textures.tar.gz'), 'gui v2');
@@ -272,7 +316,7 @@ test('layout: data, items and quests from three publishes', () => {
 test('layout: quests older than items, so items wins the key both have', () => {
   const root = mkdtempSync(join(tmpdir(), 'game-data-'));
   const r = [...full(0), ...partial('quests', 10), ...partial('items', 30)];
-  const sel = selectStages(r, DAILY, { quests: marker(['quests']), items: marker(['data', 'items']) })!;
+  const sel = selectStages(r, DAILY, { quests: marker(['quests']), items: marker(['data', 'items']) });
   const { read, manifest } = lay(root, sel);
   assert.equal(read('export.json.gz'), 'export v1');
   assert.equal(read('nei-layouts/handlers/gone.png'), 'old layout');
@@ -284,7 +328,7 @@ test('layout: quests older than items, so items wins the key both have', () => {
 
 test('layout: data only, icons all from the full export', () => {
   const root = mkdtempSync(join(tmpdir(), 'game-data-'));
-  const sel = selectStages([...full(0), ...partial('data', 30)], DAILY, { data: marker(['data']) })!;
+  const sel = selectStages([...full(0), ...partial('data', 30)], DAILY, { data: marker(['data']) });
   const { read, got, manifest } = lay(root, sel);
   assert.deepEqual(got.sort(), ['data.export.json.gz', 'data.gui-textures.tar.gz', 'data.nei-layouts.tar.gz', 'icons-full.tar.gz']);
   assert.equal(read('export.json.gz'), 'export v2');
@@ -292,4 +336,104 @@ test('layout: data only, icons all from the full export', () => {
   assert.equal(read('icons/stone-1.png'), 'stone v1');
   assert.deepEqual(Object.keys(manifest()), ['a@0', 'm@0']);
   rmSync(root, { recursive: true });
+});
+
+test('layout: items and quests both partial leave no entries of the full export', () => {
+  const root = mkdtempSync(join(tmpdir(), 'game-data-'));
+  const r = [...full(0), ...partial('items', 10), ...partial('quests', 30)];
+  const sel = selectStages(r, DAILY, { items: marker(['data', 'items']), quests: marker(['quests']) });
+  const assets = release(root);
+  tarOf(root, 'icons-full.tar.gz', {
+    'icons/quest/old.png': 'stopped moving',
+    'icons/quest/manifest.json': JSON.stringify({ 'old@0': { icon: 'quest/old.png', frames: 4 } }),
+  }, ['icons']);
+  const dl = join(root, 'dl');
+  mkdirSync(dl);
+  layOut('game-data', sel, join(root, 'out'), dl, (name) => {
+    cpSync(join(assets, name), join(dl, name));
+    return join(dl, name);
+  });
+  const manifest = JSON.parse(readFileSync(join(root, 'out/icons/quest/manifest.json'), 'utf8'));
+  assert.deepEqual(Object.keys(manifest).sort(), ['a@0', 'b@0', 'm@0', 'n@0']);
+  rmSync(root, { recursive: true });
+});
+
+// ---------------------------------------------------------------- the script, against a stand-in for gh
+
+/** Runs game-data.ts with gh reading `states` (one release per read, the last one repeated; null = 404) and no waiting. */
+function script(states: (Record<string, string> | null | 'down')[], args: string[]) {
+  const root = mkdtempSync(join(tmpdir(), 'game-data-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  const bodies: Record<number, string> = {};
+  let n = 1;
+  const releases = states.map((files, i) => files && files !== 'down' && {
+    assets: Object.entries(files).map(([name, body]) => {
+      bodies[n] = body;
+      return { name, id: n++, state: body === 'failed' ? 'starter' : 'uploaded', updated_at: at(i), digest: 'sha256:' + createHash('sha256').update(body).digest('hex') };
+    }),
+  });
+  writeFileSync(join(root, 'data.json'), JSON.stringify({ states: states.map((s, i) => (typeof s === 'string' ? s : releases[i])), bodies }));
+  writeFileSync(join(bin, 'gh'), `#!${process.execPath}
+const fs = require('fs');
+const { states, bodies } = JSON.parse(fs.readFileSync(${JSON.stringify(join(root, 'data.json'))}, 'utf8'));
+const url = process.argv.at(-1);
+const asset = /assets\\/(\\d+)$/.exec(url);
+if (asset) { process.stdout.write(bodies[asset[1]]); process.exit(0); }
+const log = ${JSON.stringify(join(root, 'reads'))};
+const read = fs.existsSync(log) ? fs.readFileSync(log).length : 0;
+fs.appendFileSync(log, '.');
+const s = states[Math.min(read, states.length - 1)];
+if (!s) { console.error('gh: Not Found (HTTP 404)'); process.exit(1); }
+if (s === 'down') { console.error('gh: Bad Gateway (HTTP 502)'); process.exit(1); }
+process.stdout.write(JSON.stringify(s));
+`, { mode: 0o755 });
+  writeFileSync(join(bin, 'sleep'), '#!/bin/sh\n', { mode: 0o755 });
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('./game-data.ts', import.meta.url)), 'game-data', ...args.map((a) => a.replace('OUT', join(root, 'out'))), '--repo', 'o/r'], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: bin + delimiter + process.env.PATH },
+  });
+  const reads = existsSync(join(root, 'reads')) ? readFileSync(join(root, 'reads')).length : 0;
+  rmSync(root, { recursive: true });
+  return { status: r.status, out: r.stdout, err: r.stderr, reads };
+}
+const whole = { 'export.json.gz': 'e', 'icons-full.tar.gz': 'i', 'daily-tag.txt': `${DAILY}\n` };
+const { 'icons-full.tar.gz': _icons, ...half } = whole;
+
+test('script: an upload in progress is waited for, a failed one fails, in --plan too', () => {
+  const waited = script([half, whole], ['--plan']);
+  assert.equal(waited.status, 0, waited.err);
+  assert.equal(waited.reads, 2);
+  assert.match(waited.out, /^found=true$/m);
+  assert.match(waited.out, /^version=3-4$/m);
+  assert.match(waited.out, /^recipes=3-4$/m);
+
+  for (const args of [['--plan'], ['OUT']]) {
+    const failed = script([half], args);
+    assert.equal(failed.status, 1);
+    assert.equal(failed.reads, 3);
+    assert.match(failed.out, /::error .*lacks icons-full\.tar\.gz/);
+    assert.doesNotMatch(failed.out, /found=/);
+  }
+  // What a broken upload can leave behind: listed, but not uploaded.
+  assert.equal(script([{ ...whole, 'icons-full.tar.gz': 'failed' }], ['--plan']).status, 1);
+});
+
+test('script: no release at all is "not found"; GitHub being down is an error', () => {
+  const none = script([null], ['--plan']);
+  assert.equal(none.status, 0);
+  assert.match(none.out, /^found=false$/m);
+  assert.equal(script(['down'], ['--plan']).status, 1);
+  assert.equal(script(['down', whole], ['--plan']).status, 0);
+});
+
+test('script: --can-publish refuses exactly the builds the site build would skip', () => {
+  for (const tag of [DAILY, 'daily-2026-12-19+901', 'daily-2026-12-17+896', 'daily-2026-12-18', 'daily-2026-12-19-rc1', 'nightly-7', '2.9.3']) {
+    const used = selectStages([...full(0), ...partial('data', 30)], DAILY, { data: marker(['data'], tag) }).stages.data.from === 'partial';
+    assert.equal(buildProblem(tag, DAILY) === null, used, tag);
+    assert.equal(script([whole], ['--can-publish', tag]).status, used ? 0 : 1, tag);
+  }
+  assert.equal(script([{ ...whole, 'daily-tag.txt': '2.9.3' }], ['--can-publish', '2.9.3']).status, 0);
+  assert.equal(script([null], ['--can-publish', DAILY]).status, 1);
+  assert.equal(script([half], ['--can-publish', DAILY]).status, 1);
 });

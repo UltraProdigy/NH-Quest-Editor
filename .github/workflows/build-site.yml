@@ -96,7 +96,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: site/public/data/latest/nei
-          key: nei-${{ steps.gamedata.outputs.version }}-${{ hashFiles('modpack/config/NEI/handlerordering.csv', 'site/scripts/build-recipes.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/nei/**', 'site/package-lock.json') }}
+          key: nei-${{ steps.gamedata.outputs.recipes }}-${{ hashFiles('modpack/config/NEI/handlerordering.csv', 'site/scripts/build-recipes.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/nei/**', 'site/package-lock.json') }}
 
       - name: Build item data
         if: steps.gamedata.outputs.found == 'true'
@@ -134,11 +134,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # saved-versions.json lists the stable versions the site carries. Each is built from its
-          # game-data-<version> release (an export of that version); without one it is skipped.
+          # game-data-<version> release (an export of that version); without one it is skipped, and one
+          # whose full export is not all there fails the build.
           ready=()
           ids=()
           for v in $(jq -r '.[]' saved-versions.json); do
-            if a=$(node scripts/game-data.ts "game-data-$v" --plan --summary 2>/dev/null | sed -n 's/^version=//p') && [ -n "$a" ]; then
+            node scripts/game-data.ts "game-data-$v" --plan --summary > "$RUNNER_TEMP/plan.out" || { cat "$RUNNER_TEMP/plan.out"; exit 1; }
+            a=$(sed -n 's/^version=//p' "$RUNNER_TEMP/plan.out")
+            if [ -n "$a" ]; then
               ready+=("$v")
               ids+=("$v=$a")
             else

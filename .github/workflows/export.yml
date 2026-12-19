@@ -98,6 +98,10 @@ env:
 
 jobs:
   export:
+    # One publishing run per release at a time, so two can't mix their files in it.
+    concurrency:
+      group: ${{ inputs.publish && format('publish-game-data-{0}', inputs.version || 'daily') || format('export-only-{0}', github.run_id) }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -206,6 +210,21 @@ jobs:
           echo "Using daily build: $tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "$tag" > "$WORK/out/daily-tag.txt"
+
+      - name: Set up Node
+        if: inputs.publish && steps.stages.outputs.complete != 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Check the stages can be published
+        # Again before publishing; here so a build the site would skip fails before the export.
+        if: inputs.publish && steps.stages.outputs.complete != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          TAG: ${{ steps.daily.outputs.tag }}
+        run: node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --can-publish "$TAG"
 
       - name: Download and unpack client
         env:
@@ -627,8 +646,8 @@ jobs:
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish stages to the game-data release
-        # Replaces only this run's stages' assets ("<stage>.*"), each stage's stages.json last: the site
-        # build skips a stage whose files are newer than its stages.json, so a stopped upload isn't used.
+        # Replaces only this run's stages' assets ("<stage>.*"), each stage's stages.json last with
+        # their digests: the site build skips a stage that doesn't match, so a stopped upload isn't used.
         if: inputs.publish && steps.stages.outputs.complete != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -639,19 +658,7 @@ jobs:
         run: |
           tag=$(cat "$WORK/out/daily-tag.txt")
           release=game-data${VERSION:+-$VERSION}
-          # The other stages come from the release's full export, so it has to have one.
-          names=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release" --jq '.assets[].name' 2>/dev/null || true)
-          for f in export.json.gz icons-full.tar.gz; do
-            if ! grep -qx "$f" <<< "$names"; then
-              echo "::error title=No full export::$release has no $f; publish a full export first."
-              exit 1
-            fi
-          done
-          full=$(gh release download "$release" -R "$GITHUB_REPOSITORY" -p daily-tag.txt -O - 2>/dev/null || true)
-          if [ -z "$VERSION" ] && [ "$tag" != "$full" ] && [ "$(printf '%s\n' "$full" "$tag" | sort -V | tail -n1)" != "$tag" ]; then
-            echo "::error title=Older build::$tag is older than the full export's $full; the site build would skip it."
-            exit 1
-          fi
+          node site/scripts/game-data.ts "$release" --can-publish "$tag"
           dir="$WORK/stage-assets"
           mkdir -p "$dir"
           stages=()
@@ -679,7 +686,8 @@ jobs:
               files=("$s.icons.tar.gz")
             fi
             (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}")
-            cp "$WORK/out/stages.json" "$dir/$s.stages.json"
+            digests=$(cd "$dir" && sha256sum "${files[@]}" | jq -Rn '[inputs | split("  ") | {(.[1]): "sha256:\(.[0])"}] | add')
+            jq --argjson files "$digests" '. + {files: $files}' "$WORK/out/stages.json" > "$dir/$s.stages.json"
             (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$s.stages.json")
             replaced+=("${files[@]}" "$s.stages.json")
           done
