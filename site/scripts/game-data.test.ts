@@ -423,8 +423,12 @@ test('script: no release at all is "not found"; GitHub being down is an error', 
   const none = script([null], ['--plan']);
   assert.equal(none.status, 0);
   assert.match(none.out, /^found=false$/m);
-  assert.equal(script(['down'], ['--plan']).status, 1);
-  assert.equal(script(['down', whole], ['--plan']).status, 0);
+  const down = script(['down'], ['--plan']);
+  assert.equal(down.status, 1);
+  assert.equal(down.reads, 6);
+  assert.doesNotMatch(down.out, /found=/);
+  // A short outage is sat out, and doesn't use up the waits for an upload in progress.
+  assert.equal(script(['down', 'down', 'down', 'down', half, whole], ['--plan']).status, 0);
 });
 
 test('script: --can-publish refuses exactly the builds the site build would skip', () => {

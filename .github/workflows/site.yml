@@ -39,51 +39,31 @@ jobs:
     outputs:
       export: ${{ steps.check.outputs.export }}
       tag: ${{ steps.check.outputs.tag }}
-      saved: ${{ steps.saved.outputs.version }}
+      saved: ${{ steps.check.outputs.saved }}
     steps:
-      - name: Compare the newest daily build with the published game data
-        id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MODE: ${{ github.event_name == 'push' && 'never' || inputs.export || 'if-new-daily' }}
-        run: |
-          latest=$(gh release list -R GTNewHorizons/GTNH-Daily-Builds --limit 1 --json tagName --jq '.[0].tagName')
-          current=$(gh release download game-data -R "$GITHUB_REPOSITORY" -p daily-tag.txt -O - 2>/dev/null || echo none)
-          echo "Newest daily build: $latest, published game data: $current, mode: $MODE"
-          export=false
-          if [ "$MODE" = always ] || { [ "$MODE" = if-new-daily ] && [ "$latest" != "$current" ]; }; then
-            export=true
-          fi
-          echo "export=$export" >> "$GITHUB_OUTPUT"
-          echo "tag=$latest" >> "$GITHUB_OUTPUT"
-          {
-            echo "Newest daily build: \`$latest\`  "
-            echo "Published game data: \`$current\`  "
-            echo "Run export: \`$export\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Check out saved versions list
+      # A push never exports, so its build doesn't depend on this check.
+      - name: Check out the scripts and the saved versions list
         if: github.event_name != 'push'
         uses: actions/checkout@v5
         with:
-          sparse-checkout: site/saved-versions.json
-          sparse-checkout-cone-mode: false
+          sparse-checkout: site
           persist-credentials: false
 
-      - name: Find a saved version without an export
-        id: saved
+      - name: Set up Node
+        if: github.event_name != 'push'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Find what needs an export
+        # The newest daily build if it isn't published yet, and one saved version a day whose release is
+        # missing or not whole, with a limit on tries for one that keeps failing (scripts/check-exports.ts).
+        id: check
         if: github.event_name != 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          # One a day, in the order of saved-versions.json, until each has its game-data release.
-          for v in $(jq -r '.[]' site/saved-versions.json); do
-            if ! gh release view "game-data-$v" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              echo "version=$v" >> "$GITHUB_OUTPUT"
-              echo "Saved version to export: \`$v\`" >> "$GITHUB_STEP_SUMMARY"
-              break
-            fi
-          done
+          MODE: ${{ inputs.export || 'if-new-daily' }}
+        run: node site/scripts/check-exports.ts "$MODE"
 
   build:
     needs: check
@@ -105,6 +85,7 @@ jobs:
     concurrency:
       group: export
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
     uses: ./.github/workflows/export.yml
@@ -113,11 +94,14 @@ jobs:
       publish: true
 
   export-saved:
+    # check-exports.ts counts a version's tries by this name.
+    name: export-saved ${{ needs.check.outputs.saved }}
     needs: check
     if: needs.check.outputs.saved != ''
     concurrency:
       group: export-saved
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
     uses: ./.github/workflows/export.yml

@@ -98,10 +98,12 @@ env:
 
 jobs:
   export:
-    # One publishing run per release at a time, so two can't mix their files in it.
+    # One publishing run per release at a time, so two can't mix their files in it. The others wait in
+    # line; by default GitHub would cancel the one waiting when a third arrives.
     concurrency:
       group: ${{ inputs.publish && format('publish-game-data-{0}', inputs.version || 'daily') || format('export-only-{0}', github.run_id) }}
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -634,15 +636,31 @@ jobs:
             title="Game data"
             notes="Exported from GTNH daily build $tag."
           fi
-          if ! gh release view "$release" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$release" -R "$GITHUB_REPOSITORY" --latest=false --title "$title" --notes "$notes"
-          fi
-          extra=()
-          if [ -f "$WORK/gui-textures.tar.gz" ]; then extra+=("$WORK/gui-textures.tar.gz"); fi
-          if [ -f "$WORK/out/stages.json" ]; then extra+=("$WORK/out/stages.json"); fi
-          gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber \
-            "$WORK/export.json.gz" "$WORK/icons-full.tar.gz" "$WORK/daily-tag.txt" "${extra[@]}"
-          gh release edit "$release" -R "$GITHUB_REPOSITORY" --notes "$notes"
+          files=("$WORK/export.json.gz" "$WORK/icons-full.tar.gz" "$WORK/daily-tag.txt")
+          if [ -f "$WORK/gui-textures.tar.gz" ]; then files+=("$WORK/gui-textures.tar.gz"); fi
+          if [ -f "$WORK/out/stages.json" ]; then files+=("$WORK/out/stages.json"); fi
+          publish() {
+            local found
+            # Not "gh release view": that also finds a draft left by a run that died while creating it.
+            if found=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release" --jq .id 2>&1); then
+              gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}" &&
+                gh release edit "$release" -R "$GITHUB_REPOSITORY" --notes "$notes"
+            elif [[ "$found" == *"HTTP 404"* ]]; then
+              # With its files, gh keeps the new release a draft until they are all up.
+              gh release create "$release" -R "$GITHUB_REPOSITORY" --latest=false --title "$title" --notes "$notes" "${files[@]}"
+            else
+              echo "$found" >&2
+              return 1
+            fi
+          }
+          for wait in 30 60 120 0; do
+            if publish; then break; fi
+            if [ "$wait" = 0 ]; then
+              echo "::error title=Publish failed::Could not publish to $release."
+              exit 1
+            fi
+            sleep "$wait"
+          done
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish stages to the game-data release

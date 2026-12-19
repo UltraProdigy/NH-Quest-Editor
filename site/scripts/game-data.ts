@@ -15,6 +15,8 @@ export const STAGE_ASSETS: Record<string, string[]> = {
   items: ['items.icons.tar.gz'],
   quests: ['quests.icons.tar.gz'],
 };
+/** The release with a saved version's export, or with the newest daily's. */
+export const releaseName = (version = '') => (version ? `game-data-${version}` : 'game-data');
 export const markerName = (stage: string) => `${stage}.stages.json`;
 
 export interface Asset {
@@ -70,10 +72,13 @@ export function compareBuilds(a: string, b: string): number | null {
 
 const time = (a: Asset) => Date.parse(a.updated_at);
 
-/** The full export's assets. Throws when one is missing: a full publish is under way, or it failed. */
-function fullExport(assets: Asset[]): Asset[] {
+/** The release is there, but not its whole full export: a full publish is under way, or it failed. */
+export class NotWholeError extends Error {}
+
+/** The full export's assets. Throws when one is missing. */
+export function fullExport(assets: Asset[]): Asset[] {
   const missing = FULL_ASSETS.filter((n) => !assets.some((a) => a.name === n));
-  if (missing.length) throw new Error(`the full export lacks ${missing.join(', ')} (an upload in progress, or one that failed)`);
+  if (missing.length) throw new NotWholeError(`the full export lacks ${missing.join(', ')} (an upload in progress, or one that failed)`);
   return FULL_ASSETS.map((n) => assets.find((a) => a.name === n)!);
 }
 
@@ -154,7 +159,7 @@ export function mergeManifests(older: Record<string, unknown>, newer: Record<str
 
 // ---------------------------------------------------------------- download and lay out
 
-function run(cmd: string, args: string[], out?: string) {
+export function run(cmd: string, args: string[], out?: string) {
   const fd = out ? openSync(out, 'w') : undefined;
   try {
     const r = spawnSync(cmd, args, { stdio: ['ignore', fd ?? 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 << 20 });
@@ -229,7 +234,7 @@ export function layOut(release: string, sel: Selection, outDir: string, dl: stri
 }
 
 /** The release's uploaded assets, or null when there is no such release. Any other failure throws. */
-function readRelease(repo: string, tag: string): Asset[] | null {
+export function readRelease(repo: string, tag: string): Asset[] | null {
   let json: string;
   try {
     json = run('gh', ['api', `repos/${repo}/releases/tags/${tag}`]);
@@ -240,6 +245,27 @@ function readRelease(repo: string, tag: string): Asset[] | null {
   const { assets } = JSON.parse(json) as { assets: (Asset & { state: string })[] };
   // A failed upload can leave an asset in another state.
   return assets.filter((a) => a.state === 'uploaded').map(({ name, id, updated_at, digest }) => ({ name, id, updated_at, digest }));
+}
+
+const WAITS = { notWhole: [30, 30], other: [30, 30, 60, 120, 240] };
+
+/**
+ * Runs read until it works. A release that isn't whole gets a minute (an upload takes about half of
+ * that), any other failure, such as GitHub being down, eight; then the error is thrown.
+ */
+export function withRetries<T>(what: string, read: () => T): T {
+  const failed = { notWhole: 0, other: 0 };
+  for (;;) {
+    try {
+      return read();
+    } catch (e) {
+      const kind = e instanceof NotWholeError ? 'notWhole' : 'other';
+      const wait = WAITS[kind][failed[kind]++];
+      if (wait === undefined) throw e;
+      console.error(`Retrying ${what} in ${wait} s: ${(e as Error).message}`);
+      spawnSync('sleep', [String(wait)]);
+    }
+  }
 }
 
 /** Downloads a release's assets by name into dl; null for one it doesn't have. */
@@ -312,21 +338,19 @@ function main(argv: string[]) {
   const dl = outDir ? `${outDir}.download` : join(tmpdir(), `game-data-${process.pid}`);
   // A publish in progress replaces assets while they are read: read the release again.
   const retry = <T>(read: () => T): T => {
-    for (let i = 1; ; i++) {
-      rmSync(dl, { recursive: true, force: true });
-      try {
-        return read();
-      } catch (e) {
-        if (outDir) for (const n of LAID_OUT) rmSync(join(outDir, n), { recursive: true, force: true });
-        if (i >= 3) {
-          console.log(`::error title=Game data ${tag}::${(e as Error).message}`);
-          process.exit(1);
-        }
-        console.error(`Retrying ${tag}: ${(e as Error).message}`);
-        spawnSync('sleep', ['30']);
-      } finally {
+    try {
+      return withRetries(tag, () => {
         rmSync(dl, { recursive: true, force: true });
-      }
+        if (outDir) for (const n of LAID_OUT) rmSync(join(outDir, n), { recursive: true, force: true });
+        return read();
+      });
+    } catch (e) {
+      rmSync(dl, { recursive: true, force: true });
+      if (outDir) for (const n of LAID_OUT) rmSync(join(outDir, n), { recursive: true, force: true });
+      console.log(`::error title=Game data ${tag}::${(e as Error).message}`);
+      process.exit(1);
+    } finally {
+      rmSync(dl, { recursive: true, force: true });
     }
   };
   if (build !== undefined) {
