@@ -4,6 +4,8 @@
 // SHEET_BYTES stay a file of their own. items.json then names each icon's file and, for a sheet,
 // where in it the icon's strip starts (x, y) and its layer size (s).
 //
+// Icon files with the same bytes count as one icon, whatever their names and whichever items use them.
+//
 // Files are named by content (first 20 hex of a SHA-1: of the bytes for a lone icon, of the pixels
 // for a sheet, so a different PNG encoder gives the same name). Static versions share data/icons/,
 // so a file the same in several versions is stored once. Versions served from R2 (r2-versions.json)
@@ -90,7 +92,8 @@ function pngHeader(file: string): { w: number; h: number; depth: number; colour:
   return { w: b.readUInt32BE(16), h: b.readUInt32BE(20), depth: b[24], colour: b[25] };
 }
 
-interface Icon { file: string; name: string; bytes: number; w: number; h: number }
+/** name: by content, as a lone icon's file is named; from: what the export called it. */
+interface Icon { file: string; name: string; from: string; bytes: number; w: number; h: number }
 export interface Sheet { w: number; h: number; at: Map<string, [x: number, y: number]> }
 
 /** Strips in columns as tall as the tallest one: widest first, each in the first column of its width with room. */
@@ -158,35 +161,49 @@ export interface Packed { icons: number; sheets: number; alone: number; files: S
  */
 export async function packIcons(index: Items, book: Questbook | null, from: string, to: string): Promise<Packed> {
   mkdirSync(to, { recursive: true });
+  // From here on items name their icon by content, so order, layers and layout see identical files as one.
+  const named = new Map<string, string | undefined>();
+  const source = new Map<string, string>();
+  for (const info of Object.values(index.items)) {
+    if (!info.i) continue;
+    if (!named.has(info.i)) {
+      const file = join(from, info.i);
+      const name = existsSync(file) ? sha20(readFileSync(file)) + extname(info.i).toLowerCase() : undefined;
+      named.set(info.i, name);
+      if (name && !source.has(name)) source.set(name, info.i);
+    }
+    const name = named.get(info.i);
+    if (name) info.i = name;
+    else delete info.i; // its file is missing; the site draws a placeholder as it would have
+  }
   const groups: Icon[][] = [];
   const place = new Map<string, { i: string; x?: number; y?: number; s?: number }>();
   const out: Packed = { icons: 0, sheets: 0, alone: 0, files: new Set(), warnings: [] };
-  // Layers each file must hold (frames + light layers), for the most any item naming it reads.
+  // Layers each icon must hold (frames + light layers), for the most any item using it reads.
   const layers = new Map<string, number>();
   for (const info of Object.values(index.items)) {
     if (info.i) layers.set(info.i, Math.max(layers.get(info.i) ?? 1, (info.f ?? 1) + (info.l ?? 0)));
   }
   const odd = (i: Icon, why: string) => {
-    out.warnings.push(`${i.name}: ${why}, kept on its own`);
+    out.warnings.push(`${i.from}: ${why}, kept on its own`);
     alone(i);
   };
   const alone = (i: Icon) => {
-    const name = sha20(readFileSync(i.file)) + extname(i.file).toLowerCase();
-    if (!existsSync(join(to, name))) copyFileSync(i.file, join(to, name));
-    place.set(i.name, { i: name });
+    if (!existsSync(join(to, i.name))) copyFileSync(i.file, join(to, i.name));
+    place.set(i.name, { i: i.name });
     out.alone++;
-    out.files.add(name);
+    out.files.add(i.name);
   };
   for (const run of iconOrder(index, book)) {
     let cur: Icon[] = [], bytes = 0;
     for (const name of run) {
-      const file = join(from, name);
-      if (!existsSync(file)) continue;
-      const head = /\.png$/i.test(name) ? pngHeader(file) : null;
-      const i: Icon = { file, name, bytes: statSync(file).size, w: head?.w ?? 0, h: head?.h ?? 0 };
+      const file = join(from, source.get(name)!);
+      const png = name.endsWith('.png');
+      const head = png ? pngHeader(file) : null;
+      const i: Icon = { file, name, from: source.get(name)!, bytes: statSync(file).size, w: head?.w ?? 0, h: head?.h ?? 0 };
       out.icons++;
       if (!head) {
-        if (/\.png$/i.test(name)) odd(i, 'not a PNG');
+        if (png) odd(i, 'not a PNG');
         else alone(i);
         continue;
       }
@@ -237,10 +254,8 @@ export async function packIcons(index: Items, book: Questbook | null, from: stri
   }));
   for (const info of Object.values(index.items)) {
     if (!info.i) continue;
-    const p = place.get(info.i);
     delete info.x, delete info.y, delete info.s;
-    if (p) Object.assign(info, p);
-    else delete info.i; // its file is missing; the site draws a placeholder as it would have
+    Object.assign(info, place.get(info.i));
   }
   index.packed = 1;
   return out;

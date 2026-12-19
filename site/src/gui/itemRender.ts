@@ -39,7 +39,7 @@ const pixelCache = new WeakMap<HTMLImageElement, Map<string, Uint8ClampedArray>>
 function pixels(img: HTMLImageElement, s: Strip): Uint8ClampedArray {
   let m = pixelCache.get(img);
   if (!m) pixelCache.set(img, (m = new Map()));
-  const key = `${s.x},${s.y}`;
+  const key = `${s.x},${s.y},${s.layers}`;
   let d = m.get(key);
   if (!d) {
     const c = document.createElement('canvas');
@@ -79,7 +79,8 @@ function cached(key: string): HTMLCanvasElement | undefined {
  */
 export function relight(img: HTMLImageElement, info: ItemInfo, strip: Strip, frame: number, k: number, now = -1): HTMLCanvasElement {
   const bucket = Math.round(Math.log2(Math.max(k, 1 / 64)) * 8);
-  const base = `${img.src}|${strip.x},${strip.y}|${frame}|`;
+  // Items with the same picture share its strip, whatever their frames and light layers.
+  const base = `${img.src}|${strip.x},${strip.y}|${info.f ?? 1},${info.l}|${frame}|`;
   const hit = cached(base + bucket);
   if (hit) return hit;
   if (now !== budgetFrame) {
