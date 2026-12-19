@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { S3Bucket, S3Error, signV4, summary, uploadVersions, r2Config, parseArgs, checkIds, type Bucket, type ListPage, type Result } from './upload-versions.ts';
 import { collect, IMMUTABLE } from './version-objects.ts';
 import { objectsKey } from '../src/lib/versionData.ts';
@@ -244,6 +246,39 @@ test('a dry run only lists and reads', async () => {
     const fresh = new FakeBucket();
     for (const id of ['.', '..', '--upload']) await assert.rejects(uploadVersions(opts(dir, fresh, { ids: ['2.9.0', id] })), /not a version id/);
     assert.deepEqual(fresh.calls, { put: 0, get: 0, list: 0 });
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true });
+  }
+});
+
+test('without keys a dry run says the bucket was not read, and an upload stops at once', async () => {
+  const dir = data();
+  try {
+    const { R2_ACCESS_KEY_ID: _k, R2_SECRET_ACCESS_KEY: _s, ...env } = process.env;
+    const file = join(dirname(dir), 'summary.md');
+    const run = (args: string[], more = {}) => {
+      rmSync(file, { force: true });
+      const r = spawnSync(process.execPath, [fileURLToPath(new URL('upload-versions.ts', import.meta.url)), ...args], { encoding: 'utf8', env: { ...env, GITHUB_STEP_SUMMARY: file, ...more } });
+      return { ...r, summary: existsSync(file) ? readFileSync(file, 'utf8') : '' };
+    };
+    const dry = run(['--versions', '2.9.0 2.9.1', dir]);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.summary, /\*\*No R2 keys, so the bucket was not read\.\*\*.* an empty bucket; /);
+    assert.match(dry.summary, /Already in the bucket: not known\./);
+    assert.match(dry.stdout, /::warning title=Bucket not read::/);
+    const b = new FakeBucket();
+    assert.doesNotMatch(summary(await uploadVersions(opts(dir, b, { upload: false })), false, 100_000), /not read|not known/);
+    const none = await uploadVersions({ ...opts(dir, b, { upload: false }), bucket: undefined, have: collect(dir, '2.9.0').objects.keys() });
+    assert.match(summary(none, false, 100_000), /only the objects given with --have/);
+
+    // The data folder isn't there: the keys are missed before it is looked at. One key is as good as none.
+    for (const keys of [{}, { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '' }, { R2_ACCESS_KEY_ID: 'x' }]) {
+      const r = run(['--upload', '--versions', '2.9.0', join(dir, 'missing')], keys);
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /::error title=Saved versions upload::no credentials/);
+      assert.equal(r.stdout + r.summary, '');
+    }
+    await assert.rejects(uploadVersions({ ...opts(join(dir, 'missing'), b), bucket: undefined }), /no credentials/);
   } finally {
     rmSync(dirname(dir), { recursive: true, force: true });
   }

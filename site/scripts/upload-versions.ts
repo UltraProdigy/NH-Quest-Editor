@@ -168,8 +168,12 @@ export interface Result {
   classA: number;
   classB: number;
   inBucket: number;
+  /** No keys, so the bucket wasn't read: the plan knows only what --have gave. */
+  keyless: boolean;
   error?: string;
 }
+
+const NO_KEYS = 'no credentials: set R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -182,9 +186,10 @@ export function checkIds(ids: string[]) {
 /** Plans the versions against the bucket and, with upload, writes them. Throws on refusal or failure; result.error says why. */
 export async function uploadVersions(o: Options): Promise<Result> {
   checkIds(o.ids);
+  if (o.upload && !o.bucket) throw new Error(NO_KEYS);
   const log = o.log ?? console.log;
   const tries = o.tries ?? 5, delayMs = o.delayMs ?? 1000, concurrency = o.concurrency ?? 16;
-  const r: Result = { versions: [], classA: 0, classB: 0, inBucket: 0 };
+  const r: Result = { versions: [], classA: 0, classB: 0, inBucket: 0, keyless: !o.bucket };
   const known = new Set(o.have ?? []);
   const manifests = new Set<string>(), listed = new Set<string>();
   const bucket = o.bucket;
@@ -249,10 +254,7 @@ export async function uploadVersions(o: Options): Promise<Result> {
     if (planned > o.maxClassA) {
       throw new Error(`refused: this run needs ${planned.toLocaleString('en-US')} Class A requests, over the cap of ${o.maxClassA.toLocaleString('en-US')}`);
     }
-    if (!o.upload || !bucket) {
-      if (o.upload) throw new Error('no credentials: set R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY');
-      return r;
-    }
+    if (!o.upload || !bucket) return r;
 
     for (let vi = 0; vi < r.versions.length; vi++) {
       const v = r.versions[vi], c = collected[vi];
@@ -305,6 +307,10 @@ export function summary(r: Result, upload: boolean, cap: number, movedFile?: str
   const lines = [
     `### Saved versions to R2 (${upload ? 'upload' : 'dry run, nothing written'})`,
     '',
+    ...(r.keyless ? [
+      `**No R2 keys, so the bucket was not read.** The new objects and Class A below assume ${r.inBucket ? 'it holds only the objects given with --have' : 'an empty bucket'}; if it holds more, an upload needs fewer.`,
+      '',
+    ] : []),
     '| Version | Files | Objects | Size | New objects | New size | Uploaded | Failed | Status | Manifest |',
     '|---|--:|--:|--:|--:|--:|--:|--:|---|---|',
   ];
@@ -317,7 +323,7 @@ export function summary(r: Result, upload: boolean, cap: number, movedFile?: str
   }
   lines.push(
     '',
-    `Already in the bucket: ${num(r.inBucket)} objects. To write: ${num(added)} objects, ${mib(bytes)}. Written: ${num(up)} objects, ${mib(upB)}.`,
+    `Already in the bucket: ${r.keyless ? 'not known' : `${num(r.inBucket)} objects`}. To write: ${num(added)} objects, ${mib(bytes)}. Written: ${num(up)} objects, ${mib(upB)}.`,
     `Requests this run: ${num(r.classA)} Class A (cap ${num(cap)}), ${num(r.classB)} Class B.` +
       (upload ? '' : ` An upload would add ${num(r.versions.reduce((n, v) => n + v.plan.classA, 0))} Class A.`),
   );
@@ -401,8 +407,8 @@ async function main(argv: string[]) {
     const c = r2Config();
     bucket = new S3Bucket(c.endpoint, c.bucket, key, secret);
     console.log(`Bucket ${c.bucket}${upload ? '' : ' (dry run: lists and reads only)'}`);
-  } else if (upload) throw new Error('no credentials: set R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY');
-  else console.log(`No credentials: planning against ${have.length ? '--have' : 'an empty bucket'}`);
+  } else if (upload) throw new Error(NO_KEYS);
+  else console.log(`::warning title=Bucket not read::No R2 keys: planning against ${have.length ? '--have' : 'an empty bucket'}`);
 
   let r: Result, failed = '';
   try {
