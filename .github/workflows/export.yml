@@ -6,6 +6,9 @@ name: Export game data
 # assets of this repository's "game-data" release, which the site build reads.
 # The site workflow (site.yml) calls this when a new daily build appears.
 #
+# Only a run on master publishes to those releases. On any other branch it's "dev-game-data" (or
+# "dev-game-data-<version>"), which only builds off master read (site/scripts/game-data.ts).
+#
 # With "version" (e.g. 2.9.1) it exports that stable release instead: the client from GTNH's
 # downloads, the quests from the modpack's tag, published to the "game-data-<version>" release.
 #
@@ -55,7 +58,7 @@ on:
         required: false
         default: ""
       publish:
-        description: "Publish the export (game-data, or game-data-<version> with a version)"
+        description: "Publish the export: game-data[-<version>] on master, dev-game-data[-<version>] on other branches"
         type: boolean
         default: false
       stages:
@@ -101,7 +104,7 @@ jobs:
     # One publishing run per release at a time, so two can't mix their files in it. The others wait in
     # line; by default GitHub would cancel the one waiting when a third arrives.
     concurrency:
-      group: ${{ inputs.publish && format('publish-game-data-{0}', inputs.version || 'daily') || format('export-only-{0}', github.run_id) }}
+      group: ${{ inputs.publish && format('publish-{0}game-data-{1}', github.ref != 'refs/heads/master' && 'dev-' || '', inputs.version || 'daily') || format('export-only-{0}', github.run_id) }}
       cancel-in-progress: false
       queue: max
     runs-on: ubuntu-24.04
@@ -214,10 +217,19 @@ jobs:
           echo "$tag" > "$WORK/out/daily-tag.txt"
 
       - name: Set up Node
-        if: inputs.publish && steps.stages.outputs.complete != 'true'
+        if: inputs.publish
         uses: actions/setup-node@v5
         with:
           node-version: 24
+
+      - name: Name the release to publish to
+        # By branch. Fails if a leftover draft release could swallow the upload.
+        id: release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --publish-name --output
 
       - name: Check the stages can be published
         # Again before publishing; here so a build the site would skip fails before the export.
@@ -622,20 +634,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
+          RELEASE: ${{ steps.release.outputs.name }}
         run: |
           json=$(ls "$WORK"/oracle/records/*.json | head -n1)
           gzip -6 -c "$json" > "$WORK/export.json.gz"
           cp "$WORK/out/daily-tag.txt" "$WORK/daily-tag.txt"
           tag=$(cat "$WORK/daily-tag.txt")
           if [ -n "$VERSION" ]; then
-            release="game-data-$VERSION"
             title="Game data $VERSION"
             notes="Exported from GTNH $VERSION."
           else
-            release=game-data
             title="Game data"
             notes="Exported from GTNH daily build $tag."
           fi
+          release=${RELEASE:?}
+          if [[ "$release" == dev-* ]]; then title="Dev: $title"; fi
           files=("$WORK/export.json.gz" "$WORK/icons-full.tar.gz" "$WORK/daily-tag.txt")
           if [ -f "$WORK/gui-textures.tar.gz" ]; then files+=("$WORK/gui-textures.tar.gz"); fi
           if [ -f "$WORK/out/stages.json" ]; then files+=("$WORK/out/stages.json"); fi
@@ -643,7 +656,8 @@ jobs:
             local found
             # Not "gh release view": that also finds a draft left by a run that died while creating it.
             if found=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release" --jq .id 2>&1); then
-              gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}" &&
+              node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --publish-name &&
+                gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}" &&
                 gh release edit "$release" -R "$GITHUB_REPOSITORY" --notes "$notes"
             elif [[ "$found" == *"HTTP 404"* ]]; then
               # With its files, gh keeps the new release a draft until they are all up.
@@ -670,13 +684,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
+          RELEASE: ${{ steps.release.outputs.name }}
           DATA: ${{ steps.stages.outputs.data }}
           ITEMS: ${{ steps.stages.outputs.items }}
           QUESTS: ${{ steps.stages.outputs.quests }}
         run: |
           tag=$(cat "$WORK/out/daily-tag.txt")
-          release=game-data${VERSION:+-$VERSION}
-          node site/scripts/game-data.ts "$release" --can-publish "$tag"
+          release=${RELEASE:?}
+          node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --can-publish "$tag"
+          node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --publish-name
           dir="$WORK/stage-assets"
           mkdir -p "$dir"
           stages=()
@@ -696,6 +712,11 @@ jobs:
             tar -C "$WORK/oracle" -czf "$dir/$s.icons.tar.gz" icons
             stages+=("$s")
           done
+          if [[ "$release" == dev-* ]] && ! found=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release" --jq .id 2>&1); then
+            # A dev release can hold stages alone; the rest comes from production's.
+            [[ "$found" == *"HTTP 404"* ]] || { echo "$found" >&2; exit 1; }
+            gh release create "$release" -R "$GITHUB_REPOSITORY" --latest=false --title "Dev: game data $VERSION" --notes "Partial exports for the dev site."
+          fi
           replaced=()
           for s in "${stages[@]}"; do
             if [ "$s" = data ]; then

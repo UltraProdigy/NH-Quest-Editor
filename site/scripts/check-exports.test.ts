@@ -91,7 +91,7 @@ process.exit(1);
   writeFileSync(join(bin, 'sleep'), '#!/bin/sh\n', { mode: 0o755 });
   const r = spawnSync(process.execPath, [fileURLToPath(new URL('./check-exports.ts', import.meta.url)), mode, '--repo', 'o/r'], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: bin + delimiter + process.env.PATH, GITHUB_OUTPUT: join(root, 'output'), GITHUB_STEP_SUMMARY: join(root, 'summary') },
+    env: { ...process.env, GITHUB_REF: 'refs/heads/master', PATH: bin + delimiter + process.env.PATH, GITHUB_OUTPUT: join(root, 'output'), GITHUB_STEP_SUMMARY: join(root, 'summary') },
   });
   assert.equal(r.status, 0, r.stderr);
   const out = Object.fromEntries(readFileSync(join(root, 'output'), 'utf8').trim().split('\n').map((l) => l.split('=')));

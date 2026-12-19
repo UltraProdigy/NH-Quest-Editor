@@ -1,11 +1,13 @@
 // Lays a game-data release out for the build, each stage from the newer of the full export and its own publish.
-// Usage: node scripts/game-data.ts <release tag> (<out dir> | --plan | --can-publish <build>) [--output] [--summary] [--repo owner/name]
+// On any branch but master, "dev-<release tag>" is read too, and is the only release published to.
+// Usage: node scripts/game-data.ts <release tag> (<out dir> | --plan | --can-publish <build> | --publish-name) [--output] [--summary] [--repo owner/name]
 
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
+import { isProduction } from './deploy-target.ts';
 
 export const FULL_ASSETS = ['export.json.gz', 'icons-full.tar.gz'];
 /** The stages a full export's own assets hold. Any other stage only ever has "<stage>.*" assets, so a newer full export doesn't replace it. */
@@ -17,6 +19,8 @@ export const STAGE_ASSETS: Record<string, string[]> = {
 };
 /** The release with a saved version's export, or with the newest daily's. */
 export const releaseName = (version = '') => (version ? `game-data-${version}` : 'game-data');
+/** Where a run publishes: production's own release only from master. */
+export const publishName = (tag: string, production = isProduction()) => (production ? tag : `dev-${tag}`);
 export const markerName = (stage: string) => `${stage}.stages.json`;
 
 export interface Asset {
@@ -41,6 +45,8 @@ export interface Source {
   build: string;
   published: string;
   assets: Asset[];
+  /** The dev release, when it came from there. */
+  release?: string;
 }
 
 export interface Selection {
@@ -99,15 +105,24 @@ export function selectStages(
   markers: Record<string, Marker | null>,
   stageAssets: Record<string, string[]> = STAGE_ASSETS,
 ): Selection {
-  const byName = new Map(assets.map((a) => [a.name, a]));
   const notes: string[] = [];
   const full = fullExport(assets);
   const fullAt = Math.max(...full.map(time));
+  const published = new Date(fullAt).toISOString().replace('.000Z', 'Z');
+  const stages: Record<string, Source> = {};
+  for (const stage of Object.keys(stageAssets)) if (IN_FULL.includes(stage)) stages[stage] = { from: 'full', build: fullTag, published, assets: full };
+  Object.assign(stages, partialStages(assets, fullTag, fullAt, markers, stageAssets, notes));
+  return selection(stages, notes);
+}
 
+/** The partial publishes that can be used beside the full export of fullTag, published at fullAt. */
+function partialStages(
+  assets: Asset[], fullTag: string, fullAt: number, markers: Record<string, Marker | null>, stageAssets: Record<string, string[]>, notes: string[],
+): Record<string, Source> {
+  const byName = new Map(assets.map((a) => [a.name, a]));
   const stages: Record<string, Source> = {};
   for (const [stage, names] of Object.entries(stageAssets)) {
     const inFull = IN_FULL.includes(stage);
-    if (inFull) stages[stage] = { from: 'full', build: fullTag, published: new Date(fullAt).toISOString().replace('.000Z', 'Z'), assets: full };
     const marker = byName.get(markerName(stage));
     if (!marker || (inFull && time(marker) <= fullAt)) continue;
     const m = markers[stage];
@@ -126,8 +141,11 @@ export function selectStages(
       stages[stage] = { from: 'partial', build, published: marker.updated_at, assets: [...(files as Asset[]), marker] };
     }
   }
+  return stages;
+}
 
-  const mixed = Object.values(stages).some((s) => s.from === 'partial');
+function selection(stages: Record<string, Source>, notes: string[]): Selection {
+  const mixed = Object.values(stages).some((s) => s.from === 'partial' || s.release);
   const builds = new Set(Object.values(stages).map((s) => s.build));
   if (builds.size > 1) notes.push(`Stages come from different builds: ${[...builds].join(', ')}.`);
   // Without a partial, both keys are the one the build used before stages existed.
@@ -145,10 +163,48 @@ export function selectStages(
   };
 }
 
+/** A release as it was read. */
+export interface Published {
+  release: string;
+  assets: Asset[];
+  fullTag: string;
+  markers: Record<string, Marker | null>;
+}
+
+const hasFull = (assets: Asset[]) => assets.some((a) => FULL_ASSETS.includes(a.name));
+
+/**
+ * The stages for a dev build: the dev release's where they are newer than production's or production
+ * has none, else production's. The dev release may hold only partial publishes. Null without a full export in either.
+ */
+export function selectWithDev(prod: Published | null, dev: Published | null, stageAssets: Record<string, string[]> = STAGE_ASSETS): Selection | null {
+  const base = prod && selectStages(prod.assets, prod.fullTag, prod.markers, stageAssets);
+  if (!dev || (!prod && !hasFull(dev.assets))) return base;
+  const notes: string[] = [];
+  let own: Record<string, Source>;
+  if (hasFull(dev.assets)) {
+    const sel = selectStages(dev.assets, dev.fullTag, dev.markers, stageAssets);
+    own = sel.stages;
+    notes.push(...sel.notes);
+  } else {
+    own = partialStages(dev.assets, prod!.fullTag, -Infinity, dev.markers, stageAssets, notes);
+  }
+  const stages = { ...base?.stages };
+  for (const [stage, s] of Object.entries(own)) {
+    const p = stages[stage];
+    if (p && Date.parse(s.published) <= Date.parse(p.published)) continue;
+    const problem = prod && buildProblem(s.build, p?.build ?? prod.fullTag, IN_FULL.includes(stage));
+    if (problem) notes.push(`${stage}: ${dev.release}'s is not used: ${problem}.`);
+    else stages[stage] = { ...s, release: dev.release };
+  }
+  const all = [...(base?.notes ?? []), ...notes].filter((n) => !n.startsWith('Stages come from different builds'));
+  return selection(stages, all);
+}
+
 /** The record kept with the build: stage -> where it came from. */
 export function describe(release: string, sel: Selection) {
   return Object.fromEntries(
-    Object.entries(sel.stages).map(([stage, s]) => [stage, { release, from: s.from, build: s.build, published: s.published }]),
+    Object.entries(sel.stages).map(([stage, s]) => [stage, { release: s.release ?? release, from: s.from, build: s.build, published: s.published }]),
   );
 }
 
@@ -284,11 +340,11 @@ function readText(file: string | null): string {
   return file ? readFileSync(file, 'utf8').trim() : '';
 }
 
-/** Reads the release and picks the stages; with outDir, also downloads and lays them out. Null: no release. */
-function fetchRelease(repo: string, tag: string, outDir: string | null, dl: string): Selection | null {
-  const assets = readRelease(repo, tag);
+/** Reads a release with its markers. Only a dev release may lack the full export. Null: no release. */
+function readPublished(repo: string, release: string, dl: string, dev: boolean, withTag: boolean) {
+  const assets = readRelease(repo, release);
   if (!assets) return null;
-  fullExport(assets);
+  if (!dev || hasFull(assets)) fullExport(assets);
   const get = downloader(repo, assets, dl);
   const markers: Record<string, Marker | null> = {};
   for (const stage of Object.keys(STAGE_ASSETS)) {
@@ -300,19 +356,55 @@ function fetchRelease(repo: string, tag: string, outDir: string | null, dl: stri
       markers[stage] = null;
     }
   }
-  // Only needed to judge a partial publish, or to lay the data out.
-  const fullTag = outDir || Object.keys(markers).length ? readText(get('daily-tag.txt')) : '';
-  const sel = selectStages(assets, fullTag, markers);
-  if (outDir) layOut(tag, sel, outDir, dl, get);
+  // Only needed to judge another publish against, or to lay the data out.
+  const fullTag = withTag || Object.keys(markers).length ? readText(get('daily-tag.txt')) : '';
+  return { release, assets, fullTag, markers, get };
+}
+
+/** Reads the release (on dev, the dev one too) and picks the stages; with outDir, also downloads and lays them out. Null: no release. */
+function fetchRelease(repo: string, tag: string, outDir: string | null, dl: string, production: boolean): Selection | null {
+  const prod = readPublished(repo, tag, dl, false, !!outDir || !production);
+  const dev = production ? null : readPublished(repo, publishName(tag, false), join(dl, 'dev'), true, true);
+  const sel = selectWithDev(prod, dev);
+  if (sel && outDir) {
+    const full = Object.values(sel.stages).find((s) => s.from === 'full');
+    layOut(tag, sel, outDir, dl, (name) => {
+      const partial = sel.stages[name.split('.')[0]];
+      return ((partial ?? full)!.release ? dev : prod)!.get(name);
+    });
+  }
   return sel;
 }
 
-/** Why a partial run of this build can't publish to the release: what the build above would skip. Null when it can. */
-function publishProblem(repo: string, tag: string, build: string, dl: string): string | null {
-  const assets = readRelease(repo, tag);
-  if (!assets) return `there is no ${tag} release; publish a full export first`;
-  fullExport(assets);
-  return buildProblem(build, readText(downloader(repo, assets, dl)('daily-tag.txt')));
+/** Why a partial run of this build can't be published: what the build above would skip. Null when it can. */
+function publishProblem(repo: string, tag: string, build: string, dl: string, production: boolean): string | null {
+  const releases = production ? [tag] : [tag, publishName(tag, false)];
+  const whole = releases
+    .map((r) => readRelease(repo, r))
+    .filter((a, i): a is Asset[] => !!a && (i === 0 || hasFull(a)));
+  if (!whole.length) return `there is no ${tag} release; publish a full export first`;
+  for (const assets of whole) {
+    fullExport(assets);
+    const problem = buildProblem(build, readText(downloader(repo, assets, dl)('daily-tag.txt')));
+    if (problem) return problem;
+  }
+  return null;
+}
+
+/** A draft with the same tag: gh would upload to either of the two and report success. */
+export function draftProblem(release: string, releases: { id: number; tag_name: string; draft: boolean }[]): { text: string; blocks: boolean } | null {
+  const mine = releases.filter((r) => r.tag_name === release);
+  const drafts = mine.filter((r) => r.draft).map((r) => r.id);
+  if (!drafts.length) return null;
+  return {
+    blocks: mine.length > drafts.length,
+    text: `${release} also has a draft release left by a failed publish (id ${drafts.join(', ')}). Delete the draft on the Releases page, not the published one, then run this again.`,
+  };
+}
+
+function listReleases(repo: string) {
+  const out = run('gh', ['api', '--paginate', `repos/${repo}/releases?per_page=100`, '--jq', '.[] | {id, tag_name, draft} | tojson']);
+  return out.split('\n').filter(Boolean).map((l) => JSON.parse(l) as { id: number; tag_name: string; draft: boolean });
 }
 
 const LAID_OUT = ['icons', 'nei-layouts', 'export.json.gz', 'gui-textures.tar.gz', 'daily-tag.txt', 'sources.json'];
@@ -328,13 +420,14 @@ function main(argv: string[]) {
   };
   const repo = option('--repo') ?? process.env.GITHUB_REPOSITORY;
   const build = option('--can-publish');
-  const plan = flag('--plan'), toOutput = flag('--output'), toSummary = flag('--summary');
+  const plan = flag('--plan'), toOutput = flag('--output'), toSummary = flag('--summary'), naming = flag('--publish-name');
+  const production = isProduction();
   const [tag, outArg] = argv;
-  if (!tag || (!plan && build === undefined && !outArg) || !repo) {
-    console.error('Usage: node scripts/game-data.ts <release tag> (<out dir> | --plan | --can-publish <build>) [--output] [--summary] [--repo owner/name]');
+  if (!tag || (!plan && !naming && build === undefined && !outArg) || !repo) {
+    console.error('Usage: node scripts/game-data.ts <release tag> (<out dir> | --plan | --can-publish <build> | --publish-name) [--output] [--summary] [--repo owner/name]');
     process.exit(2);
   }
-  const outDir = plan || build !== undefined ? null : resolve(outArg);
+  const outDir = plan || naming || build !== undefined ? null : resolve(outArg);
   const dl = outDir ? `${outDir}.download` : join(tmpdir(), `game-data-${process.pid}`);
   // A publish in progress replaces assets while they are read: read the release again.
   const retry = <T>(read: () => T): T => {
@@ -353,15 +446,24 @@ function main(argv: string[]) {
       rmSync(dl, { recursive: true, force: true });
     }
   };
+  if (naming) {
+    const release = publishName(tag, production);
+    const problem = draftProblem(release, retry(() => listReleases(repo)));
+    if (problem) console.log(`::${problem.blocks ? 'error' : 'warning'} title=Leftover draft release::${problem.text}`);
+    if (problem?.blocks) process.exit(1);
+    console.log(`name=${release}`);
+    if (toOutput && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `name=${release}\n`);
+    return;
+  }
   if (build !== undefined) {
-    const problem = retry(() => publishProblem(repo, tag, build, dl));
+    const problem = retry(() => publishProblem(repo, tag, build, dl, production));
     if (problem) {
-      console.log(`::error title=Can't publish stages to ${tag}::${problem}`);
+      console.log(`::error title=Can't publish stages to ${publishName(tag, production)}::${problem}`);
       process.exit(1);
     }
     return;
   }
-  const sel = retry(() => fetchRelease(repo, tag, outDir, dl));
+  const sel = retry(() => fetchRelease(repo, tag, outDir, dl, production));
   const lines = sel
     ? ['found=true', `tag=${sel.tag}`, `version=${sel.key}`, `recipes=${sel.recipesKey}`, `mixed=${sel.mixed}`, `stages=${sel.mixed ? JSON.stringify(describe(tag, sel)) : ''}`]
     : ['found=false'];

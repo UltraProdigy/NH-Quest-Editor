@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { selectStages, compareBuilds, buildProblem, layOut, mergeManifests, describe, STAGE_ASSETS, type Asset, type Marker } from './game-data.ts';
+import { selectStages, selectWithDev, publishName, draftProblem, compareBuilds, buildProblem, layOut, mergeManifests, describe, STAGE_ASSETS, type Asset, type Marker, type Published } from './game-data.ts';
 
 const DAILY = 'daily-2026-12-18+897';
 let nextId = 100;
@@ -205,6 +205,69 @@ test('quest manifests: the newer run wins for a key both have', () => {
   assert.deepEqual(mergeManifests({ a: 1, b: 1 }, { b: 2, c: 2 }), { a: 1, b: 2, c: 2 });
 });
 
+// ---------------------------------------------------------------- the dev releases
+
+const NEWER = 'daily-2026-12-19+901';
+const prodOf = (assets: Asset[], fullTag = DAILY, markers = {}): Published => ({ release: 'game-data', assets, fullTag, markers });
+const devOf = (assets: Asset[], markers = {}, fullTag = ''): Published => ({ release: 'dev-game-data', assets, fullTag, markers });
+const where = (sel: ReturnType<typeof selectWithDev>) =>
+  Object.fromEntries(Object.entries(sel!.stages).map(([k, v]) => [k, `${v.release ?? 'prod'} ${v.from}`]));
+
+test('releases are named by branch', () => {
+  assert.equal(publishName('game-data', true), 'game-data');
+  assert.equal(publishName('game-data-2.9.3', true), 'game-data-2.9.3');
+  assert.equal(publishName('game-data', false), 'dev-game-data');
+  assert.equal(publishName('game-data-2.9.3', false), 'dev-game-data-2.9.3');
+});
+
+test('dev: without a dev release, or with an older one, the selection and cache key are production\'s', () => {
+  const r = full(30);
+  const prod = selectStages(r, DAILY, {});
+  assert.deepEqual(selectWithDev(prodOf(r), null), prod);
+  const older = selectWithDev(prodOf(r), devOf([...full(0), ...partial('data', 10)], { data: marker(['data']) }, DAILY))!;
+  assert.deepEqual([older.key, older.recipesKey, older.mixed], [prod.key, prod.recipesKey, false]);
+  assert.equal(selectWithDev(null, null), null);
+});
+
+test('dev: a newer stage alone in the dev release is used, the rest stays production\'s', () => {
+  const sel = selectWithDev(prodOf(full(0)), devOf(partial('data', 30), { data: marker(['data']) }))!;
+  assert.deepEqual(where(sel), { data: 'dev-game-data partial', items: 'prod full', quests: 'prod full' });
+  assert.equal(describe('game-data', sel).data.release, 'dev-game-data');
+  assert.equal(describe('game-data', sel).items.release, 'game-data');
+  // From an older build than production's it isn't, and neither is one that isn't complete.
+  const old = selectWithDev(prodOf(full(0)), devOf(partial('data', 30), { data: marker(['data'], 'daily-2026-12-17+890') }))!;
+  assert.equal(where(old).data, 'prod full');
+  assert.match(old.notes.join(), /older than/);
+  const { files: _files, ...bare } = marker(['data']);
+  assert.equal(where(selectWithDev(prodOf(full(0)), devOf(partial('data', 30), { data: bare }))).data, 'prod full');
+});
+
+test('dev: the newest of both releases\' full and partial publishes wins, stage by stage', () => {
+  const prod = prodOf([...full(0), ...partial('quests', 60)], DAILY, { quests: marker(['quests'], NEWER) });
+  const sel = selectWithDev(prod, devOf([...full(30), ...partial('items', 40)], { items: marker(['items'], NEWER) }, NEWER))!;
+  assert.deepEqual(where(sel), { data: 'dev-game-data full', items: 'dev-game-data partial', quests: 'prod partial' });
+  // A dev full export counts as dev data even where every stage is full.
+  assert.equal(selectWithDev(prodOf(full(0)), devOf(full(30), {}, DAILY))!.mixed, true);
+});
+
+test('dev: a stage production lacks comes from dev however old, and a version only dev has works', () => {
+  const table = { ...STAGE_ASSETS, books: ['books.tar.gz'] };
+  const books = [asset('books.tar.gz', 0), asset('books.stages.json', 1)];
+  const m = { books: { stages: ['books'], build: 'daily-2026-12-10+850', files: { 'books.tar.gz': 'sha256:books.tar.gz' } } };
+  assert.equal(where(selectWithDev(prodOf(full(30)), devOf(books, m), table)).books, 'dev-game-data partial');
+  assert.equal(selectStages(full(30), DAILY, {}, table).stages.books, undefined);
+  const only = selectWithDev(null, devOf(full(0), {}, '2.9.4'))!;
+  assert.deepEqual([only.tag, where(only).data], ['2.9.4', 'dev-game-data full']);
+  assert.equal(selectWithDev(null, devOf(partial('data', 0), { data: marker(['data']) })), null);
+});
+
+test('a draft blocks only beside a published release of the same name', () => {
+  const r = (id: number, tag_name: string, draft: boolean) => ({ id, tag_name, draft });
+  assert.equal(draftProblem('game-data', [r(1, 'game-data', false), r(2, 'game-data-2.9.3', true)]), null);
+  assert.equal(draftProblem('game-data', [r(1, 'game-data', false), r(2, 'game-data', true)])?.blocks, true);
+  assert.equal(draftProblem('game-data', [r(2, 'game-data', true)])?.blocks, false);
+});
+
 // ---------------------------------------------------------------- layout, with real tarballs
 
 function tarOf(root: string, name: string, files: Record<string, string>, dirs: string[]) {
@@ -360,7 +423,7 @@ test('layout: items and quests both partial leave no entries of the full export'
 
 // ---------------------------------------------------------------- the script, against a stand-in for gh
 
-/** Runs game-data.ts with gh reading `states` (one release per read, the last one repeated; null = 404) and no waiting. */
+/** Runs game-data.ts on master with gh reading `states` (one release per read, the last one repeated; null = 404) and no waiting. */
 function script(states: (Record<string, string> | null | 'down')[], args: string[]) {
   const root = mkdtempSync(join(tmpdir(), 'game-data-'));
   const bin = join(root, 'bin');
@@ -391,7 +454,7 @@ process.stdout.write(JSON.stringify(s));
   writeFileSync(join(bin, 'sleep'), '#!/bin/sh\n', { mode: 0o755 });
   const r = spawnSync(process.execPath, [fileURLToPath(new URL('./game-data.ts', import.meta.url)), 'game-data', ...args.map((a) => a.replace('OUT', join(root, 'out'))), '--repo', 'o/r'], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: bin + delimiter + process.env.PATH },
+    env: { ...process.env, GITHUB_REF: 'refs/heads/master', PATH: bin + delimiter + process.env.PATH },
   });
   const reads = existsSync(join(root, 'reads')) ? readFileSync(join(root, 'reads')).length : 0;
   rmSync(root, { recursive: true });
@@ -440,4 +503,44 @@ test('script: --can-publish refuses exactly the builds the site build would skip
   assert.equal(script([{ ...whole, 'daily-tag.txt': '2.9.3' }], ['--can-publish', '2.9.3']).status, 0);
   assert.equal(script([null], ['--can-publish', DAILY]).status, 1);
   assert.equal(script([half], ['--can-publish', DAILY]).status, 1);
+});
+
+/** Runs game-data.ts on a branch with both releases there, the dev one holding a newer data stage; returns what it laid out and read. */
+function both(ref: string) {
+  const root = mkdtempSync(join(tmpdir(), 'game-data-'));
+  const bin = join(root, 'bin'), out = join(root, 'out');
+  mkdirSync(bin);
+  const dir = release(root);
+  const digest = (n: string) => 'sha256:' + createHash('sha256').update(readFileSync(join(dir, n))).digest('hex');
+  writeFileSync(join(dir, 'daily-tag.txt'), `${DAILY}\n`);
+  writeFileSync(join(dir, 'data.stages.json'), JSON.stringify({ ...marker(['data']), files: Object.fromEntries(STAGE_ASSETS.data.map((n) => [n, digest(n)])) }));
+  const names = ['export.json.gz', 'icons-full.tar.gz', 'gui-textures.tar.gz', 'daily-tag.txt', ...STAGE_ASSETS.data, 'data.stages.json'];
+  const rel = (list: string[], min: number) => ({ assets: list.map((name) => ({ name, id: names.indexOf(name) + 1, state: 'uploaded', updated_at: at(min), digest: digest(name) })) });
+  writeFileSync(join(root, 'data.json'), JSON.stringify({ 'game-data': rel(names.slice(0, 4), 0), 'dev-game-data': rel(names.slice(4), 30) }));
+  writeFileSync(join(bin, 'gh'), `#!${process.execPath}
+const fs = require('fs');
+const url = process.argv.at(-1);
+fs.appendFileSync(${JSON.stringify(join(root, 'calls'))}, url + '\\n');
+const a = /assets\\/(\\d+)$/.exec(url);
+if (a) { process.stdout.write(fs.readFileSync(${JSON.stringify(dir)} + '/' + ${JSON.stringify(names)}[a[1] - 1])); process.exit(0); }
+process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(${JSON.stringify(join(root, 'data.json'))}, 'utf8'))[url.split('/').pop()]));
+`, { mode: 0o755 });
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('./game-data.ts', import.meta.url)), 'game-data', out, '--repo', 'o/r'], {
+    encoding: 'utf8', env: { ...process.env, GITHUB_REF: ref, PATH: bin + delimiter + process.env.PATH },
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const read = (p: string) => readFileSync(join(out, p), 'utf8');
+  const result = {
+    export: read('export.json.gz'), layout: read('nei-layouts/handlers/x.png'), icon: read('icons/stone-1.png'),
+    data: JSON.parse(read('sources.json')).stages.data.release, readsDev: readFileSync(join(root, 'calls'), 'utf8').includes('dev-game-data'),
+  };
+  rmSync(root, { recursive: true });
+  return result;
+}
+
+test('script: master never reads a dev release, other branches lay out its newer stages', () => {
+  assert.deepEqual(both('refs/heads/master'), { export: 'export v1', layout: 'layout v1', icon: 'stone v1', data: 'game-data', readsDev: false });
+  for (const ref of ['refs/heads/dev', 'refs/heads/recipe-previews']) {
+    assert.deepEqual(both(ref), { export: 'export v2', layout: 'layout v2', icon: 'stone v1', data: 'dev-game-data', readsDev: true });
+  }
 });
