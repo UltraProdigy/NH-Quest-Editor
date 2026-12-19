@@ -1,0 +1,31 @@
+name: Update the dev site
+
+# After the daily run on master, builds the dev site from the branch dev with the same quests and game
+# data. Started there by a dispatch, so it runs dev's own workflow and can't touch production.
+
+on:
+  workflow_run:
+    workflows: ["Build and deploy site"]
+    types: [completed]
+    branches: [master]
+
+permissions: {}
+
+jobs:
+  start:
+    if: github.event.workflow_run.event == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write # starting a workflow run
+      contents: read
+    steps:
+      - name: Start the build on dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! out=$(gh api "repos/$GITHUB_REPOSITORY/branches/dev" --jq .name 2>&1); then
+            [[ "$out" == *"HTTP 404"* ]] || { echo "$out" >&2; exit 1; }
+            echo "::notice title=No dev site::There is no branch dev."
+            exit 0
+          fi
+          gh workflow run site.yml -R "$GITHUB_REPOSITORY" --ref dev -f export=never -f if_changed=true
