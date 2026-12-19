@@ -10,6 +10,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.lang.reflect.Method;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Mod(modid = GtnhCalcOracleMod.MODID, name = "GTNH Calculation Oracle", version = Tags.VERSION)
@@ -54,30 +55,55 @@ public final class GtnhCalcOracleMod {
         Runnable task = new Runnable() {
             @Override
             public void run() {
+                Stages stages;
                 try {
-                    LOG.info("GTNH calculation oracle export started from {}.", trigger);
-                    GtnhCalcOracleExporter.ExportResult result = new GtnhCalcOracleExporter().export();
-                    LOG.info(
-                        "GTNH calculation oracle export wrote {} with {} recipe(s) across {} adapter(s).",
-                        result.outputFile,
-                        Integer.valueOf(result.recipeCount),
-                        Integer.valueOf(result.adapterCount)
-                    );
-                } catch (Throwable t) {
-                    LOG.error("GTNH calculation oracle export failed.", t);
+                    stages = Stages.current();
+                } catch (IllegalArgumentException e) {
+                    LOG.error("GTNH calculation oracle export failed: {}", e.getMessage());
                     FMLCommonHandler.instance().exitJava(2, false);
                     return;
                 }
+                LOG.info("GTNH export stages: {} (asked for {}).", stages, String.join(",", stages.requested()));
+                if (stages.dataAdded()) {
+                    LOG.warn("Item icons are found by walking the recipes, so the data stage runs too.");
+                }
+                for (String stage : stages.notExported()) {
+                    LOG.info("Export stage {} has no exporter yet; skipped.", stage);
+                }
 
-                if (
-                    Boolean.getBoolean("gtnh.oracle.renderIcons")
-                        && FMLCommonHandler.instance().getSide().isClient()
-                ) {
-                    exportQueuedIconsThenExit();
+                if (stages.has(Stages.Stage.DATA)) {
+                    try {
+                        LOG.info("GTNH calculation oracle export started from {}.", trigger);
+                        StageManifest.mark("dataStarted");
+                        GtnhCalcOracleExporter.ExportResult result = new GtnhCalcOracleExporter().export();
+                        StageManifest.dataWritten(result.outputFile);
+                        StageManifest.mark("dataFinished");
+                        LOG.info(
+                            "GTNH calculation oracle export wrote {} with {} recipe(s) across {} adapter(s).",
+                            result.outputFile,
+                            Integer.valueOf(result.recipeCount),
+                            Integer.valueOf(result.adapterCount)
+                        );
+                    } catch (Throwable t) {
+                        LOG.error("GTNH calculation oracle export failed.", t);
+                        FMLCommonHandler.instance().exitJava(2, false);
+                        return;
+                    }
+                }
+
+                boolean client = FMLCommonHandler.instance().getSide().isClient();
+                if (client && stages.has(Stages.Stage.ITEMS)) {
+                    exportIconsThenExit(stages, "dev.gtnhplanner.calcoracle.icons.ClientItemStackIconRenderer", "exportQueuedIconsThen", false);
+                    return;
+                }
+                if (client && stages.has(Stages.Stage.QUESTS)) {
+                    // Nothing ran before this, so the client may be mid-tick: open the screen on its thread.
+                    exportIconsThenExit(stages, "dev.gtnhplanner.calcoracle.icons.QuestStackIconExporter", "exportQuestListThen", true);
                     return;
                 }
 
                 PngWriter.awaitAll();
+                StageManifest.write(stages);
                 FMLCommonHandler.instance().exitJava(0, false);
             }
         };
@@ -100,19 +126,31 @@ public final class GtnhCalcOracleMod {
         }
     }
 
-    private static void exportQueuedIconsThenExit() {
+    private static void exportIconsThenExit(final Stages stages, String className, String methodName, boolean onClientThread) {
         try {
-            Class<?> renderer = Class.forName("dev.gtnhplanner.calcoracle.icons.ClientItemStackIconRenderer");
-            Method method = renderer.getMethod("exportQueuedIconsThen", Runnable.class);
-            method.invoke(null, new Runnable() {
+            Class<?> renderer = Class.forName(className);
+            final Method method = renderer.getMethod(methodName, Runnable.class);
+            final Runnable after = new Runnable() {
                 @Override
                 public void run() {
                     // The PNGs are encoded in the background: wait for the last ones before exiting.
                     PngWriter.awaitAll();
+                    StageManifest.mark("iconsFinished");
                     LOG.info("GTNH calculation oracle icon export finished.");
+                    StageManifest.write(stages);
                     FMLCommonHandler.instance().exitJava(0, false);
                 }
-            });
+            };
+            if (onClientThread) {
+                ClientThread.call(new Callable<Object>() {
+                    @Override
+                    public Object call() throws Exception {
+                        return method.invoke(null, after);
+                    }
+                }, 5);
+            } else {
+                method.invoke(null, after);
+            }
         } catch (Throwable t) {
             LOG.error("GTNH calculation oracle queued icon export failed.", t);
             FMLCommonHandler.instance().exitJava(2, false);

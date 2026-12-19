@@ -19,6 +19,8 @@ import java.util.Map;
 import javax.imageio.ImageIO;
 
 import dev.gtnhplanner.calcoracle.GtnhCalcOracleMod;
+import dev.gtnhplanner.calcoracle.StageManifest;
+import dev.gtnhplanner.calcoracle.Stages;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
@@ -369,6 +371,7 @@ public final class ClientItemStackIconRenderer {
             this.afterExport = afterExport;
             this.iterator = PENDING_STACKS_BY_KEY.entrySet().iterator();
             this.total = PENDING_STACKS_BY_KEY.size();
+            StageManifest.mark("itemIconsStarted");
             GtnhCalcOracleMod.LOG.info(
                 "GTNH 1.7.10 item icon batch started: "
                     + total
@@ -462,7 +465,7 @@ public final class ClientItemStackIconRenderer {
             ClientFluidStackIconRenderer.exportQueuedIconsThen(new Runnable() {
                 @Override
                 public void run() {
-                    QuestStackIconExporter.exportThen(new Runnable() {
+                    QuestStackIconExporter.exportThen(Stages.current().has(Stages.Stage.QUESTS), new Runnable() {
                         @Override
                         public void run() {
                             mc.displayGuiScreen(null);

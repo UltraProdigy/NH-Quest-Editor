@@ -5,7 +5,9 @@ import java.lang.reflect.Method;
 
 import net.minecraftforge.fluids.FluidStack;
 
+import cpw.mods.fml.common.FMLCommonHandler;
 import dev.gtnhplanner.calcoracle.GtnhCalcOracleMod;
+import dev.gtnhplanner.calcoracle.Stages;
 
 public final class FluidStackIconExporter {
 
@@ -14,7 +16,8 @@ public final class FluidStackIconExporter {
     private FluidStackIconExporter() {}
 
     public static String captureIcon(FluidStack stack) {
-        if (stack == null || !Boolean.getBoolean("gtnh.oracle.renderIcons")) {
+        if (stack == null || !Stages.current().namesIcons()
+            || !FMLCommonHandler.instance().getSide().isClient()) {
             return null;
         }
 

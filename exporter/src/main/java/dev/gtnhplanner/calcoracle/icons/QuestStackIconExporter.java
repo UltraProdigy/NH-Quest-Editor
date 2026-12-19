@@ -21,6 +21,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 
 import dev.gtnhplanner.calcoracle.GtnhCalcOracleMod;
+import dev.gtnhplanner.calcoracle.StageManifest;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
@@ -127,12 +128,19 @@ public final class QuestStackIconExporter {
 
     private QuestStackIconExporter() {}
 
+    /** The quest stack pass over the stack list alone, for a run without the item icon pass. */
+    public static void exportQuestListThen(Runnable after) {
+        exportThen(true, after);
+    }
+
     /**
-     * Runs the quest stack pass over the stack list given, if any, and the moving stacks the icon pass
-     * found (AnimatedStacks), then {@code after}.
+     * Runs the quest stack pass over the stack list given, if any and {@code questList}, and the moving
+     * stacks the icon pass found (AnimatedStacks), then {@code after}.
      */
-    public static void exportThen(Runnable after) {
-        String path = System.getProperty("gtnh.oracle.questStacks");
+    public static void exportThen(boolean questList, Runnable after) {
+        String path = questList ? System.getProperty("gtnh.oracle.questStacks") : null;
+        StageManifest.questPass(path != null && !path.trim().isEmpty(), !AnimatedStacks.ENTRIES.isEmpty());
+        StageManifest.mark("questIconsStarted");
         Minecraft minecraft = Minecraft.getMinecraft();
         if (minecraft == null) {
             after.run();

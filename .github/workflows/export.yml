@@ -8,6 +8,10 @@ name: Export game data
 #
 # With "version" (e.g. 2.9.1) it exports that stable release instead: the client from GTNH's
 # downloads, the quests from the modpack's tag, published to the "game-data-<version>" release.
+#
+# "stages" picks what the exporter does: data (recipes and NEI), items (item and fluid icons; needs
+# data), quests (animated quest icons), books and structures (no exporter yet). The run writes
+# stages.json to the results saying what it holds. Only a run of every stage can publish.
 
 on:
   workflow_call:
@@ -21,9 +25,9 @@ on:
       publish:
         type: boolean
         default: true
-      render_icons:
-        type: boolean
-        default: true
+      stages:
+        type: string
+        default: all
       icon_size:
         type: string
         default: "256"
@@ -53,10 +57,10 @@ on:
         description: "Publish the export (game-data, or game-data-<version> with a version)"
         type: boolean
         default: false
-      render_icons:
-        description: "Render item and fluid icons"
-        type: boolean
-        default: true
+      stages:
+        description: "Stages to run: all, or a list of data, items, quests, books, structures"
+        required: false
+        default: all
       icon_size:
         description: "Icon size in pixels (the image is a 32-unit canvas, so 256 = 8 px per GUI unit)"
         required: false
@@ -117,6 +121,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Resolve stages
+        id: stages
+        env:
+          STAGES: ${{ inputs.stages }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          bash exporter/scripts/resolve-stages.sh "$STAGES" "$PUBLISH" | tee -a "$GITHUB_OUTPUT"
+          if grep -q '^data_added=true' "$GITHUB_OUTPUT"; then
+            echo "::notice title=Data stage added::Item icons are found by walking the recipes, so the data stage runs too."
+          fi
 
       - name: Set up JDKs
         uses: actions/setup-java@v5
@@ -232,13 +247,13 @@ jobs:
           sudo mv prism-bootstrap /usr/local/bin/
 
       - name: Set up Node
-        if: inputs.render_icons
+        if: steps.stages.outputs.quests == 'true'
         uses: actions/setup-node@v5
         with:
           node-version: 24
 
       - name: List the item stacks the questbook shows
-        if: inputs.render_icons
+        if: steps.stages.outputs.quests == 'true'
         env:
           VERSION: ${{ inputs.version }}
         run: |
@@ -253,7 +268,11 @@ jobs:
       - name: Install client
         working-directory: ${{ env.WORK }}/client
         env:
-          RENDER_ICONS: ${{ inputs.render_icons }}
+          STAGES: ${{ steps.stages.outputs.requested }}
+          DATA: ${{ steps.stages.outputs.data }}
+          ITEMS: ${{ steps.stages.outputs.items }}
+          QUESTS: ${{ steps.stages.outputs.quests }}
+          VERSION: ${{ inputs.version }}
           ICON_SIZE: ${{ inputs.icon_size }}
           ICON_RENDERER: ${{ inputs.icon_renderer }}
           ENTER_WORLD: ${{ inputs.enter_world }}
@@ -261,10 +280,19 @@ jobs:
           mkdir -p "$WORK/oracle/records" "$WORK/oracle/icons" "$WORK/oracle/nei-layouts"
           args=(
             --jvm-arg "-Dgtnh.oracle.autorun=true"
+            --jvm-arg "-Dgtnh.oracle.stages=$STAGES"
+            --jvm-arg "-Dgtnh.oracle.stageManifest=$WORK/out/stages.json"
             --jvm-arg "-Dgtnh.oracle.outputDir=$WORK/oracle/records"
             --jvm-arg "-Dgtnh.oracle.datasetVersionId=$(cat "$WORK/out/daily-tag.txt")"
             --jvm-arg "-Dgtnh.oracle.iconRenderer=$ICON_RENDERER"
+            --jvm-arg "-Djava.awt.headless=false"
           )
+          if [ -n "$VERSION" ]; then
+            args+=(--jvm-arg "-Dgtnh.oracle.packVersion=$VERSION")
+          fi
+          if [ "$DATA" = "true" ]; then
+            args+=(--jvm-arg "-Dgtnh.oracle.neiLayoutDir=$WORK/oracle/nei-layouts")
+          fi
           if [ "$ENTER_WORLD" = "true" ]; then
             mkdir -p "$WORK/markers"
             args+=(
@@ -277,16 +305,15 @@ jobs:
               --jvm-arg "-Dheadlessnh.delay.singleplayer=86400000"
             )
           fi
-          if [ "$RENDER_ICONS" = "true" ]; then
+          if [ "$ITEMS" = "true" ] || [ "$QUESTS" = "true" ]; then
             args+=(
-              --jvm-arg "-Dgtnh.oracle.renderIcons=true"
               --jvm-arg "-Dgtnh.oracle.iconDir=$WORK/oracle/icons"
               --jvm-arg "-Dgtnh.oracle.iconCache=false"
               --jvm-arg "-Dgtnh.oracle.iconSize=$ICON_SIZE"
-              --jvm-arg "-Dgtnh.oracle.neiLayoutDir=$WORK/oracle/nei-layouts"
-              --jvm-arg "-Dgtnh.oracle.questStacks=$WORK/quest-stacks.jsonl"
-              --jvm-arg "-Djava.awt.headless=false"
             )
+          fi
+          if [ "$QUESTS" = "true" ]; then
+            args+=(--jvm-arg "-Dgtnh.oracle.questStacks=$WORK/quest-stacks.jsonl")
           fi
           prism-bootstrap . \
             --platform linux \
@@ -372,6 +399,7 @@ jobs:
             echo "## Game data export"
             echo
             echo "Build: \`$(cat "$out/daily-tag.txt" 2>/dev/null)\`  "
+            echo "Stages: \`${{ steps.stages.outputs.run }}\`$( [ "${{ steps.stages.outputs.complete }}" = true ] || echo ' (partial)')  "
             echo "Game exit code: \`${{ steps.run.outputs.exit_code }}\`"
             echo
             echo "| Milestone | Seconds since game launch |"
@@ -395,6 +423,13 @@ jobs:
             echo "| Export JSON size | $(du -ch "$WORK"/oracle/records/*.json 2>/dev/null | tail -n1 | cut -f1) |"
             echo "| Crash reports | $(ls "$WORK/client/.minecraft/crash-reports" 2>/dev/null | wc -l) |"
             echo "| Peak disk used | $(df -h / | awk 'NR==2{print $3}') |"
+            if [ -f "$out/stages.json" ]; then
+              echo
+              echo "**stages.json:**"
+              echo '```json'
+              cat "$out/stages.json"
+              echo '```'
+            fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Report diagnostics as annotations
@@ -479,7 +514,7 @@ jobs:
           fi
 
       - name: Collect GUI textures for the recipe views
-        if: always()
+        if: always() && steps.stages.outputs.data == 'true'
         run: |
           # NEI's window, GregTech's NEI templates and ModularUI's slots are drawn on the site with
           # the textures the pack ships. They are LGPL, so they are taken from the mod jars here and
@@ -497,6 +532,8 @@ jobs:
 
       - name: Package results
         if: always()
+        env:
+          ICONS: ${{ steps.stages.outputs.items == 'true' || steps.stages.outputs.quests == 'true' }}
         run: |
           out="$WORK/out"
           mkdir -p "$out"
@@ -510,6 +547,9 @@ jobs:
           find "$WORK/oracle/icons" -type f -name '*.png' 2>/dev/null | head -n 300 > "$WORK/icon-sample.txt"
           if [ -s "$WORK/icon-sample.txt" ]; then
             tar -czf "$out/icon-sample.tar.gz" -T "$WORK/icon-sample.txt"
+            tar -C "$WORK/oracle" -czf "$WORK/icons-full.tar.gz" icons nei-layouts
+          elif [ "$ICONS" != "true" ] && [ -n "$(find "$WORK/oracle/nei-layouts" -type f -print -quit 2>/dev/null)" ]; then
+            # A data-only run: NEI layouts and no icons, as its stages.json says.
             tar -C "$WORK/oracle" -czf "$WORK/icons-full.tar.gz" icons nei-layouts
           fi
           rm -f "$out/client.log"
@@ -534,14 +574,30 @@ jobs:
 
       - name: Fail if no export was produced
         if: always()
+        env:
+          DATA: ${{ steps.stages.outputs.data }}
+          RUN: ${{ steps.stages.outputs.run }}
+          COMPLETE: ${{ steps.stages.outputs.complete }}
         run: |
-          if ! ls "$WORK"/oracle/records/*.json >/dev/null 2>&1; then
+          if [ "$DATA" != "false" ] && ! ls "$WORK"/oracle/records/*.json >/dev/null 2>&1; then
             echo "::error title=No export::The game exited without writing an export (exit code ${{ steps.run.outputs.exit_code }})."
             exit 1
           fi
+          manifest="$WORK/out/stages.json"
+          got=$(jq -r '.stages | join(",")' "$manifest" 2>/dev/null || true)
+          if [ "$got" != "$RUN" ]; then
+            msg="stages.json lists '${got:-nothing}', expected '$RUN' (exit code ${{ steps.run.outputs.exit_code }})."
+            # A full run is judged by its export alone, as before stages.json existed.
+            if [ "$COMPLETE" = "true" ]; then
+              echo "::warning title=Stage manifest::$msg"
+            else
+              echo "::error title=Partial export incomplete::$msg"
+              exit 1
+            fi
+          fi
 
       - name: Publish to the game-data release
-        if: inputs.publish
+        if: inputs.publish && steps.stages.outputs.complete == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
