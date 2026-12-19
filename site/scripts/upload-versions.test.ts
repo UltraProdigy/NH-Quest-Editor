@@ -33,6 +33,11 @@ test('account and bucket come from wrangler.jsonc', () => {
   assert.deepEqual(r2Config({ R2_ENDPOINT: 'http://127.0.0.1:9', R2_BUCKET: 'b' }), { endpoint: 'http://127.0.0.1:9', bucket: 'b' });
 });
 
+test('only versions/ can be written', async () => {
+  const b = new S3Bucket('http://127.0.0.1:9', 'b', 'k', 's');
+  for (const key of ['previews/_renders/2026-12.json', 'blocks/a', 'x']) await assert.rejects(b.put(key, new Uint8Array(), 't', 'c'), /only versions\//);
+});
+
 interface Put { key: string; type: string; cache: string; body: string }
 
 /** An in-memory bucket. fail(key) makes PUTs of a key throw: 'always' a 403, or a 500 the first n times. */

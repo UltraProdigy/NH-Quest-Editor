@@ -14,7 +14,7 @@ import {
   tabIndex, tabAllows, type QuestIndex, type TabIndex,
 } from './meta.ts';
 import {
-  isLinkPreviewer, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
+  isLinkPreviewer, previewsIn, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
   type Bucket, type Picture,
 } from './previews.ts';
 import { isManifest, remoteUrl, savedPath, type VersionManifest } from '../src/lib/versionData.ts';
@@ -27,9 +27,13 @@ interface Env {
   DATA: R2Bucket;
   PREVIEW_CAP_RENDERS?: string;
   PREVIEW_CAP_HOURS?: string;
+  /** The bucket folder for the pictures and render count; the dev site has its own. */
+  PREVIEW_ROOT?: string;
+  /** Set on the dev site, to keep search engines off it. */
+  NOINDEX?: string;
 }
 
-const bucket = (env: Env) => env.DATA as unknown as Bucket;
+const bucket = (env: Env) => previewsIn(env.DATA as unknown as Bucket, env.PREVIEW_ROOT);
 
 /**
  * The size the site is opened at, at GUI scale 2: 480x440 GUI pixels for recipes (the tallest
@@ -41,18 +45,26 @@ const CRAWLER_WAIT_MS = 8000;
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const url = new URL(request.url);
-    const nei = neiRedirect(url);
-    if (nei) return Response.redirect(nei, 302);
-    if (request.method === 'GET' || request.method === 'HEAD') {
-      if (url.pathname === '/preview.png') return previewImage(request, url, env, ctx);
-      const p = previewParams(url);
-      if (p) return previewPage(request, url, p, env, ctx);
-      if (SITE_PAGES.has(url.pathname.split('/')[1])) return env.ASSETS.fetch(new URL('/', url.origin));
-    }
-    return env.ASSETS.fetch(request);
+    const res = await respond(request, env, ctx);
+    if (!env.NOINDEX) return res;
+    const out = new Response(res.body, res);
+    out.headers.set('x-robots-tag', 'noindex');
+    return out;
   },
 } satisfies ExportedHandler<Env>;
+
+async function respond(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url);
+  const nei = neiRedirect(url);
+  if (nei) return Response.redirect(nei, 302);
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    if (url.pathname === '/preview.png') return previewImage(request, url, env, ctx);
+    const p = previewParams(url);
+    if (p) return previewPage(request, url, p, env, ctx);
+    if (SITE_PAGES.has(url.pathname.split('/')[1])) return env.ASSETS.fetch(new URL('/', url.origin));
+  }
+  return env.ASSETS.fetch(request);
+}
 
 type VersionList = { versions: { id: string; label: string; manifest?: string }[] };
 

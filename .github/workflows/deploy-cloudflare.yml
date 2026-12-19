@@ -1,7 +1,8 @@
 name: Deploy to Cloudflare
 
 # Uploads a site build (a Pages artifact from build-site.yml) and the Worker script (site/worker) to
-# the nh-quest-editor Worker (site/wrangler.jsonc). Wrangler only uploads files whose contents changed.
+# a Worker in site/wrangler.jsonc: nh-quest-editor from master, nh-quest-editor-dev from dev, nothing from
+# other branches. Wrangler only uploads files whose contents changed.
 # Skipped until the CLOUDFLARE_API_TOKEN secret exists.
 
 on:
@@ -13,16 +14,24 @@ on:
     secrets:
       CLOUDFLARE_API_TOKEN:
         required: false
+    outputs:
+      deployed:
+        description: "Whether the build was deployed"
+        value: ${{ jobs.deploy.outputs.deployed }}
 
 permissions:
   contents: read
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
-    environment: cloudflare
+    environment: ${{ github.ref == 'refs/heads/master' && 'cloudflare' || 'cloudflare-dev' }}
+    outputs:
+      deployed: ${{ steps.deploy.outcome == 'success' }}
     concurrency:
-      group: cloudflare-deploy
+      # Apart, or a waiting dev deploy would cancel a waiting production one.
+      group: ${{ github.ref == 'refs/heads/master' && 'cloudflare-deploy' || 'cloudflare-deploy-dev' }}
       cancel-in-progress: false
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -47,6 +56,7 @@ jobs:
             site/package-lock.json
             site/worker/
             site/scripts/asset-budget.ts
+            site/scripts/deploy-target.ts
             site/src/nei/model.ts
             site/src/lib/model.ts
             site/src/lib/versionData.ts
@@ -78,12 +88,21 @@ jobs:
         working-directory: site
         run: node scripts/asset-budget.ts dist
 
+      - name: Pick the Worker
+        id: target
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: site
+        run: node scripts/deploy-target.ts dist
+
       - name: Install the Worker's dependencies
         if: steps.creds.outputs.ok == 'true'
         working-directory: site
         run: npm ci --omit=dev
 
       - name: Deploy
+        id: deploy
         if: steps.creds.outputs.ok == 'true'
         working-directory: site
-        run: npx --yes wrangler@4 deploy
+        env:
+          WORKER_ENV: ${{ steps.target.outputs.env }}
+        run: npx --yes wrangler@4 deploy --env "$WORKER_ENV"

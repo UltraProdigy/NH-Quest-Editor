@@ -2,6 +2,8 @@ name: Upload saved versions to R2
 
 # Writes the named saved versions to R2 from a site build (scripts/upload-versions.ts). Run by hand only;
 # writes only when dry_run is unticked, and the job summary then shows the r2-versions.json to commit.
+# master and dev write to the same versions/ folder, where an object is stored once; a site reads only what its
+# own r2-versions.json lists.
 
 on:
   workflow_dispatch:
@@ -29,6 +31,7 @@ permissions:
 concurrency:
   group: r2-upload
   cancel-in-progress: false
+  queue: max
 
 jobs:
   build:
@@ -39,7 +42,7 @@ jobs:
   upload:
     needs: build
     runs-on: ubuntu-24.04
-    environment: cloudflare
+    environment: ${{ github.ref == 'refs/heads/master' && 'cloudflare' || 'cloudflare-dev' }}
     timeout-minutes: 120
     defaults:
       run:

@@ -1,6 +1,7 @@
 // The questbook site on Cloudflare: static assets (site/dist), plus a script (worker/index.ts) for
 // the paths that aren't files: the site's pages, recipe link previews and their pictures.
-// questbook.gtnh.app, dev.questbook.gtnh.app, nei.gtnh.app and dev.nei.gtnh.app are attached in the dashboard. Adding "routes" here would replace them on deploy.
+// The domains are attached in the dashboard. Adding "routes" here would replace them on deploy.
+// The top level is production (master); env.dev is the dev site's Worker (branch dev). scripts/deploy-target.ts picks.
 {
   "name": "nh-quest-editor",
   "account_id": "13e0e075e1186d4df8ad1090a80d95d6",
@@ -14,5 +15,17 @@
   // The data bucket (served at data.gtnh.app): previews/ holds the link-preview pictures and the monthly render count.
   "r2_buckets": [{ "binding": "DATA", "bucket_name": "nh-quest-editor-data" }],
   // Monthly link-preview budget; past either, cards go out without a picture.
-  "vars": { "PREVIEW_CAP_RENDERS": "5000", "PREVIEW_CAP_HOURS": "6" }
+  "vars": { "PREVIEW_CAP_RENDERS": "5000", "PREVIEW_CAP_HOURS": "6" },
+  "env": {
+    "dev": {
+      "name": "nh-quest-editor-dev",
+      "workers_dev": true,
+      "preview_urls": false,
+      // Bindings and vars aren't inherited. Same bucket: saved versions are shared, only previews-dev/ is dev's own.
+      "browser": { "binding": "BROWSER" },
+      "r2_buckets": [{ "binding": "DATA", "bucket_name": "nh-quest-editor-data" }],
+      // The browser time is shared by the account, so dev's share is small.
+      "vars": { "PREVIEW_CAP_RENDERS": "500", "PREVIEW_CAP_HOURS": "0.75", "PREVIEW_ROOT": "previews-dev", "NOINDEX": "1" }
+    }
+  }
 }

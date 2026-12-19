@@ -24,6 +24,17 @@ export interface Bucket {
   put(key: string, value: ArrayBuffer | Uint8Array | string, options?: PutOptions): Promise<StoredObject | null>;
 }
 
+/** The bucket with previews/ moved to another folder, for a Worker that keeps its own pictures and render count. */
+export function previewsIn(bucket: Bucket, root = 'previews'): Bucket {
+  if (root === 'previews') return bucket;
+  const at = (key: string) => key.replace(/^previews\//, `${root}/`);
+  return {
+    get: (key) => bucket.get(at(key)),
+    head: (key) => bucket.head(at(key)),
+    put: (key, value, options) => bucket.put(at(key), value, options),
+  };
+}
+
 /**
  * Apps that fetch a page to show its link preview. Search engines are left out on purpose: they
  * crawl every page and would spend the render budget.

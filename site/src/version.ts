@@ -3,6 +3,7 @@
 // Snapshots are view-only: editing and pull request review work on the latest data.
 // A saved version with a manifest is read from R2 (data.gtnh.app) through it (lib/versionData.ts).
 
+import { isDevHost } from './devHost.ts';
 import { isManifest, remoteUrl, type VersionManifest } from './lib/versionData.ts';
 
 export interface VersionInfo {
@@ -28,8 +29,8 @@ export const version = {
 let assetDomains = new Set<string>();
 
 export const isSnapshot = () => version.id !== 'latest';
-/** Editing and review show only on the dev site (dev.questbook.gtnh.app) and local builds. */
-export const isDevSite = import.meta.env.DEV || /^(dev\.|localhost$|127\.0\.0\.1$)/.test(location.hostname);
+/** Editing and review show only on the dev site and local builds. */
+export const isDevSite = import.meta.env.DEV || isDevHost(location.hostname);
 export const canChange = () => isDevSite && !isSnapshot();
 export const dataDirOf = (id: string) => (id === 'latest' ? 'data/latest/' : `data/v/${id}/`);
 

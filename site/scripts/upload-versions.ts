@@ -98,6 +98,8 @@ export class S3Bucket implements Bucket {
   }
 
   async put(key: string, body: Uint8Array, type: string, cache: string) {
+    // The key could write anywhere in the bucket, the previews and their render counts included.
+    if (!key.startsWith('versions/')) throw new Error(`refusing to write ${key}: only versions/ is uploaded`);
     const res = await this.send('PUT', key, {}, body, { 'content-type': type, 'cache-control': cache });
     if (!res.ok) await this.fail(res, `PUT ${key}`);
     await res.arrayBuffer();
