@@ -82,22 +82,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Each stage (data, items, quests) from the newer of the full export and that stage's partial
+          # publish (scripts/game-data.ts). Assets are downloaded by the ids the cache key is made of.
           mkdir -p ../game-data
-          # Release assets get a new id whenever they are uploaded again, even for the same daily
-          # build. Read before downloading, so an upload in between can't pair new ids with old files.
-          ids=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/game-data" \
-            --jq '[.assets[] | select(.name == "export.json.gz" or .name == "icons-full.tar.gz") | .id] | sort | map(tostring) | join("-")' \
-            2>/dev/null || true)
-          if gh release download game-data -R "$GITHUB_REPOSITORY" -D ../game-data \
-              -p export.json.gz -p icons-full.tar.gz -p daily-tag.txt; then
-            # Item icons, and the pictures the exporter captured of NEI handlers (nei-layouts).
-            tar -xzf ../game-data/icons-full.tar.gz -C ../game-data
-            echo "tag=$(cat ../game-data/daily-tag.txt)" >> "$GITHUB_OUTPUT"
-            echo "version=${ids:-unknown-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
+          node scripts/game-data.ts game-data ../game-data --output --summary
+          if grep -q '^found=false' "$GITHUB_OUTPUT"; then
             echo "::warning title=No game data::The game-data release does not exist yet; items show placeholders."
-            echo "found=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Restore recipe data
@@ -113,10 +103,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DAILY_TAG: ${{ steps.gamedata.outputs.tag }}
+          GAME_DATA_STAGES: ${{ steps.gamedata.outputs.stages }}
         run: |
           npm run data:items -- ../game-data/export.json.gz ../game-data/icons public/data/latest/questbook.json
           # NEI, GregTech and ModularUI GUI textures (LGPL) from the pack's jars, for the recipe views.
-          if gh release download game-data -R "$GITHUB_REPOSITORY" -D ../game-data -p gui-textures.tar.gz; then
+          if [ -f ../game-data/gui-textures.tar.gz ]; then
             tar -xzf ../game-data/gui-textures.tar.gz -C public/data/latest
           else
             echo "::warning title=No GUI textures::The game-data release has no gui-textures.tar.gz yet; recipe windows lack their textures until the next export."
@@ -147,10 +138,7 @@ jobs:
           ready=()
           ids=()
           for v in $(jq -r '.[]' saved-versions.json); do
-            # gh api prints the error response on failure, so go by its exit status.
-            if a=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/game-data-$v" \
-              --jq '[.assets[] | select(.name == "export.json.gz" or .name == "icons-full.tar.gz") | .id] | sort | map(tostring) | join("-")' \
-              2>/dev/null) && [ -n "$a" ]; then
+            if a=$(node scripts/game-data.ts "game-data-$v" --plan --summary 2>/dev/null | sed -n 's/^version=//p') && [ -n "$a" ]; then
               ready+=("$v")
               ids+=("$v=$a")
             else
@@ -185,17 +173,16 @@ jobs:
             git -c advice.detachedHead=false clone -q --depth 1 --branch "$v" --filter=blob:none --sparse \
               https://github.com/GTNewHorizons/GT-New-Horizons-Modpack "$src/modpack"
             git -C "$src/modpack" sparse-checkout set config/betterquesting config/NEI config/vendingmachine
-            gh release download "game-data-$v" -R "$GITHUB_REPOSITORY" -D "$src" \
-              -p export.json.gz -p icons-full.tar.gz -p gui-textures.tar.gz
-            tar -xzf "$src/icons-full.tar.gz" -C "$src"
-            rm "$src/icons-full.tar.gz"
+            node scripts/game-data.ts "game-data-$v" "$src" > "$src.out"
+            stages=$(sed -n 's/^stages=//p' "$src.out")
+            rm "$src.out"
             QUESTS_REPO=GTNewHorizons/GT-New-Horizons-Modpack \
             QUESTS_COMMIT=$(git -C "$src/modpack" rev-parse HEAD) \
             QUESTS_DATE=$(git -C "$src/modpack" log -1 --format=%cI) \
               npm run data:quests -- "$src/modpack/config/betterquesting/DefaultQuests" "$out/questbook.json"
             # Only the editor reads the raw files, and saved versions are view-only.
             rm "$out/quests-raw.json"
-            DAILY_TAG="$v" npm run data:items -- "$src/export.json.gz" "$src/icons" "$out/questbook.json" "$out"
+            DAILY_TAG="$v" GAME_DATA_STAGES="$stages" npm run data:items -- "$src/export.json.gz" "$src/icons" "$out/questbook.json" "$out"
             if [ -f "$src/gui-textures.tar.gz" ]; then tar -xzf "$src/gui-textures.tar.gz" -C "$out"; fi
             DAILY_TAG="$v" npm run data:recipes -- "$src/export.json.gz" "$src/icons" "$out/nei" \
               --ordering "$src/modpack/config/NEI/handlerordering.csv"

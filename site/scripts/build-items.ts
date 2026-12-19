@@ -2,7 +2,8 @@
 // game-data export (exporter/, format dev.gtnhplanner.oracle.v1).
 //
 // Usage: node scripts/build-items.ts <export.json[.gz]> <icons dir> <questbook.json> [out dir]
-// Optional env: DAILY_TAG (recorded as the data source).
+// Optional env: DAILY_TAG (recorded as the data source); GAME_DATA_STAGES (scripts/game-data.ts's record of
+// where each stage came from, set only when a partial export was used).
 //
 // <icons dir>/quest/manifest.json, when present, has icons rendered from the exact stacks the quests
 // use (scripts/build-quests.ts --stacks) and the moving stacks of the recipe export; those replace
@@ -265,7 +266,10 @@ for (const key of Object.keys(out)) {
 const index: ItemIndex & { ore: Record<string, string[]>; mods: Record<string, string>; iconDir: string } = {
   format: 1,
   generatedAt: new Date().toISOString(),
-  source: { dailyTag: process.env.DAILY_TAG ?? '' },
+  source: {
+    dailyTag: process.env.DAILY_TAG ?? '',
+    ...(process.env.GAME_DATA_STAGES ? { stages: JSON.parse(process.env.GAME_DATA_STAGES) } : {}),
+  },
   items: out,
   ore,
   mods,

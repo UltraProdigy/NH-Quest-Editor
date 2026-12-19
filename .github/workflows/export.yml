@@ -11,7 +11,8 @@ name: Export game data
 #
 # "stages" picks what the exporter does: data (recipes and NEI), items (item and fluid icons; needs
 # data), quests (animated quest icons), books and structures (no exporter yet). The run writes
-# stages.json to the results saying what it holds. Only a run of every stage can publish.
+# stages.json to the results saying what it holds. A partial run publishes only its stages' assets
+# ("<stage>.*"); the site build takes the other stages from the full export (site/scripts/game-data.ts).
 
 on:
   workflow_call:
@@ -126,9 +127,8 @@ jobs:
         id: stages
         env:
           STAGES: ${{ inputs.stages }}
-          PUBLISH: ${{ inputs.publish }}
         run: |
-          bash exporter/scripts/resolve-stages.sh "$STAGES" "$PUBLISH" | tee -a "$GITHUB_OUTPUT"
+          bash exporter/scripts/resolve-stages.sh "$STAGES" | tee -a "$GITHUB_OUTPUT"
           if grep -q '^data_added=true' "$GITHUB_OUTPUT"; then
             echo "::notice title=Data stage added::Item icons are found by walking the recipes, so the data stage runs too."
           fi
@@ -620,7 +620,68 @@ jobs:
           fi
           extra=()
           if [ -f "$WORK/gui-textures.tar.gz" ]; then extra+=("$WORK/gui-textures.tar.gz"); fi
+          if [ -f "$WORK/out/stages.json" ]; then extra+=("$WORK/out/stages.json"); fi
           gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber \
             "$WORK/export.json.gz" "$WORK/icons-full.tar.gz" "$WORK/daily-tag.txt" "${extra[@]}"
           gh release edit "$release" -R "$GITHUB_REPOSITORY" --notes "$notes"
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish stages to the game-data release
+        # Replaces only this run's stages' assets ("<stage>.*"), each stage's stages.json last: the site
+        # build skips a stage whose files are newer than its stages.json, so a stopped upload isn't used.
+        if: inputs.publish && steps.stages.outputs.complete != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DATA: ${{ steps.stages.outputs.data }}
+          ITEMS: ${{ steps.stages.outputs.items }}
+          QUESTS: ${{ steps.stages.outputs.quests }}
+        run: |
+          tag=$(cat "$WORK/out/daily-tag.txt")
+          release=game-data${VERSION:+-$VERSION}
+          # The other stages come from the release's full export, so it has to have one.
+          names=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release" --jq '.assets[].name' 2>/dev/null || true)
+          for f in export.json.gz icons-full.tar.gz; do
+            if ! grep -qx "$f" <<< "$names"; then
+              echo "::error title=No full export::$release has no $f; publish a full export first."
+              exit 1
+            fi
+          done
+          full=$(gh release download "$release" -R "$GITHUB_REPOSITORY" -p daily-tag.txt -O - 2>/dev/null || true)
+          if [ -z "$VERSION" ] && [ "$tag" != "$full" ] && [ "$(printf '%s\n' "$full" "$tag" | sort -V | tail -n1)" != "$tag" ]; then
+            echo "::error title=Older build::$tag is older than the full export's $full; the site build would skip it."
+            exit 1
+          fi
+          dir="$WORK/stage-assets"
+          mkdir -p "$dir"
+          stages=()
+          if [ "$DATA" = true ]; then
+            json=$(ls "$WORK"/oracle/records/*.json | head -n1)
+            gzip -6 -c "$json" > "$dir/data.export.json.gz"
+            tar -C "$WORK/oracle" -czf "$dir/data.nei-layouts.tar.gz" nei-layouts
+            test -f "$WORK/gui-textures.tar.gz" || { echo "::error title=No GUI textures::The data stage needs gui-textures.tar.gz."; exit 1; }
+            cp "$WORK/gui-textures.tar.gz" "$dir/data.gui-textures.tar.gz"
+            stages+=(data)
+          fi
+          for s in items quests; do
+            on=$ITEMS
+            if [ "$s" = quests ]; then on=$QUESTS; fi
+            [ "$on" = true ] || continue
+            test -n "$(find "$WORK/oracle/icons" -type f -print -quit 2>/dev/null)" || { echo "::error title=No icons::The $s stage wrote no icons."; exit 1; }
+            tar -C "$WORK/oracle" -czf "$dir/$s.icons.tar.gz" icons
+            stages+=("$s")
+          done
+          replaced=()
+          for s in "${stages[@]}"; do
+            if [ "$s" = data ]; then
+              files=(data.export.json.gz data.nei-layouts.tar.gz data.gui-textures.tar.gz)
+            else
+              files=("$s.icons.tar.gz")
+            fi
+            (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}")
+            cp "$WORK/out/stages.json" "$dir/$s.stages.json"
+            (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$s.stages.json")
+            replaced+=("${files[@]}" "$s.stages.json")
+          done
+          (cd "$dir" && ls -la "${replaced[@]}") | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Published stages ${stages[*]} of $tag to $release, replacing only: ${replaced[*]}" >> "$GITHUB_STEP_SUMMARY"

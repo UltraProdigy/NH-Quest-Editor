@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Usage: resolve-stages.sh <stages> <publish>
+# Usage: resolve-stages.sh <stages>
 # Checks an export.yml stage list the way the exporter reads it (Stages.java) and prints
-# key=value lines for $GITHUB_OUTPUT. Fails on an unknown stage, or a partial run asked to publish.
+# key=value lines for $GITHUB_OUTPUT. Fails on an unknown stage or a list with nothing to run.
 set -euo pipefail
 set -f
 
 all="data items quests books structures"
 implemented="data items quests"
 spec=$(printf '%s' "${1:-}" | tr '[:upper:],' '[:lower:] ')
-publish=${2:-false}
 [ -n "${spec// /}" ] || spec=all
 
 asked=" "
@@ -45,10 +44,6 @@ for s in $implemented; do [ "$(on "$s")" = true ] || complete=false; done
 
 if [ ${#run[@]} -eq 0 ]; then
   echo "No stage with an exporter in \"${1:-}\" (${pending[*]-} have none yet)." >&2
-  exit 1
-fi
-if [ "$publish" = true ] && [ "$complete" != true ]; then
-  echo "A partial export (${run[*]-none}) can't publish: the game-data release holds full exports only." >&2
   exit 1
 fi
 
