@@ -49,6 +49,7 @@ jobs:
             site/scripts/asset-budget.ts
             site/src/nei/model.ts
             site/src/lib/model.ts
+            site/src/lib/versionData.ts
           sparse-checkout-cone-mode: false
           persist-credentials: false
 

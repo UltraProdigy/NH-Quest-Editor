@@ -1,6 +1,9 @@
 // The game version the site shows: the latest daily build, or a saved stable version (?v=2.9.1).
 // data/versions.json lists them; each version's data lives in data/latest/ or data/v/<id>/.
 // Snapshots are view-only: editing and pull request review work on the latest data.
+// A saved version with a manifest is read from R2 (data.gtnh.app) through it (lib/versionData.ts).
+
+import { isManifest, remoteUrl, type VersionManifest } from './lib/versionData.ts';
 
 export interface VersionInfo {
   id: string;
@@ -9,6 +12,8 @@ export interface VersionInfo {
   assets?: string[];
   /** NEI's recipe window: 2 for the one NEI 2.9.19 redrew, absent for the older one. */
   neiGui?: number;
+  /** Address of the version's manifest when its files are in R2 rather than the site's. */
+  manifest?: string;
 }
 
 const params = new URLSearchParams(location.search);
@@ -27,7 +32,39 @@ export const isSnapshot = () => version.id !== 'latest';
 export const isDevSite = import.meta.env.DEV || /^(dev\.|localhost$|127\.0\.0\.1$)/.test(location.hostname);
 export const canChange = () => isDevSite && !isSnapshot();
 export const dataDirOf = (id: string) => (id === 'latest' ? 'data/latest/' : `data/v/${id}/`);
-export const dataDir = () => dataDirOf(version.id);
+
+const BASE = import.meta.env.BASE_URL;
+const manifests = new Map<string, Promise<VersionManifest>>();
+const loaded = new Map<string, VersionManifest>();
+
+/** Fetches the manifest of a version kept in R2 (once); the others need none. Rejects if it can't. */
+export function loadManifest(id: string): Promise<unknown> {
+  const url = version.list.find((v) => v.id === id)?.manifest;
+  if (!url) return Promise.resolve();
+  let p = manifests.get(id);
+  if (!p) {
+    p = fetch(url).then(async (r) => {
+      const m: unknown = r.ok ? await r.json() : null;
+      if (!isManifest(m)) throw new Error(`couldn't read the file list of ${labelOf(id)} (${r.ok ? 'bad format' : `HTTP ${r.status}`})`);
+      loaded.set(id, m);
+      return m;
+    });
+    p.catch(() => manifests.delete(id));
+    manifests.set(id, p);
+  }
+  return p;
+}
+
+/** A file of a version's data: the site's own, or its object in R2 (its manifest loaded first). */
+export function dataUrlOf(id: string, path: string): string {
+  const manifest = version.list.find((v) => v.id === id)?.manifest;
+  if (!manifest) return `${BASE}${dataDirOf(id)}${path}`;
+  const m = loaded.get(id);
+  if (!m) throw new Error(`The file list of ${labelOf(id)} isn't loaded`);
+  // A path the version doesn't have gets the site's own 404 rather than an R2 read.
+  return remoteUrl(new URL(manifest).origin, m, path) ?? `${BASE}${dataDirOf(id)}${path}`;
+}
+
 export const versionAssets = (domain: string) => assetDomains.has(domain);
 export const neiGui = () => version.list.find((v) => v.id === version.id)?.neiGui ?? 1;
 export const labelOf = (id: string) => version.list.find((v) => v.id === id)?.label ?? id;
@@ -45,6 +82,8 @@ export async function loadVersions(base: string) {
   if (!version.list.some((v) => v.id === version.id)) version.id = 'latest';
   if (version.vs === version.id || !version.list.some((v) => v.id === version.vs)) version.vs = '';
   assetDomains = new Set(version.list.find((v) => v.id === version.id)?.assets ?? []);
+  // The compared version's (?vs=) loads with its questbook, so a failure there stops only the comparison.
+  await loadManifest(version.id);
 }
 
 /** Reopen the site at another version. A fresh load, so nothing of the old one is kept. */

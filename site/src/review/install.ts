@@ -15,7 +15,7 @@ import { startVersionCompare } from '../compare/start.ts';
 import { canChange, version } from '../version.ts';
 
 /** Fill in the review hooks. Pull requests can be reviewed only where `canChange()`; versions compared anywhere. */
-export function installReview(refresh: () => void) {
+export function installReview(refresh: () => void, compareFailed: () => void = () => {}) {
   setReviewRefresh(refresh);
   const h = reviewHooks;
   h.active = isReviewing;
@@ -106,5 +106,5 @@ export function installReview(refresh: () => void) {
   // A link with ?pr=<number> opens that review, one with ?vs=<version> that comparison.
   const n = canChange() ? addressPr() : 0;
   if (n) void startReview(n);
-  else if (version.vs) void startVersionCompare(version.vs);
+  else if (version.vs) void startVersionCompare(version.vs).then((ok) => ok || !reviewing.error || compareFailed());
 }

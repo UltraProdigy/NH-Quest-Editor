@@ -121,7 +121,10 @@ async function start() {
   if (canChange() && prefs.editMode) void startEditing();
   // Review mode: a modpack pull request (?pr=<number>, where editing is possible) or another
   // version compared with this one (?vs=<version>).
-  installReview(() => host.refresh());
+  // A ?vs= comparison that can't load shows its error over this version rather than failing the page.
+  installReview(() => host.refresh(), () => {
+    if (host.screen && !(host.screen instanceof CompareScreen)) host.show(new CompareScreen(host.screen));
+  });
 
   host.navigateToLine = (from, lineId) => {
     let s: Screen | null = from;

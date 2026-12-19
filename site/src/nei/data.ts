@@ -460,6 +460,17 @@ const TOOLTIP_HANDLER = '\u00a7x';
 const neiIconUrls = new WeakMap<readonly number[], string[]>();
 
 /**
+ * Whether item i is drawn from its quest icon: when NEI has none, or it moves (frames, glint).
+ * Still ones look the same from NEI's sheets (lit ones too, at NEI's scale), which are in item list
+ * order and so cost far fewer bytes per page than the questbook-ordered quest sheets.
+ */
+function questIcon(i: number): boolean {
+  const info = itemInfo(items!.keys[i]);
+  if (!info?.i) return false;
+  return items!.icons[i] < 0 || (info.f ?? 1) > 1 || !!info.g;
+}
+
+/**
  * Ask for the icons of every item in a cycling slot (ore dictionary and other alternatives), so
  * the next item is loaded before it is shown. See preloadIcons in gui/items.ts.
  */
@@ -472,7 +483,7 @@ export function preloadNeiItems(list: readonly number[]) {
     for (const i of list) {
       const key = items.keys[i];
       if (key === undefined) continue;
-      if (itemInfo(key)?.i) quest.push(key);
+      if (questIcon(i)) quest.push(key);
       else if (items.icons[i] >= 0) set.add(dataUrl(`${DIR}icons/${Math.floor(items.icons[i] / ICON_CELLS)}.png`));
     }
     urls = [...set];
@@ -489,8 +500,8 @@ const questKeys = new WeakMap<readonly number[], string[]>();
 export function drawNeiItem(gfx: Gfx, i: number, x: number, y: number, label = '') {
   if (i < 0 || !items) return;
   const key = items.keys[i];
-  // Stacks the quest pipeline rendered (animations, lighting, glint) look exactly like in game.
-  if (itemInfo(key)?.i) {
+  // Moving stacks the quest pipeline rendered (animations, glint) look exactly like in game.
+  if (questIcon(i)) {
     drawItemKey(gfx, key, x, y, 16, label);
     return;
   }

@@ -210,8 +210,8 @@ jobs:
           path: site/public/data/v
           key: ${{ steps.saved-cache.outputs.cache-primary-key }}
 
-      - name: Share icons between versions
-        run: npm run data:pool-icons
+      - name: Pack quest icons into sheets
+        run: npm run data:pack-icons
 
       - name: List versions
         env:
@@ -220,6 +220,10 @@ jobs:
 
       - name: Compare recipes between versions
         run: npm run data:changes
+
+      - name: Leave out saved versions served from R2
+        # r2-versions.json lists them; their files are read from data.gtnh.app instead.
+        run: npm run data:move-versions
 
       - name: Build site
         run: npm run build

@@ -1,0 +1,90 @@
+name: Upload saved versions to R2
+
+# Writes the named saved versions to R2 from a site build (scripts/upload-versions.ts). Run by hand only;
+# writes only when dry_run is unticked, and the job summary then shows the r2-versions.json to commit.
+
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: "Saved versions to upload, in order, space separated (e.g. 2.9.0 2.9.1 2.9.2 2.9.3)"
+        type: string
+        required: true
+      dry_run:
+        description: "Dry run: plan only, write nothing"
+        type: boolean
+        default: true
+      max_class_a:
+        description: "Refuse a run that needs more Class A requests (PUTs and lists) than this"
+        type: string
+        default: "100000"
+      list_objects:
+        description: "Also list versions/o/ to skip objects a stopped run already wrote (1 Class A per 1,000)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r2-upload
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-site.yml
+    with:
+      artifact: r2-upload-site
+
+  upload:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: cloudflare
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - name: Check out the upload scripts
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            site/package.json
+            site/wrangler.jsonc
+            site/r2-versions.json
+            site/scripts/upload-versions.ts
+            site/scripts/version-objects.ts
+            site/src/lib/versionData.ts
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Download site build
+        uses: actions/download-artifact@v8
+        with:
+          name: r2-upload-site
+          path: ../site-artifact
+
+      - name: Unpack site build
+        run: |
+          mkdir -p ../dist
+          tar -xf ../site-artifact/artifact.tar -C ../dist
+          rm ../site-artifact/artifact.tar
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Upload
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          VERSIONS: ${{ inputs.versions }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          MAX_CLASS_A: ${{ inputs.max_class_a }}
+          LIST_OBJECTS: ${{ inputs.list_objects }}
+        run: |
+          args=(--max-class-a "$MAX_CLASS_A")
+          if [ "$DRY_RUN" = false ]; then args+=(--upload); fi
+          if [ "$LIST_OBJECTS" = true ]; then args+=(--list-objects); fi
+          node scripts/upload-versions.ts "${args[@]}" --versions "$VERSIONS" ../dist/data

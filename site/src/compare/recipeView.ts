@@ -9,7 +9,7 @@ import {
 import { recipeSlots, type PlacedSlot } from '../nei/handlers.ts';
 import { descriptionLines } from '../nei/gt.ts';
 import type { NeiHandler, NeiRecipe, Slot } from '../nei/model.ts';
-import { dataDirOf, labelOf, version } from '../version.ts';
+import { dataUrlOf, labelOf, loadManifest, version } from '../version.ts';
 import { mapHandler, mapRecipe, pairFile, versionOrder, SIDE, HEIGHT, type HandlerChange, type VersionChanges } from './recipes.ts';
 
 export type RowKind = 'before' | 'after' | 'added' | 'removed';
@@ -147,7 +147,8 @@ async function load(from: string, to: string): Promise<RecipeDiff | null> {
   const file = await fetchJson<VersionChanges>(`${import.meta.env.BASE_URL}data/changes/${pairFile(older, newer)}`);
   const toNewer = newer === to;
   const here = toNewer ? 1 : 0;
-  const dirOf = (side: number) => `${import.meta.env.BASE_URL}${dataDirOf(side === 1 ? newer : older)}nei/`;
+  await Promise.all([loadManifest(older), loadManifest(newer)]);
+  const nei = (side: number, path: string) => dataUrlOf(side === 1 ? newer : older, `nei/${path}`);
 
   // The file's items and ore names in this version's tables.
   const itemAt = file.keys.map((k, i) => itemIndexOf(k) ?? addItem(k, file.names[i]));
@@ -171,14 +172,14 @@ async function load(from: string, to: string): Promise<RecipeDiff | null> {
         if (n === undefined) continue;
         const dims = file.pics[side as 0 | 1][n];
         const id = `${side}:${n}`;
-        if (!pics.has(id)) pics.set(id, dims ? addPicture(`${dirOf(side)}pictures/${n}.png`, dims) : -1);
+        if (!pics.has(id)) pics.set(id, dims ? addPicture(nei(side, `pictures/${n}.png`), dims) : -1);
         const p = pics.get(id)!;
         if (p >= 0) m[k] = p;
         else delete m[k];
       }
       if (m.mob !== undefined) {
         const id = `${side}:${m.mob}`;
-        if (!mobs.has(id)) mobs.set(id, addMob(`${dirOf(side)}mobs/${m.mob}.png`));
+        if (!mobs.has(id)) mobs.set(id, addMob(nei(side, `mobs/${m.mob}.png`)));
         m.mob = mobs.get(id)!;
       }
     }

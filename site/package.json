@@ -17,8 +17,10 @@
     "data:items": "node scripts/build-items.ts",
     "data:recipes": "node scripts/build-recipes.ts",
     "data:versions": "node scripts/build-versions.ts",
-    "data:pool-icons": "node scripts/pool-icons.ts",
+    "data:pack-icons": "node scripts/pack-icons.ts",
     "data:changes": "node scripts/diff-versions.ts",
+    "data:move-versions": "node scripts/move-versions.ts",
+    "data:version-objects": "node scripts/version-objects.ts",
     "data:presets": "python3 scripts/extract-bq-presets.py",
     "review": "node scripts/review-pr.ts"
   },

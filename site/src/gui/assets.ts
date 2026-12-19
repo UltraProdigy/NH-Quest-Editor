@@ -6,7 +6,7 @@
 // it has loaded (loading asks for a redraw, so it appears a frame later).
 
 import { invalidate, redraw } from './frame.ts';
-import { dataDir, versionAssets } from '../version.ts';
+import { dataUrlOf, version, versionAssets } from '../version.ts';
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -15,12 +15,17 @@ export function resourceUrl(loc: string): string {
   const domain = i < 0 ? 'minecraft' : loc.slice(0, i);
   const path = i < 0 ? loc : loc.slice(i + 1);
   const d = domain.toLowerCase();
-  return versionAssets(d) ? `${BASE}${dataDir()}assets/${d}/${path}` : `${BASE}assets/${d}/${path}`;
+  return versionAssets(d) ? dataUrl(`assets/${d}/${path}`) : `${BASE}assets/${d}/${path}`;
 }
 
 export const siteUrl = (path: string) => `${BASE}${path.replace(/^\//, '')}`;
-/** A file of the shown version's data (data/latest/ or data/v/<id>/). */
-export const dataUrl = (path: string) => `${BASE}${dataDir()}${path}`;
+/** A file of the shown version's data (data/latest/, data/v/<id>/ or its R2 copy). */
+export const dataUrl = (path: string) => dataUrlOf(version.id, path);
+
+// Files from data.gtnh.app are drawn into canvases whose pixels get read (item lighting), so they need CORS.
+const crossOrigin = (img: HTMLImageElement, url: string) => {
+  if (/^https?:/.test(url) && new URL(url).origin !== location.origin) img.crossOrigin = 'anonymous';
+};
 
 type Entry = {
   img: HTMLImageElement;
@@ -72,6 +77,7 @@ export function image(url: string): HTMLImageElement | null {
       invalidate();
     };
     img.onerror = () => (entry.failed = true);
+    crossOrigin(img, url);
     img.src = url;
     images.set(url, e);
   }
@@ -101,6 +107,7 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error(`Failed to load ${url}`));
+    crossOrigin(img, url);
     img.src = url;
   });
 }
