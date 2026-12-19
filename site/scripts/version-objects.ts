@@ -2,7 +2,7 @@
 // stored as in R2 (layout in src/lib/versionData.ts), and works out which objects the bucket lacks.
 // Uploads nothing: it prints what an upload would write, and with --out writes the manifests and
 // an upload list for the upload step: upload-<id>.tsv, one PUT per row, in order, with columns
-// key, source file, bytes, Content-Type, Cache-Control.
+// key, source file, bytes, Content-Type, Cache-Control. scripts/upload-versions.ts does the upload.
 //
 // Usage: node scripts/version-objects.ts [--have <objects list or folder>]... [--remote] [--out <dir>]
 //          [--dist <site build>] <data dir> <id>...
@@ -200,7 +200,7 @@ function writeOut(out: string, c: Collected, p: Plan) {
 
 export type UploadRow = [key: string, file: string, bytes: number, contentType: string, cacheControl: string];
 
-/** The PUTs of an upload, in order: new objects, then the manifest and objects list that name them. */
+/** The PUTs of an upload, in order: new objects, then the objects list, then the manifest. */
 export function uploadRows(
   c: Collected, p: Plan, write: (name: string, data: Buffer) => string, fileOf: (key: string) => string,
 ): UploadRow[] {
@@ -210,9 +210,10 @@ export function uploadRows(
     const file = s.file ?? write(name, s.data!);
     rows.push([OBJECTS + name, resolve(file), s.bytes, contentType(name), IMMUTABLE]);
   }
+  // The objects list records objects that are all in by then, so it can go before the manifest.
   const ol = objectsKey(c.manifestKey);
-  rows.push([c.manifestKey, fileOf(c.manifestKey), Buffer.byteLength(c.manifestText), contentType(c.manifestKey), IMMUTABLE]);
   rows.push([ol, fileOf(ol), Buffer.byteLength(c.objectsText), contentType(ol), IMMUTABLE]);
+  rows.push([c.manifestKey, fileOf(c.manifestKey), Buffer.byteLength(c.manifestText), contentType(c.manifestKey), IMMUTABLE]);
   return rows;
 }
 

@@ -100,7 +100,7 @@ test('identical files are stored once, and pooled or not the version comes out t
     assert.deepEqual(fixed.added, [sha('fixed sheet') + '.png']);
     assert.equal(fixed.classA, 3);
 
-    // Every PUT carries its type and Cache-Control; the manifest and objects list go last.
+    // Every PUT carries its type and Cache-Control; the objects list, then the manifest, go last.
     const rows = uploadRows(a, pa, (name) => `/made/${name}`, (key) => `/out/${key}`);
     assert.equal(rows.length, 7);
     assert.ok(rows.every((r) => r[4] === IMMUTABLE), JSON.stringify(rows));
@@ -109,9 +109,9 @@ test('identical files are stored once, and pooled or not the version comes out t
     assert.equal(typeOf(objectsKey(a.manifestKey)), 'text/plain; charset=utf-8');
     assert.equal(typeOf('versions/o/' + ia), 'image/png');
     assert.equal(typeOf('versions/o/' + a.manifest.files['items.json']), 'application/json');
-    assert.deepEqual(rows.slice(-2).map((r) => r[0]), [a.manifestKey, objectsKey(a.manifestKey)]);
+    assert.deepEqual(rows.slice(-2).map((r) => r[0]), [objectsKey(a.manifestKey), a.manifestKey]);
     assert.equal(rows.find((r) => r[0].endsWith(a.manifest.files['items.json']))![1], `/made/${a.manifest.files['items.json']}`);
-    assert.equal(rows.at(-2)![2], Buffer.byteLength(a.manifestText));
+    assert.equal(rows.at(-1)![2], Buffer.byteLength(a.manifestText));
   } finally {
     rmSync(dir, { recursive: true });
   }
