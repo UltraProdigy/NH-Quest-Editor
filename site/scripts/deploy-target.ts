@@ -9,7 +9,7 @@ export const isProduction = (ref = process.env.GITHUB_REF) => ref === 'refs/head
 
 /** Wrangler's --env: '' is the top level of wrangler.jsonc (production). Any other branch than these two throws. */
 export function targetOf(ref: string | undefined): { env: string; worker: string } {
-  if (isProduction(ref)) return { env: '', worker: 'nh-quest-editor' };
+  if (ref === 'refs/heads/master') return { env: '', worker: 'nh-quest-editor' };
   if (ref === 'refs/heads/dev') return { env: 'dev', worker: 'nh-quest-editor-dev' };
   throw new Error(`${ref || 'no branch'} doesn't deploy anywhere; only master and dev do`);
 }

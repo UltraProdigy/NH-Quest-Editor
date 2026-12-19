@@ -14,8 +14,19 @@ test('master deploys to production, dev to its own Worker, anything else nowhere
   assert.deepEqual(targetOf(MASTER), { env: '', worker: config.name });
   assert.deepEqual(targetOf(DEV), { env: 'dev', worker: config.env.dev.name });
   assert.notEqual(config.name, config.env.dev.name);
-  for (const ref of ['refs/heads/recipe-previews', 'refs/tags/master', 'refs/tags/dev', 'master', 'dev', '', undefined]) {
-    assert.throws(() => targetOf(ref), /doesn't deploy anywhere/);
+  // Whatever branch runs the tests (GITHUB_REF), only the ref given counts.
+  const ran = process.env.GITHUB_REF;
+  try {
+    for (const env of [undefined, MASTER, DEV, 'refs/heads/recipe-previews']) {
+      if (env === undefined) delete process.env.GITHUB_REF;
+      else process.env.GITHUB_REF = env;
+      for (const ref of ['refs/heads/recipe-previews', 'refs/tags/master', 'refs/tags/dev', 'master', 'dev', '', undefined]) {
+        assert.throws(() => targetOf(ref), /doesn't deploy anywhere/);
+      }
+    }
+  } finally {
+    if (ran === undefined) delete process.env.GITHUB_REF;
+    else process.env.GITHUB_REF = ran;
   }
 });
 
