@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { S3Bucket, S3Error, signV4, summary, uploadVersions, r2Config, type Bucket, type ListPage, type Result } from './upload-versions.ts';
+import { S3Bucket, S3Error, signV4, summary, uploadVersions, r2Config, parseArgs, checkIds, type Bucket, type ListPage, type Result } from './upload-versions.ts';
 import { collect, IMMUTABLE } from './version-objects.ts';
 import { objectsKey } from '../src/lib/versionData.ts';
 
@@ -236,6 +236,9 @@ test('a dry run only lists and reads', async () => {
     assert.deepEqual(none.versions.map((v) => v.plan.added.length), [0, 2]);
     await assert.rejects(uploadVersions(opts(dir, b, { ids: ['2.9.9'] })), /2\.9\.9 isn't in this build/);
     await assert.rejects(uploadVersions(opts(dir, b, { ids: ['../x'] })), /not a version id/);
+    const fresh = new FakeBucket();
+    for (const id of ['.', '..', '--upload']) await assert.rejects(uploadVersions(opts(dir, fresh, { ids: ['2.9.0', id] })), /not a version id/);
+    assert.deepEqual(fresh.calls, { put: 0, get: 0, list: 0 });
   } finally {
     rmSync(dirname(dir), { recursive: true, force: true });
   }
@@ -303,4 +306,23 @@ test('the S3 client signs, pages through lists, and its PUTs carry the headers',
   } finally {
     server.close();
   }
+});
+
+test('version input never turns into flags, and only real version ids pass', () => {
+  assert.deepEqual(parseArgs(['--versions', '2.9.0  2.9.1', 'd']), { upload: false, listObjects: false, maxClassA: 100_000, have: [], dataDir: 'd', ids: ['2.9.0', '2.9.1'] });
+  // As the workflow passes them: a dry run with flag-like text in the versions input.
+  assert.throws(() => parseArgs(['--max-class-a', '100000', '--versions', '2.9.3 --upload', 'd']), /not a version id: "--upload"/);
+  assert.throws(() => parseArgs(['--versions', '2.9.3 --max-class-a 9999999', 'd']), /not a version id: "--max-class-a"/);
+  assert.throws(() => parseArgs(['--versions', '2.9.3 --have /tmp', 'd']), /not a version id/);
+  // No flags after the first positional.
+  assert.throws(() => parseArgs(['d', '2.9.3', '--upload']), /not a version id: "--upload"/);
+  assert.throws(() => parseArgs(['d', '--max-class-a', '5', '2.9.3']), /not a version id/);
+  assert.equal(parseArgs(['--', 'd', '2.9.3']).upload, false);
+  assert.throws(() => parseArgs(['--uplaod', 'd', '2.9.3']), /unknown flag --uplaod/);
+  assert.throws(() => parseArgs(['--versions', '', 'd']), /usage/);
+  assert.throws(() => parseArgs(['--max-class-a', '--upload', 'd', '2.9.3']), /positive whole number/);
+  for (const bad of ['.', '..', '../x', '2.9.3/..', '-1', '2', 'latest', '2.9.3 ', 'v2.9.3', '2.9.3-..']) {
+    assert.throws(() => checkIds([bad]), /not a version id/, bad);
+  }
+  checkIds(['2.9.0', '2.9.3', '2.8.0-beta-2', '2.7.0-RC1', '2.10.11']);
 });

@@ -1,9 +1,7 @@
 name: Upload saved versions to R2
 
-# Builds the site as site.yml does, then writes the named saved versions to the nh-quest-editor-data
-# bucket (scripts/upload-versions.ts): new objects, then each version's objects list and manifest.
-# Only run by hand, and a dry run unless "dry_run" is unticked. After an upload the job summary
-# shows the site/r2-versions.json to commit, which is what makes the site read them from R2.
+# Writes the named saved versions to R2 from a site build (scripts/upload-versions.ts). Run by hand only;
+# writes only when dry_run is unticked, and the job summary then shows the r2-versions.json to commit.
 
 on:
   workflow_dispatch:
@@ -87,7 +85,6 @@ jobs:
           LIST_OBJECTS: ${{ inputs.list_objects }}
         run: |
           args=(--max-class-a "$MAX_CLASS_A")
-          if [ "$DRY_RUN" != true ]; then args+=(--upload); fi
+          if [ "$DRY_RUN" = false ]; then args+=(--upload); fi
           if [ "$LIST_OBJECTS" = true ]; then args+=(--list-objects); fi
-          read -ra ids <<<"$VERSIONS"
-          node scripts/upload-versions.ts "${args[@]}" ../dist/data "${ids[@]}"
+          node scripts/upload-versions.ts "${args[@]}" --versions "$VERSIONS" ../dist/data

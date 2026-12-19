@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# Checks that data.gtnh.app serves an uploaded saved version as the site needs: one of its objects
-# and its manifest, each read four times (no Origin, again, then two Origins). Every answer must be
-# 200 with Access-Control-Allow-Origin "*" and immutable Cache-Control; all but the first a cache HIT.
-#
-# Usage: scripts/check-r2.sh <manifest key or URL> [object name]
-# Without an object name it picks one of the manifest's at random, likely never read before.
+# Checks data.gtnh.app serves a saved version's manifest and one object: 200, CORS *, immutable, cached.
+# Usage: scripts/check-r2.sh <manifest key or URL> [object name, random if left out]
 
 set -euo pipefail
 ORIGIN=https://data.gtnh.app/

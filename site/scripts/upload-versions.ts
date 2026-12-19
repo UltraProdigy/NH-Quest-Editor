@@ -1,15 +1,5 @@
-// Uploads saved versions to R2 (layout in src/lib/versionData.ts) through the S3 API. Run by
-// .github/workflows/upload-versions.yml on a site build; dry run unless --upload is given.
-//
-// What the bucket holds comes from the objects lists of earlier uploads (a few list calls, no HEAD
-// per object). Per version: new objects, then its objects list, then its manifest. If any object
-// fails, the run stops before that version's manifest. A run whose PUTs and lists would pass
-// --max-class-a is refused before anything is written.
-//
-// Usage: node scripts/upload-versions.ts [--upload] [--max-class-a <n>] [--list-objects]
-//          [--have <objects list or folder>]... <data dir> <id>...
-// Credentials: R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY. Account and bucket come from wrangler.jsonc
-// (R2_ENDPOINT and R2_BUCKET override them). A dry run without credentials plans against --have only.
+// Uploads saved versions to R2 (layout in src/lib/versionData.ts); dry run unless --upload.
+// Usage: node scripts/upload-versions.ts [--upload] [--max-class-a <n>] [--list-objects] [--have <path>]... [--versions "<id> ..."] <data dir> [<id>...]
 
 import { createHash, createHmac } from 'node:crypto';
 import { appendFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -181,8 +171,15 @@ export interface Result {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** A saved version id as in saved-versions.json: 2.9.3, 2.8.0-beta-2. */
+export const VERSION_ID = /^\d+(?:\.\d+)+(?:[-+][A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)*$/;
+export function checkIds(ids: string[]) {
+  for (const id of ids) if (!VERSION_ID.test(id)) throw new Error(`not a version id: ${JSON.stringify(id)}`);
+}
+
 /** Plans the versions against the bucket and, with upload, writes them. Throws on refusal or failure; result.error says why. */
 export async function uploadVersions(o: Options): Promise<Result> {
+  checkIds(o.ids);
   const log = o.log ?? console.log;
   const tries = o.tries ?? 5, delayMs = o.delayMs ?? 1000, concurrency = o.concurrency ?? 16;
   const r: Result = { versions: [], classA: 0, classB: 0, inBucket: 0 };
@@ -236,7 +233,6 @@ export async function uploadVersions(o: Options): Promise<Result> {
 
     const collected: Collected[] = [];
     for (const id of o.ids) {
-      if (!/^[\w.+-]+$/.test(id)) throw new Error(`not a version id: ${id}`);
       if (!statSync(join(o.dataDir, 'v', id), { throwIfNoEntry: false })?.isDirectory()) {
         throw new Error(`${id} isn't in this build (not a saved version, or listed in r2-versions.json already)`);
       }
@@ -351,24 +347,52 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-async function main(args: string[]) {
-  let upload = false, listObjects = false, maxClassA = 100_000;
-  const have: string[] = [];
-  const pos: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a === '--upload') upload = true;
-    else if (a === '--list-objects') listObjects = true;
-    else if (a === '--max-class-a') maxClassA = Number(args[++i]);
-    else if (a === '--have') {
-      const p = args[++i];
-      const files = statSync(p).isDirectory() ? walk(p).filter((f) => /objects\.[0-9a-f]+\.txt$/.test(f)) : [p];
-      for (const f of files) have.push(...parseObjects(readFileSync(f, 'utf8')));
-    } else pos.push(a);
+export interface Args {
+  upload: boolean;
+  listObjects: boolean;
+  maxClassA: number;
+  have: string[];
+  dataDir: string;
+  ids: string[];
+}
+
+/** Flags only before the first positional; --versions takes a whole space separated list as one value. */
+export function parseArgs(args: string[]): Args {
+  const a: Args = { upload: false, listObjects: false, maxClassA: 100_000, have: [], dataDir: '', ids: [] };
+  const usage = 'usage: upload-versions.ts [--upload] [--max-class-a <n>] [--list-objects] [--have <path>]... [--versions "<id> ..."] <data dir> [<id>...]';
+  const value = (i: number) => {
+    if (i >= args.length) throw new Error(`${args[i - 1]} needs a value`);
+    return args[i];
+  };
+  let i = 0;
+  for (; i < args.length && args[i].startsWith('-'); i++) {
+    const f = args[i];
+    if (f === '--upload') a.upload = true;
+    else if (f === '--list-objects') a.listObjects = true;
+    else if (f === '--max-class-a') a.maxClassA = Number(value(++i));
+    else if (f === '--have') a.have.push(value(++i));
+    else if (f === '--versions') a.ids.push(...value(++i).split(/\s+/).filter(Boolean));
+    else if (f === '--') {
+      i++;
+      break;
+    } else throw new Error(`unknown flag ${f}\n${usage}`);
   }
-  const [dataDir, ...ids] = pos;
-  if (!dataDir || !ids.length) throw new Error('usage: upload-versions.ts [--upload] [--max-class-a <n>] [--list-objects] [--have <path>]... <data dir> <id>...');
-  if (!Number.isInteger(maxClassA) || maxClassA < 1) throw new Error('--max-class-a needs a positive whole number');
+  const [dataDir, ...ids] = args.slice(i);
+  a.dataDir = dataDir ?? '';
+  a.ids.push(...ids);
+  if (!a.dataDir || !a.ids.length) throw new Error(usage);
+  if (!Number.isInteger(a.maxClassA) || a.maxClassA < 1) throw new Error('--max-class-a needs a positive whole number');
+  checkIds(a.ids);
+  return a;
+}
+
+async function main(argv: string[]) {
+  const { upload, listObjects, maxClassA, dataDir, ids, ...rest } = parseArgs(argv);
+  const have: string[] = [];
+  for (const p of rest.have) {
+    const files = statSync(p).isDirectory() ? walk(p).filter((f) => /objects\.[0-9a-f]+\.txt$/.test(f)) : [p];
+    for (const f of files) have.push(...parseObjects(readFileSync(f, 'utf8')));
+  }
   const { R2_ACCESS_KEY_ID: key, R2_SECRET_ACCESS_KEY: secret } = process.env;
   let bucket: Bucket | undefined;
   if (key && secret) {
