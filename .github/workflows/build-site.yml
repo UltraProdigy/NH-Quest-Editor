@@ -8,7 +8,8 @@ name: Build site
 #
 # The NEI recipe data (public/data/latest/nei, mostly the icon sheets) depends only on the game data
 # release, the modpack's NEI handler ordering and the scripts that build it, so it is cached on
-# those and only rebuilt when one of them changes.
+# those and only rebuilt when one of them changes. Other branches read master's caches; their pushes don't
+# save any, so they can't push master's out of the repository's 10 GB.
 
 on:
   workflow_call:
@@ -83,7 +84,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Each stage (data, items, quests) from the newer of the full export and that stage's partial
-          # publish (scripts/game-data.ts). Assets are downloaded by the ids the cache key is made of.
+          # publish, on dev also from the dev release (scripts/game-data.ts). Assets are downloaded by the ids
+          # the cache key is made of.
           mkdir -p ../game-data
           node scripts/game-data.ts game-data ../game-data --output --summary
           if grep -q '^found=false' "$GITHUB_OUTPUT"; then
@@ -122,7 +124,7 @@ jobs:
             --ordering ../modpack/config/NEI/handlerordering.csv
 
       - name: Save recipe data
-        if: steps.gamedata.outputs.found == 'true' && steps.nei.outputs.cache-hit != 'true'
+        if: steps.gamedata.outputs.found == 'true' && steps.nei.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.event_name != 'push')
         uses: actions/cache/save@v6
         with:
           path: site/public/data/latest/nei
@@ -194,7 +196,7 @@ jobs:
           done
 
       - name: Save saved versions
-        if: steps.saved.outputs.versions != '' && steps.saved-cache.outputs.cache-hit != 'true'
+        if: steps.saved.outputs.versions != '' && steps.saved-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.event_name != 'push')
         uses: actions/cache/save@v6
         with:
           path: site/public/data/v

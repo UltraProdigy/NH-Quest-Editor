@@ -1,7 +1,10 @@
 name: Build and deploy site
 
-# Builds the questbook site and publishes it to Cloudflare (the nh-quest-editor Worker). GitHub
-# Pages is no longer deployed to; it keeps the last build it got.
+# Builds the questbook site and publishes it to Cloudflare. GitHub Pages is no longer deployed to; it
+# keeps the last build it got.
+#
+# The branch picks the site: master is production, dev is the dev site, any other only builds. dev never
+# exports; it uses the game data master's runs publish, and dev-daily.yml starts it once a day.
 #
 # Quest data and the Vending Machine's trades always come from the modpack's master branch.
 # Game data (item names and icons) comes from this repository's "game-data" release, which is
@@ -14,7 +17,7 @@ name: Build and deploy site
 
 on:
   push:
-    branches: [master]
+    branches: [master, dev]
     paths:
       - "site/**"
       - ".github/workflows/site.yml"
@@ -29,6 +32,10 @@ on:
         type: choice
         options: [if-new-daily, always, never]
         default: if-new-daily
+      if_changed:
+        description: "dev only: do nothing when the code, quests and game data are those of an earlier deploy"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,17 +47,19 @@ jobs:
       export: ${{ steps.check.outputs.export }}
       tag: ${{ steps.check.outputs.tag }}
       saved: ${{ steps.check.outputs.saved }}
+      state: ${{ steps.state.outputs.state }}
+      skip: ${{ inputs.if_changed && steps.built.outputs.cache-hit == 'true' }}
     steps:
       # A push never exports, so its build doesn't depend on this check.
       - name: Check out the scripts and the saved versions list
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' || github.ref != 'refs/heads/master'
         uses: actions/checkout@v5
         with:
           sparse-checkout: site
           persist-credentials: false
 
       - name: Set up Node
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' || github.ref != 'refs/heads/master'
         uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -59,14 +68,43 @@ jobs:
         # The newest daily build if it isn't published yet, and one saved version a day whose release is
         # missing or not whole, with a limit on tries for one that keeps failing (scripts/check-exports.ts).
         id: check
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' && github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ inputs.export || 'if-new-daily' }}
         run: node site/scripts/check-exports.ts "$MODE"
 
+      - name: Note what a dev build is made of
+        # If GitHub can't be read there is no state, and the site is built.
+        id: state
+        if: github.ref != 'refs/heads/master'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GITHUB_SHA" > state.txt
+          for dir in betterquesting NEI vendingmachine; do
+            gh api "repos/GTNewHorizons/GT-New-Horizons-Modpack/commits?sha=master&path=config/$dir&per_page=1" --jq '.[0].sha' >> state.txt
+          done
+          for v in "" $(jq -r '.[]' site/saved-versions.json); do
+            node site/scripts/game-data.ts "game-data${v:+-$v}" --plan > plan.out
+            echo "$v $(sed -n 's/^version=//p' plan.out)" >> state.txt
+          done
+          cat state.txt
+          echo "state=$(sha256sum state.txt | cut -c1-32)" >> "$GITHUB_OUTPUT"
+
+      - name: Look for an earlier deploy of the same
+        id: built
+        if: steps.state.outputs.state != ''
+        uses: actions/cache/restore@v6
+        with:
+          path: dev-state.txt
+          key: dev-deployed-${{ steps.state.outputs.state }}
+          lookup-only: true
+
   build:
     needs: check
+    if: needs.check.outputs.skip != 'true'
     uses: ./.github/workflows/build-site.yml
     with:
       artifact: github-pages
@@ -78,9 +116,21 @@ jobs:
       artifact: github-pages
     secrets: inherit
 
+  dev-deployed:
+    # Remembers what was deployed, for if_changed.
+    needs: [check, cloudflare]
+    if: github.ref == 'refs/heads/dev' && needs.check.outputs.state != '' && needs.cloudflare.outputs.deployed == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "$GITHUB_SHA" > dev-state.txt
+      - uses: actions/cache/save@v6
+        with:
+          path: dev-state.txt
+          key: dev-deployed-${{ needs.check.outputs.state }}
+
   export:
     needs: check
-    if: needs.check.outputs.export == 'true'
+    if: github.ref == 'refs/heads/master' && needs.check.outputs.export == 'true'
     # Two exports at once would both replace the game-data release.
     concurrency:
       group: export
@@ -97,7 +147,7 @@ jobs:
     # check-exports.ts counts a version's tries by this name.
     name: export-saved ${{ needs.check.outputs.saved }}
     needs: check
-    if: needs.check.outputs.saved != ''
+    if: github.ref == 'refs/heads/master' && needs.check.outputs.saved != ''
     concurrency:
       group: export-saved
       cancel-in-progress: false
@@ -117,7 +167,7 @@ jobs:
     with:
       artifact: github-pages-game-data
       # The newest site code: anything pushed while the export ran has been deployed already.
-      ref: master
+      ref: ${{ github.ref_name }}
 
   cloudflare-redeploy:
     needs: [rebuild, cloudflare]
