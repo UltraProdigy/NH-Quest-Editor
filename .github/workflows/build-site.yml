@@ -178,6 +178,9 @@ jobs:
             git -c advice.detachedHead=false clone -q --depth 1 --branch "$v" --filter=blob:none --sparse \
               https://github.com/GTNewHorizons/GT-New-Horizons-Modpack "$src/modpack"
             git -C "$src/modpack" sparse-checkout set config/betterquesting config/NEI config/vendingmachine
+            # The tag's own date, so that building a version again gives the same files as were uploaded to R2.
+            GENERATED_AT=$(git -C "$src/modpack" log -1 --format=%cI)
+            export GENERATED_AT
             node scripts/game-data.ts "game-data-$v" "$src" > "$src.out"
             stages=$(sed -n 's/^stages=//p' "$src.out")
             rm "$src.out"

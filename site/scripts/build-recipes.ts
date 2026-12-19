@@ -28,6 +28,7 @@ import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from 'node
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
+import { generatedAt } from './build-time.ts';
 import { parseJsonFile, type Json, type JsonPath } from './jsonStream.ts';
 import type {
   NeiItems, NeiHandler, NeiRecipeChunk, NeiIndexShard, Slot, SlotObj, NeiRecipe, GtLayout, MobPreview, TooltipAnim,
@@ -671,7 +672,7 @@ function expand(key: string): string[] {
 }
 function naturalCompare(a: string, b: string) {
   const am = /^(.*)@(\d+)(#.*)?$/.exec(a), bm = /^(.*)@(\d+)(#.*)?$/.exec(b);
-  if (am && bm && am[1] === bm[1]) return Number(am[2]) - Number(bm[2]) || (am[3] ?? '').localeCompare(bm[3] ?? '');
+  if (am && bm && am[1] === bm[1] && am[2] !== bm[2]) return Number(am[2]) - Number(bm[2]);
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
@@ -1242,7 +1243,7 @@ const modOf = (m: string) => {
 };
 const itemsOut: NeiItems = {
   format: 2,
-  generatedAt: new Date().toISOString(),
+  generatedAt: generatedAt(),
   source: { dailyTag: process.env.DAILY_TAG ?? '' },
   keys,
   names: keys.map((k) => items.get(k)!.name),

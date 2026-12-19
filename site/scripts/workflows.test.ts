@@ -85,6 +85,13 @@ test('master checks, builds, rebuilds and caches as it always did', () => {
   }
 });
 
+test('saved versions get a fixed time before anything of theirs is built, latest its own', () => {
+  const saved = step('build-site.yml', 'Build saved versions');
+  const set = saved.search(/GENERATED_AT=\$\(git .* --format=%cI\)\n +export GENERATED_AT\n/);
+  assert.ok(set > 0 && set < saved.indexOf('npm run data:'));
+  assert.equal(yml('build-site.yml').split('GENERATED_AT=').length, 2);
+});
+
 // ---------------------------------------------------------------- publishing, with a stand-in for gh
 
 interface Release { id: number; tag_name: string; draft: boolean; assets: Record<string, string> }
