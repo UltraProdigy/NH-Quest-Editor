@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join, matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const workflows = new URL('../../.github/workflows/', import.meta.url);
@@ -86,10 +86,114 @@ test('master checks, builds, rebuilds and caches as it always did', () => {
 });
 
 test('saved versions get a fixed time before anything of theirs is built, latest its own', () => {
-  const saved = step('build-site.yml', 'Build saved versions');
+  const saved = readFileSync(new URL('build-saved.sh', import.meta.url), 'utf8');
   const set = saved.search(/GENERATED_AT=\$\(git .* --format=%cI\)\n +export GENERATED_AT\n/);
   assert.ok(set > 0 && set < saved.indexOf('npm run data:'));
-  assert.equal(yml('build-site.yml').split('GENERATED_AT=').length, 2);
+  assert.doesNotMatch(yml('build-site.yml'), /GENERATED_AT/);
+});
+
+// ---------------------------------------------------------------- the saved versions' cache key
+
+const site = fileURLToPath(new URL('..', import.meta.url));
+
+test('the saved versions\' cache key covers every file that builds them', () => {
+  const restore = key(step('build-site.yml', 'Restore saved versions'), 'key');
+  assert.match(restore, /^saved-\$\{\{ steps\.saved\.outputs\.key \}\}-/);
+  const patterns = [...restore.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const covered = (file: string) => patterns.some((p) => !p.startsWith('!') && matchesGlob('site/' + file, p));
+  for (const p of patterns.filter((p) => !p.startsWith('!') && !p.includes('*'))) assert.ok(existsSync(join(site, '..', p)), p);
+
+  const sh = readFileSync(join(site, 'scripts/build-saved.sh'), 'utf8');
+  const npm = JSON.parse(readFileSync(join(site, 'package.json'), 'utf8')).scripts as Record<string, string>;
+  const commands = sh + [...sh.matchAll(/npm run ([\w:-]+)/g)].map((m) => '\n' + npm[m[1]]).join('');
+  const todo = ['scripts/build-saved.sh', 'package.json', 'package-lock.json', ...[...commands.matchAll(/\bnode (scripts\/[\w-]+\.ts)/g)].map((m) => m[1])];
+  assert.equal(todo.length, 7);
+  const seen = new Set<string>();
+  for (let f = todo.pop(); f; f = todo.pop()) {
+    if (seen.has(f)) continue;
+    seen.add(f);
+    assert.ok(covered(f), `${f} isn't in the key`);
+    if (!f.endsWith('.ts')) continue;
+    // Types are erased, so only what is imported for its value can change a file.
+    for (const m of readFileSync(join(site, f), 'utf8').matchAll(/^(?:import|export)\s(?!type\b)[^;]*?from '(\.[^']+)'/gm)) todo.push(join(dirname(f), m[1]));
+  }
+  assert.ok(seen.has('scripts/build-time.ts') && seen.has('src/lib/questbook.ts'));
+  assert.match(step('build-site.yml', 'Build saved versions'), /^ +run: bash scripts\/build-saved\.sh$/m);
+});
+
+/** Runs "Find saved versions" for 2.9.3 against the given tags and release. */
+function findSaved(tags: string, assets: { name: string; id: number }[]) {
+  const root = mkdtempSync(join(tmpdir(), 'saved-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(root, 'tags'), tags);
+  writeFileSync(join(root, 'release'), JSON.stringify({ assets: assets.map((a) => ({ ...a, state: 'uploaded', updated_at: '2026-12-11T00:00:00Z' })) }));
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\n[ "$1" = ls-remote ] && cat '${root}/tags'\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncat '${root}/release'\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'jq'), '#!/bin/sh\necho 2.9.3\n', { mode: 0o755 });
+  writeFileSync(join(bin, 'sha256sum'), `#!${process.execPath}\nconsole.log(require('crypto').createHash('sha256').update(require('fs').readFileSync(0)).digest('hex') + '  -');\n`, { mode: 0o755 });
+  const r = spawnSync('bash', ['-e', '-c', script(step('build-site.yml', 'Find saved versions'))], {
+    cwd: site, encoding: 'utf8',
+    env: {
+      ...process.env, PATH: bin + delimiter + dirname(process.execPath) + delimiter + process.env.PATH, RUNNER_TEMP: root, GITHUB_REF: MASTER,
+      GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: join(root, 'output'), GITHUB_STEP_SUMMARY: join(root, 'summary'),
+    },
+  });
+  const out = existsSync(join(root, 'output')) ? readFileSync(join(root, 'output'), 'utf8') : '';
+  rmSync(root, { recursive: true });
+  const value = (name: string) => new RegExp(`^${name}=(.*)$`, 'm').exec(out)?.[1];
+  return { status: r.status, log: r.stdout + r.stderr, key: value('key'), inputs: value('inputs'), versions: value('versions') };
+}
+
+test('the key follows the tag\'s commit and every release asset used, and nothing else', () => {
+  const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40);
+  const tags = `${C}\trefs/tags/2.9.2\n${A}\trefs/tags/2.9.3\n${C}\trefs/tags/2.9.3-beta\n`;
+  const release = [{ name: 'export.json.gz', id: 1 }, { name: 'icons-full.tar.gz', id: 2 }, { name: 'gui-textures.tar.gz', id: 3 }, { name: 'stages.json', id: 4 }];
+  const swap = (name: string) => release.map((a) => (a.name === name ? { ...a, id: 9 } : a));
+  const base = findSaved(tags, release);
+  assert.equal(base.status, 0, base.log);
+  assert.equal(base.versions, '2.9.3');
+  assert.match(base.key!, /^[0-9a-f]{16}$/);
+  assert.match(base.inputs!, new RegExp(`^2\\.9\\.3=${A}=[0-9a-f]{16}$`));
+  for (const same of [findSaved(tags, release), findSaved(tags.replaceAll(C, B), [...release].reverse()), findSaved(tags, swap('stages.json'))]) assert.equal(same.key, base.key);
+  // An annotated tag counts by the commit it points to.
+  assert.equal(findSaved(`${B}\trefs/tags/2.9.3\n${A}\trefs/tags/2.9.3^{}\n`, release).key, base.key);
+  const other = [findSaved(tags.replace(A, B), release), ...['export.json.gz', 'icons-full.tar.gz', 'gui-textures.tar.gz'].map((n) => findSaved(tags, swap(n)))];
+  assert.equal(new Set([base, ...other].map((r) => r.key)).size, 5);
+  const gone = findSaved(`${C}\trefs/tags/2.9.2\n`, release);
+  assert.equal(gone.status, 1);
+  assert.match(gone.log, /no tag 2\.9\.3/);
+});
+
+test('saved versions are cached only when built from what the key says', () => {
+  const root = mkdtempSync(join(tmpdir(), 'saved-'));
+  try {
+    const bin = join(root, 'bin'), cwd = join(root, 'site');
+    for (const d of [bin, cwd]) mkdirSync(d);
+    writeFileSync(join(bin, 'git'), '#!/bin/sh\ncase "$*" in *rev-parse*) echo abc;; *log*) echo 2026-12-11T00:00:00Z;; esac\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'node'), '#!/bin/sh\nprintf "inputs=k1\\nstages=\\n"\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'npm'), '#!/bin/sh\necho "$2 $GENERATED_AT"\ncase "$2" in data:quests) touch "$(dirname "$5")/quests-raw.json";; esac\n', { mode: 0o755 });
+    const build = (INPUTS: string) => {
+      const output = join(root, 'output');
+      writeFileSync(output, '');
+      const r = spawnSync('bash', [join(site, 'scripts/build-saved.sh')], {
+        cwd, encoding: 'utf8', env: { ...process.env, PATH: bin + delimiter + process.env.PATH, VERSIONS: '2.9.3 2.9.2', INPUTS, GITHUB_OUTPUT: output },
+      });
+      assert.equal(r.status, 0, r.stderr);
+      return { out: r.stdout, current: readFileSync(output, 'utf8') };
+    };
+    const good = build('2.9.3=abc=k1 2.9.2=abc=k1');
+    assert.equal(good.current, 'current=true\n');
+    assert.equal(good.out.match(/^data:(quests|items|recipes) 2026-12-11T00:00:00Z$/gm)?.length, 6);
+    for (const was of ['2.9.3=old=k1 2.9.2=abc=k1', '2.9.3=abc=k1 2.9.2=abc=k0']) {
+      const r = build(was);
+      assert.equal(r.current, '');
+      assert.match(r.out, /::warning title=Saved versions not cached::/);
+    }
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+  assert.match(key(step('build-site.yml', 'Save saved versions'), 'if'), /steps\.saved-build\.outputs\.current == 'true'/);
 });
 
 // ---------------------------------------------------------------- publishing, with a stand-in for gh

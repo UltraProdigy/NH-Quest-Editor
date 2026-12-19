@@ -137,21 +137,31 @@ jobs:
         run: |
           # saved-versions.json lists the stable versions the site carries. Each is built from its
           # game-data-<version> release (an export of that version); without one it is skipped, and one
-          # whose full export is not all there fails the build.
+          # whose full export is not all there fails the build. The cache key is made of the tag's commit and
+          # the release assets used, so a moved tag or a replaced asset means a rebuild.
+          for wait in 10 30 0; do
+            git ls-remote --tags https://github.com/GTNewHorizons/GT-New-Horizons-Modpack > "$RUNNER_TEMP/tags.out" && break
+            [ "$wait" != 0 ] || exit 1
+            sleep "$wait"
+          done
           ready=()
-          ids=()
+          inputs=()
           for v in $(jq -r '.[]' saved-versions.json); do
             node scripts/game-data.ts "game-data-$v" --plan --summary > "$RUNNER_TEMP/plan.out" || { cat "$RUNNER_TEMP/plan.out"; exit 1; }
-            a=$(sed -n 's/^version=//p' "$RUNNER_TEMP/plan.out")
+            a=$(sed -n 's/^inputs=//p' "$RUNNER_TEMP/plan.out")
             if [ -n "$a" ]; then
               ready+=("$v")
-              ids+=("$v=$a")
+              # An annotated tag's commit is on the line after it, as <tag>^{}.
+              commit=$(awk -v t="refs/tags/$v" '$2 == t || $2 == t "^{}" { c = $1 } END { print c }' "$RUNNER_TEMP/tags.out")
+              if [ -z "$commit" ]; then echo "::error title=Saved version $v::The modpack has no tag $v."; exit 1; fi
+              inputs+=("$v=$commit=$a")
             else
               echo "::notice title=Saved version skipped::$v has no game-data-$v release yet."
             fi
           done
           echo "versions=${ready[*]}" >> "$GITHUB_OUTPUT"
-          echo "key=$(echo "${ids[*]}" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "inputs=${inputs[*]}" >> "$GITHUB_OUTPUT"
+          echo "key=$(echo "${inputs[*]}" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore saved versions
         id: saved-cache
@@ -159,47 +169,19 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: site/public/data/v
-          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package-lock.json') }}
+          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/build-saved.sh', 'site/scripts/game-data.ts', 'site/scripts/deploy-target.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package.json', 'site/package-lock.json', '!site/scripts/*.test.ts') }}
 
       - name: Build saved versions
+        id: saved-build
         if: steps.saved.outputs.versions != '' && steps.saved-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSIONS: ${{ steps.saved.outputs.versions }}
-        run: |
-          # Quests, trades and NEI ordering from the modpack's tag for the version; items, icons,
-          # recipes and GUI textures from its export. One at a time, to keep the disk free.
-          for v in $VERSIONS; do
-            echo "::group::$v"
-            out="public/data/v/$v"
-            src="../saved/$v"
-            rm -rf "$out" "$src"
-            mkdir -p "$out" "$src"
-            git -c advice.detachedHead=false clone -q --depth 1 --branch "$v" --filter=blob:none --sparse \
-              https://github.com/GTNewHorizons/GT-New-Horizons-Modpack "$src/modpack"
-            git -C "$src/modpack" sparse-checkout set config/betterquesting config/NEI config/vendingmachine
-            # The tag's own date, so that building a version again gives the same files as were uploaded to R2.
-            GENERATED_AT=$(git -C "$src/modpack" log -1 --format=%cI)
-            export GENERATED_AT
-            node scripts/game-data.ts "game-data-$v" "$src" > "$src.out"
-            stages=$(sed -n 's/^stages=//p' "$src.out")
-            rm "$src.out"
-            QUESTS_REPO=GTNewHorizons/GT-New-Horizons-Modpack \
-            QUESTS_COMMIT=$(git -C "$src/modpack" rev-parse HEAD) \
-            QUESTS_DATE=$(git -C "$src/modpack" log -1 --format=%cI) \
-              npm run data:quests -- "$src/modpack/config/betterquesting/DefaultQuests" "$out/questbook.json"
-            # Only the editor reads the raw files, and saved versions are view-only.
-            rm "$out/quests-raw.json"
-            DAILY_TAG="$v" GAME_DATA_STAGES="$stages" npm run data:items -- "$src/export.json.gz" "$src/icons" "$out/questbook.json" "$out"
-            if [ -f "$src/gui-textures.tar.gz" ]; then tar -xzf "$src/gui-textures.tar.gz" -C "$out"; fi
-            DAILY_TAG="$v" npm run data:recipes -- "$src/export.json.gz" "$src/icons" "$out/nei" \
-              --ordering "$src/modpack/config/NEI/handlerordering.csv"
-            rm -rf "$src"
-            echo "::endgroup::"
-          done
+          INPUTS: ${{ steps.saved.outputs.inputs }}
+        run: bash scripts/build-saved.sh
 
       - name: Save saved versions
-        if: steps.saved.outputs.versions != '' && steps.saved-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.event_name != 'push')
+        if: steps.saved.outputs.versions != '' && steps.saved-build.outputs.current == 'true' && (github.ref == 'refs/heads/master' || github.event_name != 'push')
         uses: actions/cache/save@v6
         with:
           path: site/public/data/v

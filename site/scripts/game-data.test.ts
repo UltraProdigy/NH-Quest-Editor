@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { selectStages, selectWithDev, publishName, draftProblem, compareBuilds, buildProblem, layOut, mergeManifests, describe, STAGE_ASSETS, type Asset, type Marker, type Published } from './game-data.ts';
+import { selectStages, selectWithDev, publishName, draftProblem, compareBuilds, buildProblem, layOut, mergeManifests, describe, inputsKey, STAGE_ASSETS, type Asset, type Marker, type Published } from './game-data.ts';
 
 const DAILY = 'daily-2026-12-18+897';
 let nextId = 100;
@@ -191,6 +191,24 @@ test('the recipe key changes with data and items, not with quests', () => {
     const sel = selectStages([...base, ...partial(stage, 30)], DAILY, { [stage]: marker([stage]) });
     assert.notEqual(sel.recipesKey, before.key, stage);
   }
+});
+
+test('a saved version\'s key changes with every asset it is built from', () => {
+  const keyOf = (assets: Asset[], markers = {}) => inputsKey('game-data-2.9.3', selectStages(assets, '2.9.3', markers));
+  const swap = (assets: Asset[], name: string) => assets.map((a) => (a.name === name ? { ...a, id: nextId++ } : a));
+  const r = full(0, true);
+  for (const n of ['export.json.gz', 'icons-full.tar.gz', 'gui-textures.tar.gz']) assert.notEqual(keyOf(swap(r, n)), keyOf(r), n);
+  for (const n of ['daily-tag.txt', 'stages.json']) assert.equal(keyOf(swap(r, n)), keyOf(r), n);
+  assert.notEqual(keyOf(r.filter((a) => a.name !== 'gui-textures.tar.gz')), keyOf(r));
+  // With partials, the record of where the stages came from is in items.json, the markers' dates included.
+  const mixed = [...r, ...partial('data', 30)];
+  const m = { data: marker(['data'], '2.9.3', '2.9.3') };
+  for (const n of [...STAGE_ASSETS.data, 'data.stages.json', 'export.json.gz']) assert.notEqual(keyOf(swap(mixed, n), m), keyOf(mixed, m), n);
+  assert.equal(keyOf(swap(mixed, 'gui-textures.tar.gz'), m), keyOf(mixed, m));
+  assert.notEqual(keyOf(mixed.map((a) => (a.name === 'data.stages.json' ? { ...a, updated_at: at(45) } : a)), m), keyOf(mixed, m));
+  // dev and production share it while they use the same assets.
+  const prod: Published = { release: 'game-data-2.9.3', assets: r, fullTag: '', markers: {} };
+  assert.equal(inputsKey('game-data-2.9.3', selectWithDev(prod, null)!), keyOf(r));
 });
 
 test('compareBuilds orders daily tags by date, then build number', () => {

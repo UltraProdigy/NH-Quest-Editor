@@ -3,6 +3,7 @@
 // Usage: node scripts/game-data.ts <release tag> (<out dir> | --plan | --can-publish <build> | --publish-name) [--output] [--summary] [--repo owner/name]
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,6 +46,8 @@ export interface Source {
   build: string;
   published: string;
   assets: Asset[];
+  /** The full export's optional gui-textures.tar.gz, when its data is used. */
+  gui?: Asset;
   /** The dev release, when it came from there. */
   release?: string;
 }
@@ -111,6 +114,8 @@ export function selectStages(
   const published = new Date(fullAt).toISOString().replace('.000Z', 'Z');
   const stages: Record<string, Source> = {};
   for (const stage of Object.keys(stageAssets)) if (IN_FULL.includes(stage)) stages[stage] = { from: 'full', build: fullTag, published, assets: full };
+  const gui = assets.find((a) => a.name === 'gui-textures.tar.gz');
+  if (gui && stages.data) stages.data.gui = gui;
   Object.assign(stages, partialStages(assets, fullTag, fullAt, markers, stageAssets, notes));
   return selection(stages, notes);
 }
@@ -206,6 +211,13 @@ export function describe(release: string, sel: Selection) {
   return Object.fromEntries(
     Object.entries(sel.stages).map(([stage, s]) => [stage, { release: s.release ?? release, from: s.from, build: s.build, published: s.published }]),
   );
+}
+
+/** Everything of the release that ends up in a saved version's files: its cache key. */
+export function inputsKey(release: string, sel: Selection): string {
+  const ids = new Set(Object.values(sel.stages).flatMap((s) => [...s.assets, ...(s.gui ? [s.gui] : [])]).map((a) => a.id));
+  const from = JSON.stringify([[...ids].sort((a, b) => a - b), sel.mixed ? describe(release, sel) : null]);
+  return createHash('sha256').update(from).digest('hex').slice(0, 16);
 }
 
 /** Folds an icons/quest/manifest.json from a newer run over an older one; the newer run wins. */
@@ -465,7 +477,7 @@ function main(argv: string[]) {
   }
   const sel = retry(() => fetchRelease(repo, tag, outDir, dl, production));
   const lines = sel
-    ? ['found=true', `tag=${sel.tag}`, `version=${sel.key}`, `recipes=${sel.recipesKey}`, `mixed=${sel.mixed}`, `stages=${sel.mixed ? JSON.stringify(describe(tag, sel)) : ''}`]
+    ? ['found=true', `tag=${sel.tag}`, `version=${sel.key}`, `recipes=${sel.recipesKey}`, `inputs=${inputsKey(tag, sel)}`, `mixed=${sel.mixed}`, `stages=${sel.mixed ? JSON.stringify(describe(tag, sel)) : ''}`]
     : ['found=false'];
   if (sel) {
     const summary = [
