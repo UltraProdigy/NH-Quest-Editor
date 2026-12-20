@@ -103,13 +103,13 @@ test('the dev Worker gets exactly the bindings and asset rules of wrangler.jsonc
   assert.throws(change((x) => { x.env.dev.vars.N = 1; }), /isn't text/);
 });
 
-test('requests are apart from the first one on, never over 21 in 5 minutes, and slow replies make them rarer', async () => {
+test('with a gap set, requests are apart from the first one on, and slow replies make them rarer', async () => {
   for (const tookMs of [0, 7000]) {
     const c = cloud({ batch: 1, tookMs });
     const many = join(root, `many-${tookMs}`);
     for (let i = 0; i < 99; i++) write(join(many, `data/${i}.json`), String(i));
     write(join(many, 'index.html'), '<p>');
-    assert.equal((await c.run({}, many)).calls, 113);
+    assert.equal((await c.run({ limits: { ...LIMITS, gapMs: 15_000 } }, many)).calls, 113);
     assert.equal(c.seen[0].at, 15_000);
     c.seen.slice(1).forEach((r, i) => assert.ok(r.at - c.seen[i].end >= 15_000));
     assert.ok(Math.max(...c.seen.map((r) => c.seen.filter((x) => x.at >= r.at && x.at <= r.at + 300_000).length)) <= 21);
@@ -128,7 +128,7 @@ test('too many requests stop it: the plan before any upload, the count whatever 
   for (let i = 0; i < 3; i++) await gate.call('x', read, [200]);
   await assert.rejects(gate.call('x', read, [200]), /limit of 3 requests is used up/);
   assert.equal(g.seen.length, 3);
-  assert.deepEqual(LIMITS, { gapMs: 15_000, calls: 200, quotaLeft: 0.75, timeoutMs: 120_000, sessionMs: 3_300_000 });
+  assert.deepEqual(LIMITS, { gapMs: 0, calls: 200, quotaLeft: 0.75, timeoutMs: 120_000, sessionMs: 3_300_000 });
 });
 
 test('the command itself uses these limits, Cloudflare and the check on production', () => {

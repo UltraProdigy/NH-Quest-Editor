@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
 import { targetOf } from './deploy-target.ts';
 
 export const LIMITS = {
-  /** Between the end of a request and the start of the next: at most 21 in any 5 minutes. */
-  gapMs: 15_000,
-  /** Every request of a run, whatever it is for. */
+  /** Between the end of a request and the start of the next; none needed, the quota checks guard it. */
+  gapMs: 0,
+  /** Every request of a run, whatever it is for: well under the 1,200 per 5 minutes Cloudflare allows. */
   calls: 200,
   /** Stop when less than this share of any reported quota is left (900 of 1,200). */
   quotaLeft: 0.75,
@@ -281,7 +281,7 @@ export async function deploy(dist: string, bundle: string, config: any, o: Optio
   const probes = Math.ceil(buckets.length / PROBE_EVERY);
   const total = gate.calls + buckets.length + probes + 1;
   if (total > limits.calls) throw new Stop(`this deploy needs ${total} requests, over the limit of ${limits.calls}; nothing was uploaded`);
-  log(`${files.size} files, ${hashes.length} to upload in ${buckets.length} batches: ${total} requests, at least ${Math.ceil((total * limits.gapMs) / 60_000)} minutes`);
+  log(`${files.size} files, ${hashes.length} to upload in ${buckets.length} batches: ${total} requests`);
 
   const inTime = () => { if (clock.now() - started > limits.sessionMs) throw new Stop('the upload session is about to run out'); };
   for (const [i, bucket] of buckets.entries()) {
