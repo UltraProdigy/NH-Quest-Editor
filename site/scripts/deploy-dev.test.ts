@@ -84,7 +84,7 @@ test('the dev Worker gets exactly the bindings and asset rules of wrangler.jsonc
   const body = String(c.seen.at(-1)!.body);
   const metadata = JSON.parse(/name="metadata"\r\nContent-Type: application\/json\r\n\r\n(.*)\r\n/.exec(body)![1]);
   assert.deepEqual(metadata, {
-    main_module: 'index.js', compatibility_date: '2026-11-01', compatibility_flags: ['nodejs_compat'], keep_bindings: ['secret_text'],
+    main_module: 'index.js', compatibility_date: '2026-11-01', compatibility_flags: ['nodejs_compat'], keep_bindings: ['secret_text', 'secret_key'],
     bindings: [
       { type: 'assets', name: 'ASSETS' }, { type: 'browser', name: 'BROWSER' }, { type: 'r2_bucket', name: 'DATA', bucket_name: 'nh-quest-editor-data' },
       { type: 'plain_text', name: 'PREVIEW_CAP_RENDERS', text: '500' }, { type: 'plain_text', name: 'PREVIEW_CAP_HOURS', text: '0.75' },
@@ -128,6 +128,23 @@ test('too many requests stop it: the plan before any upload, the count whatever 
   for (let i = 0; i < 3; i++) await gate.call('x', read, [200]);
   await assert.rejects(gate.call('x', read, [200]), /limit of 3 requests is used up/);
   assert.equal(g.seen.length, 3);
+  assert.deepEqual(LIMITS, { gapMs: 15_000, calls: 200, quotaLeft: 0.75, timeoutMs: 120_000, sessionMs: 3_300_000 });
+});
+
+test('the command itself uses these limits, Cloudflare and the check on production', () => {
+  const source = readFileSync(new URL('deploy-dev.ts', import.meta.url), 'utf8');
+  const main = source.slice(source.indexOf('if (process.argv[1]'));
+  assert.match(main, /send: transport\('https:\/\/api\.cloudflare\.com', LIMITS\.timeoutMs\), token: process\.env\.CLOUDFLARE_API_TOKEN!, alone: masterIdle\(process\.env\),\n/);
+  assert.doesNotMatch(main, /limits/);
+});
+
+test('after a failure the gate stays shut', async () => {
+  const c = cloud({ change: (_, r, n) => (n === 1 ? { ...r, status: 500 } : r) });
+  const gate = new Gate({ send: c.send, clock: c.clock, token: '', log: () => {}, alone: async () => {} });
+  const read = { method: 'GET', path: '/subdomain', headers: {} };
+  await assert.rejects(gate.call('a', read, [200]), /HTTP 500/);
+  await assert.rejects(gate.call('b', read, [200]), /already stopped/);
+  assert.equal(c.seen.length, 1);
 });
 
 const STEPS = ['read', 'session', 'batch', 'publish'];
@@ -157,6 +174,8 @@ test('a low, missing or unreadable quota stops it before the next request', asyn
     [quota(899), /only 899 of 1200/], [quota(0), /only 0/], [{}, /doesn't say/], [{ ratelimit: quota().ratelimit }, /doesn't say/],
     [{ 'ratelimit-policy': quota()['ratelimit-policy'] }, /doesn't say/], [quota('many'), /incomplete/],
     [{ ...quota(), 'ratelimit-policy': '"other";q=1200;w=300' }, /incomplete/],
+    [quota(99999), /not as documented/], [{ ratelimit: '"default";r=1;t=1', 'ratelimit-policy': '"default";q=1;w=300' }, /not as documented/],
+    [{ ratelimit: '"default";r=1150;t=1, "default";r=3;t=1', 'ratelimit-policy': quota()['ratelimit-policy'] }, /twice/],
     [{ ratelimit: '"burst";r=99;t=1', 'ratelimit-policy': '"burst";q=100;w=60' }, /5-minute/],
     [{ ratelimit: '"default";r=1150;t=9, "burst";r=10;t=1', 'ratelimit-policy': '"default";q=1200;w=300, "burst";q=100;w=60' }, /only 10 of 100/],
   ];
@@ -202,11 +221,13 @@ test('it gives way to production, asked before every request', async () => {
   assert.equal(c.seen.length, 3);
 
   const env = { GITHUB_API_URL: 'https://api.example', GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't' };
-  const say = (body: unknown, status = 200) => masterIdle(env, (async () => new Response(JSON.stringify(body), { status })) as typeof fetch)();
+  const asks: string[] = [];
+  const say = (body: unknown, status = 200) => masterIdle(env, (async (url: string) => (asks.push(url), new Response(JSON.stringify(body), { status }))) as unknown as typeof fetch)();
   await say({ workflow_runs: [{ id: 1, status: 'completed' }] });
   for (const status of ['queued', 'in_progress', 'waiting', 'pending', 'requested']) await assert.rejects(say({ workflow_runs: [{ id: 1, status: 'completed' }, { id: 2, status }] }), /run 2 is/);
   await assert.rejects(say({}, 403), /can't tell/);
   await assert.rejects(say({}), /can't tell/);
+  assert.deepEqual([...new Set(asks)], ['https://api.example/repos/o/r/actions/workflows/site.yml/runs?branch=master&per_page=100']);
 });
 
 test('two requests at once are refused', async () => {
@@ -241,6 +262,11 @@ test('files it can\'t send as Wrangler would are refused', () => {
   symlinkSync('index.html', join(link, 'a.html'));
   assert.throws(() => readAssets(link), /not a plain file/);
   assert.equal(readAssets(site({ _redirects: '/a /b' })).rules._redirects, '/a /b');
+  // Same bytes, another type: another file to Cloudflare.
+  const same = readAssets(site({ 'a.css': 'x', 'a.js': 'x', 'b.js': 'x' })).files;
+  assert.equal(same.get('/a.css')!.type, 'text/css; charset=utf-8');
+  assert.notEqual(same.get('/a.css')!.hash, same.get('/a.js')!.hash);
+  assert.equal(same.get('/a.js')!.hash, same.get('/b.js')!.hash);
   const two = mkdtempSync(join(root, 'bundle-'));
   write(join(two, 'index.js'), '');
   write(join(two, 'b.wasm'), '');

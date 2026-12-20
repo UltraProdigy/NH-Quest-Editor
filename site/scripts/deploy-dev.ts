@@ -70,6 +70,7 @@ export function checkQuota(headers: Res['headers'], share = LIMITS.quotaLeft): s
   for (const name of new Set([...left.keys(), ...policy.keys()])) {
     const r = left.get(name)?.get('r'), q = policy.get(name)?.get('q'), w = policy.get(name)?.get('w');
     if (r === undefined || !q || !w) throw new Stop(`the reply's quota ${name} is incomplete`);
+    if (r > q || (w === 300 && q < 1200)) throw new Stop(`the reply's quota ${name} is not as documented: ${r} of ${q} per ${w} s`);
     said.push(`${r} of ${q} per ${w} s`);
     if (r < q * share) throw new Stop(`only ${r} of ${q} API requests left (${name}); the floor is ${Math.ceil(q * share)}`);
     if (w === 300) fiveMinutes = true;
@@ -217,7 +218,7 @@ export function settings(config: any, rules: Record<string, string>) {
         }),
       ] as Record<string, string>[],
       // Secrets set in the dashboard stay, as with Wrangler.
-      keep_bindings: ['secret_text'],
+      keep_bindings: ['secret_text', 'secret_key'],
     },
     assets: { run_worker_first: config.assets.run_worker_first, ...rules },
   };
@@ -317,7 +318,7 @@ export function checkRun(env: Record<string, string | undefined>) {
 /** Production's deploys aren't timed, so this one gives way to any site run on master. Asks GitHub, not Cloudflare. */
 export function masterIdle(env: Record<string, string | undefined>, get: typeof fetch = fetch) {
   return async () => {
-    const r = await get(`${env.GITHUB_API_URL}/repos/${env.GITHUB_REPOSITORY}/actions/workflows/site.yml/runs?branch=master&per_page=50`, {
+    const r = await get(`${env.GITHUB_API_URL}/repos/${env.GITHUB_REPOSITORY}/actions/workflows/site.yml/runs?branch=master&per_page=100`, {
       headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30_000),
     });
     const runs = r.ok ? ((await r.json()) as any).workflow_runs : undefined;

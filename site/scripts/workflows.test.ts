@@ -77,6 +77,21 @@ test('each site has its own environment and queue, and only known files reach Cl
   assert.deepEqual(dev.match(/wrangler@.*/g), ['wrangler@4.176.0 deploy --env dev --dry-run --outdir "$RUNNER_TEMP/worker"']);
   assert.doesNotMatch(step('deploy-dev.yml', 'Bundle the Worker'), /secrets\./);
   assert.equal(dev.match(/\$\{\{ secrets\./g)?.length, 1);
+  assert.equal(key(step('deploy-dev.yml', 'Pick the Worker'), 'run'), 'node scripts/deploy-target.ts dist');
+  for (const text of [job('deploy-dev.yml', 'deploy'), job('site.yml', 'cloudflare-dev')]) assert.match(text, /^ +actions: read\b/m);
+  assert.equal(key(step('deploy-cloudflare.yml', 'Deploy'), 'run'), 'npx --yes wrangler@4 deploy --env "$WORKER_ENV"');
+  assert.doesNotMatch(yml('site.yml').slice(0, yml('site.yml').indexOf('schedule:')), /- ".*deploy-dev/);
+});
+
+test('an export on master is followed by a rebuild and a second deploy', () => {
+  const run = (name: string, results: Record<string, string>) =>
+    evaluate(key(job('site.yml', name), 'if'), { needs: Object.fromEntries(Object.entries(results).map(([k, result]) => [k, { result }])) });
+  for (const name of ['rebuild', 'cloudflare-redeploy']) assert.match(key(job('site.yml', name), 'if'), /^always\(\) && /);
+  assert.equal(run('rebuild', { export: 'success', 'export-saved': 'skipped', cloudflare: 'success' }), true);
+  assert.equal(run('rebuild', { export: 'failure', 'export-saved': 'success', cloudflare: 'failure' }), true);
+  assert.equal(run('rebuild', { export: 'skipped', 'export-saved': 'skipped', cloudflare: 'success' }), false);
+  assert.equal(run('cloudflare-redeploy', { rebuild: 'success', cloudflare: 'failure' }), true);
+  assert.equal(run('cloudflare-redeploy', { rebuild: 'skipped', cloudflare: 'success' }), false);
 });
 
 test('exports run only from master, each release with its own queue', () => {

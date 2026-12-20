@@ -24,7 +24,6 @@ on:
       - ".github/workflows/site.yml"
       - ".github/workflows/build-site.yml"
       - ".github/workflows/deploy-cloudflare.yml"
-      - ".github/workflows/deploy-dev.yml"
   schedule:
     - cron: "23 7 * * *"
   workflow_dispatch:
