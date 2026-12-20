@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,14 +40,43 @@ function evaluate(expr: string, ctx: Record<string, unknown>): unknown {
 }
 const at = (ref: string, more: Record<string, unknown> = {}) => ({ github: { ref, ref_name: ref.split('/').pop(), run_id: 7 }, inputs: {}, needs: {}, ...more });
 
-test('the deploy and upload environments, and who waits for whom, go by branch', () => {
-  const deploy = job('deploy-cloudflare.yml', 'deploy');
-  const of = (ref: string) => [key(deploy, 'if'), key(deploy, 'environment'), key(deploy, 'group')].map((e) => evaluate(e, at(ref)));
-  assert.deepEqual(of(MASTER), [true, 'cloudflare', 'cloudflare-deploy']);
-  assert.deepEqual(of(DEV), [true, 'cloudflare-dev', 'cloudflare-deploy-dev']);
-  for (const ref of [OTHER, TAG]) assert.equal(of(ref)[0], false, ref);
+test('master deploys on its own, dev only from a first run started by hand with deploy ticked', () => {
+  const when = (file: string, name: string, ref: string, event_name: string, run_attempt = 1, deploy?: boolean) =>
+    !!evaluate(key(job(file, name), 'if'), at(ref, { github: { ref, event_name, run_attempt }, inputs: { deploy } }));
+  for (const event of ['push', 'schedule', 'workflow_dispatch']) {
+    for (const ref of [MASTER, DEV, OTHER, TAG]) {
+      for (const attempt of [1, 2]) {
+        for (const deploy of [undefined, false, true]) {
+          const all = [ref, event, attempt, deploy] as const;
+          const hand = ref === DEV && event === 'workflow_dispatch' && attempt === 1;
+          assert.equal(when('site.yml', 'cloudflare', ...all), ref === MASTER, all.join());
+          assert.equal(when('deploy-cloudflare.yml', 'deploy', ...all), ref === MASTER, all.join());
+          assert.equal(when('site.yml', 'cloudflare-dev', ...all), hand && deploy === true, all.join());
+          assert.equal(when('deploy-dev.yml', 'deploy', ...all), hand, all.join());
+        }
+      }
+    }
+  }
+  assert.match(yml('site.yml'), /^      deploy:\n.*\n        type: boolean\n        default: false$/m);
+  assert.doesNotMatch(yml('dev-daily.yml'), /deploy=/);
+});
+
+test('each site has its own environment and queue, and only known files reach Cloudflare', () => {
+  const of = (file: string) => [key(job(file, 'deploy'), 'environment'), key(job(file, 'deploy'), 'group'), key(job(file, 'deploy'), 'cancel-in-progress')];
+  assert.deepEqual(of('deploy-cloudflare.yml'), ['cloudflare', 'cloudflare-deploy', 'false']);
+  assert.deepEqual(of('deploy-dev.yml'), ['cloudflare-dev', 'cloudflare-deploy-dev', 'false']);
   const upload = key(job('upload-versions.yml', 'upload'), 'environment');
   assert.deepEqual([MASTER, DEV, OTHER].map((r) => evaluate(upload, at(r))), ['cloudflare', 'cloudflare-dev', 'cloudflare-dev']);
+
+  const callers = (what: RegExp) => readdirSync(workflows).filter((f) => what.test(yml(f).replace(/^ *#.*$/gm, ''))).sort();
+  assert.deepEqual(callers(/wrangler@/), ['deploy-cloudflare.yml', 'deploy-dev.yml']);
+  assert.deepEqual(callers(/deploy-dev\.ts dist/), ['deploy-dev.yml']);
+  assert.deepEqual(callers(/uses: \.\/\.github\/workflows\/deploy-dev\.yml/), ['site.yml']);
+  const dev = yml('deploy-dev.yml');
+  // Dev's one Wrangler command sends nothing, is pinned and has no token.
+  assert.deepEqual(dev.match(/wrangler@.*/g), ['wrangler@4.176.0 deploy --env dev --dry-run --outdir "$RUNNER_TEMP/worker"']);
+  assert.doesNotMatch(step('deploy-dev.yml', 'Bundle the Worker'), /secrets\./);
+  assert.equal(dev.match(/\$\{\{ secrets\./g)?.length, 1);
 });
 
 test('exports run only from master, each release with its own queue', () => {
