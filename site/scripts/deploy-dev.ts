@@ -22,6 +22,7 @@ export const LIMITS = {
   sessionMs: 55 * 60_000,
 };
 const WORKER = 'nh-quest-editor-dev';
+const PROBE_EVERY = 10;
 
 export class Stop extends Error {}
 
@@ -111,7 +112,8 @@ export class Gate {
     this.#last = this.#clock.now();
   }
 
-  async call(what: string, r: Req, want: number[], last = false): Promise<any> {
+  /** quotaIfGiven: for replies to the upload token, which Cloudflare sends without quota headers. */
+  async call(what: string, r: Req, want: number[], last = false, quotaIfGiven = false): Promise<any> {
     if (this.#shut) throw new Stop(`already stopped: ${this.#shut}`);
     if (this.#busy) throw new Stop('two requests at once');
     this.#busy = true;
@@ -134,7 +136,9 @@ export class Gate {
       }
       let quota = '';
       try {
-        quota = checkQuota(res.headers, this.#limits.quotaLeft);
+        quota = quotaIfGiven && res.headers.ratelimit === undefined && res.headers['ratelimit-policy'] === undefined
+          ? 'no quota in the reply to the upload token'
+          : checkQuota(res.headers, this.#limits.quotaLeft);
       } catch (e) {
         // After the last request there is nothing left to stop.
         if (!last) throw e;
@@ -273,7 +277,9 @@ export async function deploy(dist: string, bundle: string, config: any, o: Optio
   if (typeof jwt !== 'string' || !jwt || !Array.isArray(buckets) || !buckets.every((b) => Array.isArray(b) && b.length)) throw new Stop('the upload session is not as documented');
   const hashes = buckets.flat();
   if (new Set(hashes).size !== hashes.length || !hashes.every((h) => byHash.has(h))) throw new Stop('the upload session asks for files this build has not');
-  const total = gate.calls + buckets.length + 1;
+  // The API quota is read again every PROBE_EVERY batches and before publishing, so batches that used it up would stop the run.
+  const probes = Math.ceil(buckets.length / PROBE_EVERY);
+  const total = gate.calls + buckets.length + probes + 1;
   if (total > limits.calls) throw new Stop(`this deploy needs ${total} requests, over the limit of ${limits.calls}; nothing was uploaded`);
   log(`${files.size} files, ${hashes.length} to upload in ${buckets.length} batches: ${total} requests, at least ${Math.ceil((total * limits.gapMs) / 60_000)} minutes`);
 
@@ -287,8 +293,9 @@ export async function deploy(dist: string, bundle: string, config: any, o: Optio
     const end = i === buckets.length - 1;
     const r = await gate.call(`batch ${i + 1} of ${buckets.length}, ${bucket.length} files`, {
       method: 'POST', path: `${api}/assets/upload?base64=true`, headers: { Authorization: `Bearer ${session.jwt}`, 'Content-Type': form.type }, body: form.body,
-    }, [end ? 201 : 202]);
+    }, [end ? 201 : 202], false, true);
     if (end) jwt = r.result?.jwt;
+    if (end || (i + 1) % PROBE_EVERY === 0) await gate.call(`check the API quota after ${i + 1} batches`, { method: 'GET', path: `${api}/scripts/${WORKER}/subdomain`, headers: auth }, [200]);
   }
   if (typeof jwt !== 'string' || !jwt) throw new Stop('the upload ended without a completion token');
   inTime();

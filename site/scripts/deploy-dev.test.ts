@@ -46,7 +46,7 @@ function cloud(o: { batch?: number; tookMs?: number; change?: (kind: string, res
       for (let i = 0; i < hashes.length; i += size) buckets.push(hashes.slice(i, i + size));
       left = buckets.length;
       res = ok({ jwt: 'upload-jwt', buckets });
-    } else if (k === 'batch') res = --left ? ok({}, 202) : ok({ jwt: 'done-jwt' }, 201);
+    } else if (k === 'batch') res = --left ? ok({}, 202, {}) : ok({ jwt: 'done-jwt' }, 201, {});
     else res = ok({ id: 'nh-quest-editor-dev' });
     return (await o.change?.(k, res, seen.length)) ?? res;
   };
@@ -56,14 +56,14 @@ function cloud(o: { batch?: number; tookMs?: number; change?: (kind: string, res
 
 test('a whole deploy: every request is the documented one, in order, to the dev Worker only', async () => {
   const c = cloud();
-  assert.deepEqual(await c.run(), { calls: 6, files: 6, uploaded: 5 });
-  assert.deepEqual(c.kinds(), ['read', 'session', 'batch', 'batch', 'batch', 'publish']);
+  assert.deepEqual(await c.run(), { calls: 7, files: 6, uploaded: 5 });
+  assert.deepEqual(c.kinds(), ['read', 'session', 'batch', 'batch', 'batch', 'read', 'publish']);
   const api = `/client/v4/accounts/${config.account_id}/workers`;
   assert.deepEqual([...new Set(c.seen.map((r) => `${r.method} ${r.path}`))], [
     `GET ${api}/scripts/nh-quest-editor-dev/subdomain`, `POST ${api}/scripts/nh-quest-editor-dev/assets-upload-session`,
     `POST ${api}/assets/upload?base64=true`, `PUT ${api}/scripts/nh-quest-editor-dev`,
   ]);
-  assert.deepEqual(c.seen.map((r) => r.headers.Authorization.slice(7)), ['api-token', 'api-token', 'upload-jwt', 'upload-jwt', 'upload-jwt', 'api-token']);
+  assert.deepEqual(c.seen.map((r) => r.headers.Authorization.slice(7)), ['api-token', 'api-token', 'upload-jwt', 'upload-jwt', 'upload-jwt', 'api-token', 'api-token']);
 
   const { manifest } = JSON.parse(String(c.seen[1].body));
   assert.deepEqual(Object.keys(manifest).sort(), ['/app/a.js', '/assets/LICENSE', '/data/a.json', '/data/b.json', '/icon.png', '/index.html']);
@@ -109,7 +109,7 @@ test('requests are apart from the first one on, never over 21 in 5 minutes, and 
     const many = join(root, `many-${tookMs}`);
     for (let i = 0; i < 99; i++) write(join(many, `data/${i}.json`), String(i));
     write(join(many, 'index.html'), '<p>');
-    assert.equal((await c.run({}, many)).calls, 103);
+    assert.equal((await c.run({}, many)).calls, 113);
     assert.equal(c.seen[0].at, 15_000);
     c.seen.slice(1).forEach((r, i) => assert.ok(r.at - c.seen[i].end >= 15_000));
     assert.ok(Math.max(...c.seen.map((r) => c.seen.filter((x) => x.at >= r.at && x.at <= r.at + 300_000).length)) <= 21);
@@ -118,9 +118,9 @@ test('requests are apart from the first one on, never over 21 in 5 minutes, and 
 
 test('too many requests stop it: the plan before any upload, the count whatever happens', async () => {
   const c = cloud({ batch: 1 });
-  await assert.rejects(c.run({ limits: { ...LIMITS, calls: 7 } }), /needs 8 requests, over the limit of 7; nothing was uploaded/);
+  await assert.rejects(c.run({ limits: { ...LIMITS, calls: 8 } }), /needs 9 requests, over the limit of 8; nothing was uploaded/);
   assert.deepEqual(c.kinds(), ['read', 'session']);
-  assert.equal((await cloud({ batch: 1 }).run({ limits: { ...LIMITS, calls: 8 } })).calls, 8);
+  assert.equal((await cloud({ batch: 1 }).run({ limits: { ...LIMITS, calls: 9 } })).calls, 9);
 
   const g = cloud();
   const gate = new Gate({ send: g.send, clock: g.clock, token: '', log: () => {}, alone: async () => {}, limits: { ...LIMITS, calls: 3 } });
@@ -181,6 +181,7 @@ test('a low, missing or unreadable quota stops it before the next request', asyn
   ];
   for (const at of ['read', 'session', 'batch']) {
     for (const [headers, why] of bad) {
+      if (at === 'batch' && !Object.keys(headers).length) continue;
       const c = cloud({ change: (k, r) => (k === at ? { ...r, headers } : r) });
       await assert.rejects(c.run(), why);
       assert.equal(c.kinds().at(-1), at);
@@ -189,7 +190,28 @@ test('a low, missing or unreadable quota stops it before the next request', asyn
   }
   assert.match(checkQuota(quota(900)), /900 of 1200/);
   // The last reply has nothing after it to hold back.
-  assert.equal((await cloud({ change: (k, r) => (k === 'publish' ? { ...r, headers: {} } : r) }).run()).calls, 6);
+  assert.equal((await cloud({ change: (k, r) => (k === 'publish' ? { ...r, headers: {} } : r) }).run()).calls, 7);
+});
+
+test('batches may come back without a quota; the API quota is read every 10 batches and before publishing', async () => {
+  const many = join(root, 'probes');
+  for (let i = 0; i < 24; i++) write(join(many, `data/${i}.json`), String(i));
+  write(join(many, 'index.html'), '<p>');
+  const c = cloud({ batch: 1 });
+  assert.equal((await c.run({}, many)).calls, 31);
+  const b = (n: number) => Array(n).fill('batch');
+  assert.deepEqual(c.kinds(), ['read', 'session', ...b(10), 'read', ...b(10), 'read', ...b(5), 'read', 'publish']);
+
+  for (const [headers, why] of [[quota(899), /only 899 of 1200/], [{}, /doesn't say/]] as const) {
+    const p = cloud({ batch: 1, change: (k, r, n) => (k === 'read' && n > 1 ? { ...r, headers } : r) });
+    await assert.rejects(p.run({}, many), why);
+    assert.equal(p.kinds().length, 13);
+    assert.equal(p.kinds().at(-1), 'read');
+  }
+  // A quota the upload reply does give is held to the same rule.
+  const q = cloud({ batch: 1, change: (k, r, n) => (k === 'batch' && n === 5 ? { ...r, headers: quota(899) } : r) });
+  await assert.rejects(q.run({}, many), /only 899 of 1200/);
+  assert.equal(q.kinds().length, 5);
 });
 
 test('replies that are not as documented stop it before publishing', async () => {
