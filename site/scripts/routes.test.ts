@@ -1,0 +1,134 @@
+// The route table: addresses people have keep opening the same pages, the site and the Worker agree on
+// them, and moving a page is a change to the table only.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { matchPath, pathOf, hostRedirect, booksWithData, ROUTES, type RouteTable } from '../src/routes.ts';
+import { previewParams, pagePath } from '../worker/meta.ts';
+
+// address.ts reads the browser's location; pages it names are checked against what the Worker serves.
+const at = (path: string) => void Object.assign(globalThis, { location: new URL(path, 'https://questbook.gtnh.app') });
+at('/');
+const { currentRoute, addressFor, showsRoute, routeParts, pathFor } = await import('../src/address.ts');
+const workerPath = '../worker/index.ts';
+const worker = (await import(workerPath)).default as { fetch(r: Request, env: unknown, ctx: unknown): Promise<Response> };
+
+const ITEM = 'gregtech:gt.metaitem.01@32702';
+/** Addresses in use before the table, and the route each named. */
+const ADDRESSES: [string, string][] = [
+  ['/', '#/'],
+  ['/nei', '#/nei'],
+  ['/line/AAAAAAAAAAAAAAAAAAAACQ', '#/line/AAAAAAAAAAAAAAAAAAAACQ'],
+  ['/quest/ztV-j35XSXaQ0OQ1TSyKew', '#/quest/ztV-j35XSXaQ0OQ1TSyKew'],
+  ['/quest/abc/properties', '#/quest/abc/properties'],
+  [`/recipe/${ITEM}`, `#/recipe/${encodeURIComponent(ITEM)}`],
+  [`/recipe/${ITEM}/gt.recipe.assembler/3`, `#/recipe/${encodeURIComponent(ITEM)}/gt.recipe.assembler/3`],
+  ['/usage/fluid:water', '#/usage/fluid%3Awater'],
+  ['/usage/a%23b%2Fc', '#/usage/a%23b%2Fc'],
+  ['/search/steam%20age', '#/search/steam%20age'],
+  ['/search', '#/search'],
+  ['/edits', '#/edits'],
+  ['/review/123', '#/review/123'],
+  ['/compare', '#/compare'],
+  ['/compare/changelog', '#/compare/changelog'],
+  ['/settings', '#/settings'],
+];
+const QUERIES = ['', '?v=2.9.3', '?v=2.9.3&vs=2.9.0', '?preview=1', '?pr=12'];
+const UNKNOWN = ['/nope', '/neii', '/Nei', '/guide', '/data/latest/nope.json', '/home', '/constructor', '/toString/x'];
+
+test('every address in use names the page it did, and is written back the same', () => {
+  for (const [path, route] of ADDRESSES) {
+    for (const q of QUERIES) {
+      at(path + q);
+      assert.equal(currentRoute(), route, path);
+      assert.equal(addressFor(route), path + q);
+      assert.ok(showsRoute(route), path + q);
+    }
+  }
+});
+
+test('old and untidy forms of an address still open the page', () => {
+  for (const [path, route] of [
+    ['/#/quest/abc', '#/quest/abc'], ['/?v=2.9.3#/recipe/minecraft%3Astick%400', '#/recipe/minecraft%3Astick%400'],
+    ['/nei/', '#/nei'], ['/recipe//a', '#/recipe/a'], [`/recipe/${encodeURIComponent(ITEM)}`, `#/recipe/${encodeURIComponent(ITEM)}`],
+    ['/search/100%', '#/search/100%25'],
+  ]) {
+    at(path);
+    assert.equal(currentRoute(), route, path);
+    assert.ok(Object.hasOwn(ROUTES, routeParts(currentRoute()).page), path);
+  }
+  at('/?v=2.9.3#/quest/abc');
+  assert.equal(showsRoute('#/quest/abc'), false);
+  assert.equal(addressFor('#/quest/abc'), '/quest/abc?v=2.9.3');
+});
+
+test('every page in the table has an address of its own that opens it', () => {
+  for (const page in ROUTES) assert.deepEqual(matchPath(pathOf(page, ['a b', 'c/d'])), { page, args: ['a%20b', 'c%2Fd'] });
+  const paths = Object.values(ROUTES as RouteTable).flatMap((r) => [r.path, ...(r.old ?? [])]);
+  assert.equal(new Set(paths).size, paths.length);
+});
+
+test('the Worker serves the site at the addresses the site knows, and at no others', async () => {
+  const asked: string[] = [];
+  const env = {
+    ASSETS: {
+      fetch: async (r: Request | URL) => {
+        const path = new URL(r instanceof Request ? r.url : r).pathname;
+        asked.push(path);
+        return path === '/' ? new Response('<html><head></head></html>', { headers: { 'content-type': 'text/html' } }) : new Response('', { status: 404 });
+      },
+    },
+    DATA: {},
+    BROWSER: {},
+  };
+  const status = async (path: string) =>
+    (await worker.fetch(new Request(`https://questbook.gtnh.app${path}`), env, { waitUntil() {}, passThroughOnException() {} })).status;
+  for (const [path] of [...ADDRESSES, ['/settings/nei'], ['/nei/'], ['/line//a']]) for (const q of QUERIES) assert.equal(await status(path + q), 200, path + q);
+  for (const path of UNKNOWN) {
+    asked.length = 0;
+    assert.equal(matchPath(path), null, path);
+    assert.equal(await status(path), 404, path);
+    assert.deepEqual(asked, [path]);
+  }
+});
+
+test('link previews are offered for the pages the table says, at the address the site writes', () => {
+  for (const [path] of ADDRESSES) {
+    const { page, args } = matchPath(path)!;
+    const p = previewParams(new URL(`https://x${path}?v=2.9.3`));
+    assert.equal(!!p, !!(ROUTES as RouteTable)[page]?.preview && args.length > 0, path);
+    if (p) assert.equal(pagePath(p), path.replace('/properties', '') + '?v=2.9.3');
+  }
+});
+
+test('moving pages is a change to the table', () => {
+  const moved: RouteTable = {
+    ...ROUTES,
+    nei: { book: 'nei', path: 'items', old: ['nei'] },
+    recipe: { book: 'nei', path: 'items/recipe', old: ['recipe'], preview: true },
+  };
+  assert.equal(pathOf('recipe', [ITEM, 'x', '2'], moved), `/items/recipe/${ITEM}/x/2`);
+  for (const path of [`/recipe/${ITEM}`, `/items/recipe/${ITEM}`]) assert.deepEqual(matchPath(path, moved), { page: 'recipe', args: [ITEM] });
+  for (const path of ['/nei', '/items']) assert.deepEqual(matchPath(path, moved), { page: 'nei', args: [] });
+
+  const hosts = [{ from: 'nei', to: 'www', home: 'nei' as const }, { from: 'questbook', to: 'www', home: 'nei' as const }];
+  const to = (u: string) => hostRedirect(new URL(u), hosts, moved);
+  assert.equal(to('https://nei.gtnh.app/?v=2.9.3'), 'https://www.gtnh.app/items?v=2.9.3');
+  assert.equal(to('https://dev.questbook.gtnh.app/quest/a%2Bb'), 'https://dev.www.gtnh.app/quest/a%2Bb');
+  assert.equal(to('https://www.gtnh.app/'), null);
+});
+
+test('links the site makes use the table', () => {
+  assert.equal(pathFor('#/quest/a%2Bb'), '/quest/a%2Bb');
+  assert.equal(pathFor('#/'), '/');
+  // Editor screens add a part of their own after the page's.
+  assert.equal(pathFor('#/quest/abc/item'), '/quest/abc/item');
+});
+
+test('a tab shows only when its version has data for it', () => {
+  assert.deepEqual(booksWithData(), ['questbook', 'nei']);
+  assert.deepEqual(booksWithData([]), ['questbook', 'nei']);
+  assert.deepEqual(booksWithData(['lexica', 'guide', 'nope']), ['questbook', 'nei', 'guide', 'lexica']);
+  // Books have no pages of their own yet, so none of their addresses opens an empty one.
+  for (const id of ['guide', 'thaumonomicon', 'lexica']) assert.equal(matchPath(`/${id}`), null);
+});

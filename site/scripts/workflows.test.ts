@@ -165,6 +165,22 @@ test('the saved versions\' cache key covers every file that builds them', () => 
   assert.match(step('build-site.yml', 'Build saved versions'), /^ +run: bash scripts\/build-saved\.sh$/m);
 });
 
+test('both deploys check out every file the Worker and their scripts import', () => {
+  for (const file of ['deploy-cloudflare.yml', 'deploy-dev.yml']) {
+    const list = /sparse-checkout: \|\n((?: {12}\S.*\n)+)/.exec(yml(file))![1].trim().split(/\s+/).map((p) => p.replace(/^site\//, ''));
+    const covered = (f: string) => list.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p));
+    const todo = ['worker/index.ts', ...list.filter((p) => p.startsWith('scripts/') && p.endsWith('.ts'))];
+    const seen = new Set<string>();
+    for (let f = todo.pop(); f; f = todo.pop()) {
+      if (seen.has(f)) continue;
+      seen.add(f);
+      assert.ok(covered(f), `${file}: ${f} isn't checked out`);
+      for (const m of readFileSync(join(site, f), 'utf8').matchAll(/^(?:import|export)\s[^;]*?from '(\.[^']+)'/gm)) todo.push(join(dirname(f), m[1]));
+    }
+    assert.ok(seen.has('src/routes.ts'), file);
+  }
+});
+
 /** Runs "Find saved versions" for 2.9.3 against the given tags and release. */
 function findSaved(tags: string, assets: { name: string; id: number }[]) {
   const root = mkdtempSync(join(tmpdir(), 'saved-'));

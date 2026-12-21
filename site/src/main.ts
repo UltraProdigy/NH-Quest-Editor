@@ -9,7 +9,7 @@ import { loadVersions, isSnapshot, canChange, versionLabel } from './version.ts'
 import { textLinks, itemLookup } from './gui/widgets.ts';
 import { PopItemList } from './gui/popup.ts';
 import { openLookup, RecipeScreen, type RecipeMode } from './nei/recipeScreen.ts';
-import { NeiInventoryScreen } from './nei/inventoryScreen.ts';
+import { NeiInventoryScreen, openNeiInventory } from './nei/inventoryScreen.ts';
 import { splitString, plainText, setForceMonochrome } from './gui/text.ts';
 import { loadQuestbook, loadVending, quest as getQuest, fullId, linesContaining, view, questNbtFluid, questNbtSpecies, type QuestState } from './store.ts';
 import { nbtFluidOf, nbtSpeciesOf, questTab, loadNei, itemIndexOf, itemKeyAt } from './nei/data.ts';
@@ -30,7 +30,10 @@ import { CompareScreen, compareUi } from './screens/compare.ts';
 import { installReview } from './review/install.ts';
 import { startReview } from './review/session.ts';
 import { installTouchBar } from './touchbar.ts';
-import { currentRoute, addressFor, showsRoute, normRoute, previewMode } from './address.ts';
+import { currentRoute, addressFor, showsRoute, normRoute, routeParts, previewMode } from './address.ts';
+import type { Page } from './routes.ts';
+import { installBooks } from './books.ts';
+import { NeiBar } from './screens/neiBar.ts';
 import { watchLoading, installPreview, PREVIEW_SCALE } from './preview.ts';
 
 const SITE_TITLE = 'GTNH Questbook';
@@ -196,81 +199,84 @@ async function start() {
     }
   };
 
-  const openRoute = async () => {
-    const route = currentRoute();
-    const parts = route.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-    const [kind, arg, sub] = parts;
-    if ((kind === 'recipe' || kind === 'usage') && arg) {
-      // Reuse the recipe screen chain when going back and forth in the browser history.
-      const cur = host.screen;
-      if (cur instanceof RecipeScreen && normRoute(cur.route()) === route) return;
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
-      const ok = await openLookup(lines, arg, kind as RecipeMode, { handler: sub, page: Number(parts[3]) || undefined }, false);
-      if (ok) return;
-    }
-    if (kind === 'nei') {
-      if (host.screen instanceof NeiInventoryScreen) return;
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
-      host.show(new NeiInventoryScreen(lines), false);
-      return;
-    }
-    if (kind === 'quest' && arg) {
-      const id = fullId(arg);
-      if (getQuest(id)) {
-        const lines = new QuestLinesScreen(null, linesContaining(id)[0]?.id);
-        lines.host = host;
-        const q = new QuestScreen(lines, id);
-        if (sub === 'properties') {
-          q.host = host;
-          host.show(new PropertiesScreen(q, id), false);
-        } else host.show(q, false);
-        return;
-      }
-    }
-    if (kind === 'line' && arg) {
-      host.show(new QuestLinesScreen(null, fullId(arg)), false);
-      return;
-    }
-    if (kind === 'search') {
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
-      host.show(new SearchScreen(lines, arg ?? ''), false);
-      return;
-    }
-    if (kind === 'edits' && canChange()) {
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
-      host.show(new EditsScreen(lines), false);
-      return;
-    }
-    if (kind === 'review' && canChange()) {
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
+  installBooks({ questbook: (from) => host.show(new QuestLinesScreen(from)), nei: openNeiInventory });
+  if (!previewMode) host.overlay = new NeiBar(host);
+
+  /** The quest map, to open another screen over. */
+  const map = (lineId?: string) => {
+    const lines = new QuestLinesScreen(null, lineId);
+    lines.host = host;
+    return lines;
+  };
+  const inventory = () => {
+    const nei = new NeiInventoryScreen(map());
+    nei.host = host;
+    return nei;
+  };
+  const lookup = (mode: RecipeMode) => async ([item, handler, page]: string[]) => {
+    if (!item) return false;
+    // Reuse the recipe screen chain when going back and forth in the browser history.
+    const cur = host.screen;
+    if (cur instanceof RecipeScreen && normRoute(cur.route()) === currentRoute()) return true;
+    return openLookup(map(), item, mode, { handler, page: Number(page) || undefined }, false);
+  };
+  // What each page of routes.ts opens. false: nothing by that name, so the quest map shows.
+  const pages: Record<Page, (args: string[]) => boolean | Promise<boolean>> = {
+    recipe: lookup('recipe'),
+    usage: lookup('usage'),
+    nei: () => {
+      if (!(host.screen instanceof NeiInventoryScreen)) host.show(inventory(), false);
+      return true;
+    },
+    quest: ([arg, sub]) => {
+      const id = fullId(arg ?? '');
+      if (!arg || !getQuest(id)) return false;
+      const q = new QuestScreen(map(linesContaining(id)[0]?.id), id);
+      if (sub === 'properties') {
+        q.host = host;
+        host.show(new PropertiesScreen(q, id), false);
+      } else host.show(q, false);
+      return true;
+    },
+    line: ([arg]) => {
+      if (!arg) return false;
+      host.show(map(fullId(arg)), false);
+      return true;
+    },
+    search: ([arg]) => {
+      host.show(new SearchScreen(map(), arg ?? ''), false);
+      return true;
+    },
+    edits: () => {
+      if (!canChange()) return false;
+      host.show(new EditsScreen(map()), false);
+      return true;
+    },
+    review: ([arg]) => {
+      if (!canChange()) return false;
       const n = Number(arg);
       if (Number.isInteger(n) && n > 0) {
-        if (host.screen instanceof ReviewScreen && host.screen.n === n) return;
-        host.show(new ReviewScreen(lines, n), false);
+        if (host.screen instanceof ReviewScreen && host.screen.n === n) return true;
+        host.show(new ReviewScreen(map(), n), false);
         void startReview(n);
-      } else host.show(new ReviewPickerScreen(lines), false);
-      return;
-    }
-    if (kind === 'compare') {
-      if (host.screen instanceof CompareScreen) return;
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
+      } else host.show(new ReviewPickerScreen(map()), false);
+      return true;
+    },
+    compare: ([arg]) => {
+      if (host.screen instanceof CompareScreen) return true;
       if (arg === 'recipes' || arg === 'changelog') compareUi.tab = arg;
-      host.show(new CompareScreen(lines), false);
-      return;
-    }
-    if (kind === 'settings') {
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
-      host.show(new SettingsScreen(lines), false);
-      return;
-    }
-    host.show(new QuestLinesScreen(null), false);
+      host.show(new CompareScreen(map()), false);
+      return true;
+    },
+    settings: ([arg]) => {
+      host.show(new SettingsScreen(arg === 'nei' ? inventory() : map()), false);
+      return true;
+    },
+  };
+  const openRoute = async () => {
+    const { page, args } = routeParts(currentRoute());
+    if (Object.hasOwn(pages, page) && (await pages[page as Page](args))) return;
+    host.show(map(), false);
   };
   window.addEventListener('popstate', () => {
     if (ownBack) {

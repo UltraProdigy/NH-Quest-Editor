@@ -190,6 +190,24 @@ const workerPath = '../worker/index.ts';
 const worker = (await import(workerPath)).default as { fetch(r: Request, env: unknown, ctx: unknown): Promise<Response> };
 (globalThis as { caches?: unknown }).caches ??= { default: { match: async () => undefined, put: async () => {} } };
 
+test('the version list names the books a version has data for', async () => {
+  const dir = tree({
+    'data/versions.json': { format: 1, versions: [{ id: 'latest', label: 'L' }, { id: '2.9.0', label: '2.9.0' }] },
+    'data/latest/books/lexica/index.json': '{}',
+    'data/latest/books/guide/index.json': '{}',
+    'data/latest/books/thaumonomicon/pages.json': '{}',
+    'data/v/2.9.0/questbook.json': '{}',
+  });
+  try {
+    await moveVersions(join(dir, 'data'), { origin: 'https://data.gtnh.app/', moved: {} }, () => {}, async () => true);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'data/versions.json'), 'utf8')).versions, [
+      { id: 'latest', label: 'L', books: ['guide', 'lexica'] }, { id: '2.9.0', label: '2.9.0' },
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('the Worker reads a moved version from R2 through its manifest', async () => {
   const m: VersionManifest = { format: 1, id: '2.9.0', files: { 'questbook.json': `${sha('qb')}.json` } };
   const remote: Record<string, unknown> = {

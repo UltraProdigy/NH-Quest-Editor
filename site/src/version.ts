@@ -4,6 +4,8 @@
 // A saved version with a manifest is read from R2 (data.gtnh.app) through it (lib/versionData.ts).
 
 import { isDevHost } from './devHost.ts';
+import { pathFor } from './address.ts';
+import type { BookId } from './routes.ts';
 import { isManifest, remoteUrl, type VersionManifest } from './lib/versionData.ts';
 
 export interface VersionInfo {
@@ -13,6 +15,8 @@ export interface VersionInfo {
   assets?: string[];
   /** NEI's recipe window: 2 for the one NEI 2.9.19 redrew, absent for the older one. */
   neiGui?: number;
+  /** Books whose data it ships (data/<dir>/books/<id>/), listed by scripts/move-versions.ts. */
+  books?: BookId[];
   /** Address of the version's manifest when its files are in R2 rather than the site's. */
   manifest?: string;
 }
@@ -87,9 +91,13 @@ export async function loadVersions(base: string) {
   await loadManifest(version.id);
 }
 
-/** Reopen the site at another version. A fresh load, so nothing of the old one is kept. */
-export function switchVersion(id: string) {
+/** Reopen the site at another version, at `route` if given. A fresh load, so nothing of the old one is kept. */
+export function switchVersion(id: string, route?: string) {
   const url = new URL(location.href);
+  if (route) {
+    url.pathname = pathFor(route);
+    url.hash = '';
+  }
   url.searchParams.delete('pr');
   url.searchParams.delete('vs');
   if (id === 'latest') url.searchParams.delete('v');

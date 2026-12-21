@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { previewParams, neiRedirect, pagePath, withPreviewTags, shardPath, questIndex, siteName } from '../worker/meta.ts';
+import { previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName } from '../worker/meta.ts';
+import { hostRedirect } from '../src/routes.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 import { shardOf } from '../src/nei/model.ts';
 
@@ -63,7 +64,7 @@ test('quests are found by short id, with the lines they are in', () => {
 });
 
 test('nei.gtnh.app opens the questbook at NEI', () => {
-  const to = (u: string) => neiRedirect(new URL(u));
+  const to = (u: string) => hostRedirect(new URL(u));
   assert.equal(to('https://nei.gtnh.app/'), 'https://questbook.gtnh.app/nei');
   assert.equal(to('https://nei.gtnh.app/?v=2.9.3'), 'https://questbook.gtnh.app/nei?v=2.9.3');
   assert.equal(to('https://dev.nei.gtnh.app/recipe/minecraft:stick@0'), 'https://dev.questbook.gtnh.app/recipe/minecraft:stick@0');

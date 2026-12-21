@@ -2,6 +2,7 @@
 // picture. Kept free of Workers types so the tests can run it.
 
 import { shardOf, type NeiHandlers } from '../src/nei/model.ts';
+import { matchPath, pathOf, ROUTES, type RouteTable } from '../src/routes.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 
 export type Mode = 'recipe' | 'usage' | 'quest';
@@ -21,11 +22,12 @@ const decode = (s: string) => {
  */
 export function previewParams(url: URL): URLSearchParams | null {
   const q = url.searchParams;
-  const parts = url.pathname.split('/').filter(Boolean).map(decode);
+  const at = matchPath(url.pathname);
   let mode: Mode | null = null, item: string | null = null, handler: string | null = null, page: string | null = null;
-  if (parts[0] === 'recipe' || parts[0] === 'usage') [mode, item, handler, page] = [parts[0], parts[1], parts[2], parts[3]];
-  else if (parts[0] === 'quest') [mode, item] = ['quest', parts[1]];
-  else if (url.pathname === '/preview.png') {
+  if (at && at.page && (ROUTES as RouteTable)[at.page].preview) {
+    mode = at.page as Mode;
+    [item = null, handler = null, page = null] = at.args.map(decode);
+  } else if (url.pathname === '/preview.png') {
     mode = q.has('recipe') ? 'recipe' : q.has('usage') ? 'usage' : q.has('quest') ? 'quest' : null;
     if (mode) [item, handler, page] = [q.get(mode), q.get('handler'), q.get('page')];
   }
@@ -43,29 +45,12 @@ export function previewParams(url: URL): URLSearchParams | null {
   return out;
 }
 
-/** The page's own path, as the site writes it (src/address.ts). */
+/** The page's own path, as the site writes it. */
 export function pagePath(p: URLSearchParams): string {
-  const enc = (s: string) => encodeURIComponent(s).replace(/%3A/g, ':').replace(/%40/g, '@');
   const mode = modeOf(p);
-  let path = `/${mode}/${enc(p.get(mode)!)}`;
-  if (p.has('handler')) path += `/${enc(p.get('handler')!)}`;
-  if (p.has('page')) path += `/${p.get('page')}`;
+  const path = pathOf(mode, [p.get(mode), p.get('handler'), p.get('page')].filter((s) => s !== null));
   return p.has('v') ? `${path}?v=${encodeURIComponent(p.get('v')!)}` : path;
 }
-
-/**
- * nei.gtnh.app (and dev.nei.) is the questbook site opened at NEI's item list: its address on the
- * questbook host, or null for any other host.
- */
-export function neiRedirect(url: URL): string | null {
-  if (!/^(dev\.)?nei\./.test(url.hostname)) return null;
-  const to = new URL(url.pathname === '/' ? '/nei' : url.pathname, `https://${url.hostname.replace(/^(dev\.)?nei\./, '$1questbook.')}`);
-  to.search = url.search;
-  return to.href;
-}
-
-/** The site's own pages (src/main.ts openRoute), which are all index.html. */
-export const SITE_PAGES = new Set(['recipe', 'usage', 'nei', 'quest', 'line', 'search', 'edits', 'review', 'compare', 'settings']);
 
 export const modeOf = (p: URLSearchParams): Mode => (p.has('quest') ? 'quest' : p.has('recipe') ? 'recipe' : 'usage');
 export const dataDirOf = (p: URLSearchParams) => (p.get('v') ? `data/v/${p.get('v')}/` : 'data/latest/');

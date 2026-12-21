@@ -1,6 +1,6 @@
 // The site's Worker. Files (dist/) are served by Cloudflare without running this; it gets the rest:
 // - nei.gtnh.app, which sends people to the questbook's NEI item list (or the same page there);
-// - the site's pages (/quest/<id>, /compare, ...), which are all index.html;
+// - the site's pages (/quest/<id>, /compare, ...; src/routes.ts), which are all index.html;
 // - recipe and quest pages (/recipe/<item>/<handler>/<page>, /usage/..., /quest/<id>) get it with
 //   Open Graph tags: the name, the NEI tab or quest line, and a picture of the window;
 // - /preview.png?<same query> opens that page in a headless browser (Browser Rendering), takes a
@@ -10,13 +10,13 @@
 
 import puppeteer from '@cloudflare/puppeteer';
 import {
-  previewParams, neiRedirect, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, SITE_PAGES,
-  tabIndex, tabAllows, type QuestIndex, type TabIndex,
+  previewParams, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, tabIndex, tabAllows, type QuestIndex, type TabIndex,
 } from './meta.ts';
 import {
   isLinkPreviewer, previewsIn, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
   type Bucket, type Picture,
 } from './previews.ts';
+import { hostRedirect, matchPath } from '../src/routes.ts';
 import { isManifest, remoteUrl, savedPath, type VersionManifest } from '../src/lib/versionData.ts';
 import type { NeiIndexShard, NeiHandlers } from '../src/nei/model.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
@@ -55,13 +55,13 @@ export default {
 
 async function respond(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
-  const nei = neiRedirect(url);
-  if (nei) return Response.redirect(nei, 302);
+  const moved = hostRedirect(url);
+  if (moved) return Response.redirect(moved, 302);
   if (request.method === 'GET' || request.method === 'HEAD') {
     if (url.pathname === '/preview.png') return previewImage(request, url, env, ctx);
     const p = previewParams(url);
     if (p) return previewPage(request, url, p, env, ctx);
-    if (SITE_PAGES.has(url.pathname.split('/')[1])) return env.ASSETS.fetch(new URL('/', url.origin));
+    if (matchPath(url.pathname)?.page) return env.ASSETS.fetch(new URL('/', url.origin));
   }
   return env.ASSETS.fetch(request);
 }

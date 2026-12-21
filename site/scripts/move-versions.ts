@@ -1,6 +1,7 @@
 // Takes the saved versions served from R2 (r2-versions.json) out of the site build: removes their
-// data/v/<id>/ and gives their versions.json entry the manifest's address. Run after the steps that
-// still read their data (pack-icons, build-versions, diff-versions). An empty list changes nothing.
+// data/v/<id>/ and gives their versions.json entry the manifest's address. Also lists there the books each
+// version has data for (<version>/books/<id>/index.json), which is what makes the site show them. Run after the steps that
+// still read their data (pack-icons, build-versions, diff-versions). An empty list moves nothing.
 // A version whose manifest data.gtnh.app doesn't serve fails the build (upload first, list it after).
 //
 // Usage: node scripts/move-versions.ts [--no-check] [data dir]
@@ -11,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { collect, readMoved } from './version-objects.ts';
 import type { MovedVersions } from '../src/lib/versionData.ts';
 import type { VersionInfo } from '../src/version.ts';
+import { BOOK_IDS } from '../src/routes.ts';
 
 /** Whether a URL answers HEAD with 2xx, tried a few times. */
 export async function reachable(url: string, tries = 3): Promise<boolean> {
@@ -30,6 +32,10 @@ export async function moveVersions(
 ): Promise<string[]> {
   const listFile = join(dir, 'versions.json');
   const list = JSON.parse(readFileSync(listFile, 'utf8')) as { format: number; versions: VersionInfo[] };
+  for (const v of list.versions) {
+    const books = BOOK_IDS.filter((id) => existsSync(join(dir, v.id === 'latest' ? 'latest' : join('v', v.id), 'books', id, 'index.json')));
+    if (books.length) v.books = books;
+  }
   const done: string[] = [];
   for (const [id, key] of Object.entries(moved.moved)) {
     const entry = list.versions.find((v) => v.id === id);

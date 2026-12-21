@@ -14,6 +14,7 @@ import { reviewing, setShowBefore, stopReview } from '../review/session.ts';
 import type { ReviewItem } from '../review/diff.ts';
 import { itemTitle, itemDetails, lineName } from '../review/format.ts';
 import { version, labelOf } from '../version.ts';
+import { pathFor } from '../address.ts';
 import { startVersionCompare } from '../compare/start.ts';
 import { versionOrder, sides } from '../compare/recipes.ts';
 import { recipeDiff, rowsMatching, asLookup, changeKind, type RecipeDiff, type ChangeKind, type DiffHandler } from '../compare/recipeView.ts';
@@ -53,7 +54,7 @@ function compare(from: string, to: string) {
     if (to === 'latest') url.searchParams.delete('v');
     else url.searchParams.set('v', to);
     url.searchParams.set('vs', from);
-    url.pathname = '/compare';
+    url.pathname = pathFor(ui.tab === 'quests' ? '#/compare' : `#/compare/${ui.tab}`);
     url.hash = '';
     location.assign(url.href);
     return;

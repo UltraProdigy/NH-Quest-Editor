@@ -1,0 +1,89 @@
+// Every address of the site, for the site (address.ts, main.ts) and its Worker (worker/). Screens
+// and links use the page names below; only this table says what they look like in the address bar.
+// To move a page, change its path and keep the one it had in `old`: old links then open it and
+// the site shows the new address. Kept free of browser and Workers types.
+
+/** The tabs of the site, in the order the switcher lists them. */
+export const BOOK_IDS = ['questbook', 'nei', 'guide', 'thaumonomicon', 'lexica'] as const;
+export type BookId = (typeof BOOK_IDS)[number];
+
+/** The tabs a version has data for: the questbook and NEI always, a book once versions.json lists it. */
+export const booksWithData = (listed: readonly string[] = []) => BOOK_IDS.filter((id) => id === 'questbook' || id === 'nei' || listed.includes(id));
+
+export interface RouteDef {
+  /** The tab the page belongs to; null for pages that open over any of them. */
+  book: BookId | null;
+  /** Its address, after the "/"; may have several parts. */
+  path: string;
+  /** Addresses it had before, which still open it. */
+  old?: readonly string[];
+  /** What follows names a thing with a link preview (worker/meta.ts). */
+  preview?: true;
+}
+export type RouteTable = Record<string, RouteDef>;
+
+export const ROUTES = {
+  line: { book: 'questbook', path: 'line' },
+  quest: { book: 'questbook', path: 'quest', preview: true },
+  search: { book: 'questbook', path: 'search' },
+  edits: { book: 'questbook', path: 'edits' },
+  review: { book: 'questbook', path: 'review' },
+  nei: { book: 'nei', path: 'nei' },
+  recipe: { book: 'nei', path: 'recipe', preview: true },
+  usage: { book: 'nei', path: 'usage', preview: true },
+  compare: { book: null, path: 'compare' },
+  settings: { book: null, path: 'settings' },
+} as const satisfies RouteTable;
+
+/** A page's name, as in the site's routes ("#/quest/<id>"). "/" is the questbook's map, '' here. */
+export type Page = keyof typeof ROUTES;
+
+/** Other host names (dev.<name>. too) that only send people on, and the page their "/" opens. */
+export const HOSTS: readonly { from: string; to: string; home: Page }[] = [{ from: 'nei', to: 'questbook', home: 'nei' }];
+
+/** decodeURIComponent, leaving what isn't valid as it is. */
+export function safeDecode(s: string) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+/** encodeURIComponent, but keeping what a path can carry as it is (item keys' ":" and "@"). */
+export const pathPart = (s: string) => encodeURIComponent(s).replace(/%3A/g, ':').replace(/%40/g, '@');
+
+const split = (path: string) => path.split('/').filter(Boolean);
+
+/** The page an address's path opens and what follows its name (as in the address, still encoded); null when it isn't one. */
+export function matchPath(pathname: string, table: RouteTable = ROUTES): { page: string; args: string[] } | null {
+  const parts = split(pathname);
+  if (!parts.length) return { page: '', args: [] };
+  let best: { page: string; args: string[] } | null = null;
+  for (const page in table) {
+    for (const p of [table[page].path, ...(table[page].old ?? [])]) {
+      const want = split(p);
+      const args = parts.slice(want.length);
+      if (want.every((w, i) => i < parts.length && safeDecode(parts[i]) === w) && (!best || args.length < best.args.length)) best = { page, args };
+    }
+  }
+  return best;
+}
+
+/** The path of a page with these (decoded) parts after its name. An unknown page gets its own name. */
+export function pathOf(page: string, args: readonly string[] = [], table: RouteTable = ROUTES): string {
+  const def = Object.hasOwn(table, page) ? table[page].path : pathPart(page);
+  return '/' + [...split(def), ...args.map(pathPart)].join('/');
+}
+
+/** Where a host that only sends people on sends this address, or null for any other host. */
+export function hostRedirect(url: URL, hosts = HOSTS, table: RouteTable = ROUTES): string | null {
+  for (const h of hosts) {
+    const m = new RegExp(`^(dev\\.)?${h.from}\\.(.*)$`).exec(url.hostname);
+    if (!m) continue;
+    const to = new URL(url.pathname === '/' ? pathOf(h.home, [], table) : url.pathname, `https://${m[1] ?? ''}${h.to}.${m[2]}`);
+    to.search = url.search;
+    return to.href;
+  }
+  return null;
+}

@@ -222,10 +222,21 @@ export interface HostOptions {
   onNavigate?: (s: Screen, push: boolean, back: boolean) => void;
 }
 
+/** Something drawn over screens that takes the mouse first where it `covers` it (screens/neiBar.ts). */
+export interface HostOverlay {
+  covers(mx: number, my: number): boolean;
+  draw(gfx: Gfx, mx: number, my: number): void;
+  mouseDown(mx: number, my: number, b: number): void;
+  tooltip(mx: number, my: number): Tooltip;
+  /** Close what it has open; whether there was anything. */
+  close(): boolean;
+}
+
 export class Host {
   canvas: HTMLCanvasElement;
   gfx: Gfx;
   screen: Screen | null = null;
+  overlay: HostOverlay | null = null;
   /** 0 = auto (half of Minecraft's auto scale), otherwise a fixed GUI scale. */
   scaleSetting = 0;
   scale = 2;
@@ -392,6 +403,18 @@ export class Host {
     ];
   }
 
+  private press(x: number, y: number, b: number) {
+    if (this.overlay?.covers(x, y)) this.overlay.mouseDown(x, y, b);
+    else this.screen?.mouseDown(x, y, b);
+  }
+
+  private tooltipAt(s: Screen, x: number, y: number): Tooltip {
+    if (!this.overlay?.covers(x, y)) return s.tooltip(x, y);
+    // The screen hears that the mouse left it (NEI's keys act on what is under it).
+    s.tooltip(-1, -1);
+    return this.overlay.tooltip(x, y);
+  }
+
   /** Back to the mouse after touch: tooltips follow the pointer again. */
   private usingMouse() {
     if (!pointer.touch) return;
@@ -421,7 +444,7 @@ export class Host {
       // Minecraft numbers buttons left=0, right=1, middle=2.
       const b = e.button === 2 ? 1 : e.button === 1 ? 2 : 0;
       mouseButtons[b] = true;
-      this.screen?.mouseDown(this.mx, this.my, b);
+      this.press(this.mx, this.my, b);
       this.invalidate();
     });
     window.addEventListener('mouseup', (e) => {
@@ -440,7 +463,7 @@ export class Host {
         keys.alt = e.altKey;
         keys.ctrl = e.ctrlKey || e.metaKey;
         const d = Math.sign(e.deltaY);
-        if (d) this.screen?.scroll(this.mx, this.my, d);
+        if (d && !this.overlay?.covers(this.mx, this.my)) this.screen?.scroll(this.mx, this.my, d);
         this.invalidate();
       },
       { passive: false },
@@ -453,7 +476,7 @@ export class Host {
       if (e.key === 'Alt') e.preventDefault();
       this.invalidate();
       if ((e.target as HTMLElement)?.closest?.('input,textarea,select')) return;
-      if (this.screen?.key(e)) e.preventDefault();
+      if ((this.overlay?.close() && (e.key === 'Escape' || e.key === 'Backspace')) || this.screen?.key(e)) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => {
       keys.shift = e.shiftKey;
@@ -583,6 +606,10 @@ export class Host {
         if (mode === 'press') {
           if (Math.hypot(t.clientX - scx, t.clientY - scy) < TOUCH_SLOP) return;
           cancelTimer();
+          if (this.overlay?.covers(sx, sy)) {
+            mode = 'idle';
+            return;
+          }
           const v = this.screen?.touchDrag(sx, sy) ?? null;
           mouseButtons[0] = true;
           if (v) {
@@ -662,7 +689,7 @@ export class Host {
     this.mx = x;
     this.my = y;
     mouseButtons[b] = true;
-    s.mouseDown(x, y, b);
+    this.press(x, y, b);
     mouseButtons[b] = false;
     // A click that opened another screen is done; the new screen did not see it start.
     if (this.screen === s) s.mouseUp(x, y, b);
@@ -673,7 +700,7 @@ export class Host {
    * nothing with a tooltip goes to the nearest thing that has one within a few pixels.
    */
   private reach(s: Screen, x: number, y: number): [number, number] {
-    const hit = (px: number, py: number) => !!s.tooltip(px, py)?.length;
+    const hit = (px: number, py: number) => !!this.tooltipAt(s, px, py)?.length;
     if (hit(x, y)) return [x, y];
     const r = Math.max(2, Math.round((TAP_REACH * (window.devicePixelRatio || 1)) / this.scale));
     for (let d = 2; d <= r; d += 2) {
@@ -738,8 +765,10 @@ export class Host {
     gfx.gradient(0, 0, this.w, this.h, 0xc0101010, 0xd0101010);
     const s = this.screen;
     if (!s) return;
-    s.draw(gfx, this.mx, this.my);
-    const tt = this.mx >= 0 && this.tips ? s.tooltip(this.mx, this.my) : null;
+    if (this.overlay?.covers(this.mx, this.my)) s.draw(gfx, -1, -1);
+    else s.draw(gfx, this.mx, this.my);
+    this.overlay?.draw(gfx, this.mx, this.my);
+    const tt = this.mx >= 0 && this.tips ? this.tooltipAt(s, this.mx, this.my) : null;
     if (tt && tt.length) s.drawTooltip(gfx, tt, this.mx, this.my);
     this.canvas.style.cursor = 'default';
     this.fitKeyboard();

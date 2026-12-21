@@ -29,6 +29,8 @@ import { DesignerScreen } from './editor/designer.ts';
 import { EditsScreen } from './edits.ts';
 import { reviewHooks } from '../review/hooks.ts';
 import { versionQuery, version } from '../version.ts';
+import { pathFor } from '../address.ts';
+import { BOOKS, bookIcon, openBook, shownBooks } from '../books.ts';
 import { CompareScreen } from './compare.ts';
 import { addSideSwitch } from './sideSwitch.ts';
 
@@ -107,6 +109,15 @@ export class QuestLinesScreen extends Screen {
 
     const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
 
+    // Top-left: the tab switcher.
+    const books: PanelButton = bg.add(
+      new PanelButton(Transform.at(Align.TOP_LEFT, 8, 8, 32, 16), {
+        icon: bookIcon,
+        tooltip: ['Books', `§7${shownBooks().map((id) => BOOKS[id].name).join(', ')}`],
+        onClick: () => this.booksMenu(books),
+      }),
+    );
+
     // Bottom-left: site settings (where the editor's buttons would be) and search.
     bg.add(
       new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -24, 32, 16), {
@@ -133,9 +144,11 @@ export class QuestLinesScreen extends Screen {
         onClick: () => reviewHooks.open(this),
       }),
     );
-    // Comparing two versions: what changed in the quests and NEI recipes.
-    if (version.list.length > 1) bg.add(
-      new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, canChange() ? -72 : -56, 32, 16), {
+    // Comparing two versions: what changed in the quests and NEI recipes. The editor's buttons take
+    // its place in edit mode, so there it shares a row with the edits.
+    const compares = version.list.length > 1, shared = compares && canEdit();
+    if (compares) bg.add(
+      new PanelButton(shared ? Transform.at(Align.BOTTOM_LEFT, 24, -88, 16, 16) : Transform.at(Align.BOTTOM_LEFT, 8, canChange() ? -72 : -56, 32, 16), {
         icon: icon('books'),
         iconColor: version.vs && reviewHooks.active() ? pulseColor(staticColor(0xff2f7cf6), WHITE, 2, 0) : null,
         tooltip: version.vs && reviewHooks.active()
@@ -164,7 +177,7 @@ export class QuestLinesScreen extends Screen {
         );
       }
       bg.add(
-        new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -88, 32, 16), {
+        new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -88, shared ? 16 : 32, 16), {
           icon: icon('paint'),
           tooltip: ['Edits', '§7Undo, redo and download your changes'],
           onClick: () => this.host.show(new EditsScreen(this)),
@@ -499,7 +512,7 @@ export class QuestLinesScreen extends Screen {
   /** Right-click menu on a quest (GuiQuestLines' context menu, minus the in-game actions). */
   private questMenu(q: Quest, mx: number, my: number) {
     const close = () => this.closePopup();
-    const link = () => `${location.origin}/quest/${shortId(q.id)}${versionQuery()}`;
+    const link = () => `${location.origin}${pathFor(`#/quest/${shortId(q.id)}`)}${versionQuery()}`;
     const deps = q.pre.map(([id]) => getQuest(id)).filter((x): x is Quest => !!x);
     const dependants = dependantsOf(q.id).map((id) => getQuest(id)).filter((x): x is Quest => !!x);
     const labels = [
@@ -535,6 +548,21 @@ export class QuestLinesScreen extends Screen {
       return m;
     };
     this.openPopup(main());
+  }
+
+  private booksMenu(b: PanelButton) {
+    const ids = shownBooks();
+    const w = Math.max(...ids.map((id) => stringWidth(BOOKS[id].name))) + 36;
+    const t = b.transform;
+    const menu = new PopContextMenu(new Rect(t.x(), t.y() + t.h(), w, ids.length * 16), true, () => this.closePopup());
+    for (const id of ids) {
+      const here = id === 'questbook';
+      menu.addButton(BOOKS[id].name, itemTexture(BOOKS[id].item), here ? null : () => {
+        this.closePopup();
+        openBook(this, id);
+      });
+    }
+    this.openPopup(menu);
   }
 
   private openQuest(q: Quest) {

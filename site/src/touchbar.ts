@@ -5,7 +5,7 @@
 // it never covers anything.
 
 import { touchInput, type Host, type Screen } from './gui/screen.ts';
-import { openNeiInventory } from './nei/inventoryScreen.ts';
+import { bookOf, openBook } from './books.ts';
 
 const svg = (body: string) =>
   `<svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" shape-rendering="crispEdges" fill="currentColor">${body}</svg>`;
@@ -43,7 +43,7 @@ export function installTouchBar(host: Host) {
   document.body.appendChild(bar);
 
   const screen = () => host.screen;
-  const isNei = (s: Screen | null) => !!(s as { neiScreen?: boolean } | null)?.neiScreen;
+  const isNei = (s: Screen | null) => bookOf(s) === 'nei';
   /** Done typing: the field's hidden input lets go, so keys reach the screen again. */
   const leaveField = () => {
     const a = document.activeElement as HTMLElement | null;
@@ -55,6 +55,7 @@ export function installTouchBar(host: Host) {
     const s = screen();
     if (!s) return;
     leaveField();
+    if (host.overlay?.close()) return host.invalidate();
     if (s.popup) s.closePopup();
     else if (!press(s, 'Backspace')) host.back();
     host.invalidate();
@@ -64,7 +65,7 @@ export function installTouchBar(host: Host) {
     if (!s) return;
     leaveField();
     if (s.popup) s.closePopup();
-    if (!press(s, 'e') && !isNei(s)) openNeiInventory(s);
+    if (!press(s, 'e')) openBook(s, isNei(s) ? 'questbook' : 'nei');
     host.invalidate();
   });
   right.addEventListener('click', () => {
