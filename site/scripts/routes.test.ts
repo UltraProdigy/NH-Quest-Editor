@@ -34,7 +34,7 @@ const ADDRESSES: [string, string][] = [
   ['/settings', '#/settings'],
 ];
 const QUERIES = ['', '?v=2.9.3', '?v=2.9.3&vs=2.9.0', '?preview=1', '?pr=12'];
-const UNKNOWN = ['/nope', '/neii', '/Nei', '/guide', '/data/latest/nope.json', '/home', '/constructor', '/toString/x'];
+const UNKNOWN = ['/nope', '/neii', '/Nei', '/guide', '/data/latest/nope.json', '/home', '/constructor', '/toString/x', '/%72ecipe/x', '/n%65i', '/quest%2Fx'];
 
 test('every address in use names the page it did, and is written back the same', () => {
   for (const [path, route] of ADDRESSES) {

@@ -55,7 +55,10 @@ export const pathPart = (s: string) => encodeURIComponent(s).replace(/%3A/g, ':'
 
 const split = (path: string) => path.split('/').filter(Boolean);
 
-/** The page an address's path opens and what follows its name (as in the address, still encoded); null when it isn't one. */
+/**
+ * The page an address's path opens and what follows its name (as in the address, still encoded); null when it isn't one.
+ * Page names are matched as written, so an encoded name (/%72ecipe) is no page, as before the table.
+ */
 export function matchPath(pathname: string, table: RouteTable = ROUTES): { page: string; args: string[] } | null {
   const parts = split(pathname);
   if (!parts.length) return { page: '', args: [] };
@@ -64,7 +67,7 @@ export function matchPath(pathname: string, table: RouteTable = ROUTES): { page:
     for (const p of [table[page].path, ...(table[page].old ?? [])]) {
       const want = split(p);
       const args = parts.slice(want.length);
-      if (want.every((w, i) => i < parts.length && safeDecode(parts[i]) === w) && (!best || args.length < best.args.length)) best = { page, args };
+      if (want.every((w, i) => i < parts.length && parts[i] === w) && (!best || args.length < best.args.length)) best = { page, args };
     }
   }
   return best;
