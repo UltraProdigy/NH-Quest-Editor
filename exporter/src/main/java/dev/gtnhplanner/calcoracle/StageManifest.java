@@ -27,6 +27,8 @@ public final class StageManifest {
     private static final Map<String, Long> MARKS = new LinkedHashMap<String, Long>();
     private static volatile String dataFile;
     private static volatile boolean questList, movingStacks;
+    private static volatile Map<String, Object> books;
+    private static final Map<String, String> FAILED = new LinkedHashMap<String, String>();
 
     private StageManifest() {}
 
@@ -47,12 +49,28 @@ public final class StageManifest {
         movingStacks = moving;
     }
 
+    /** What the books stage wrote (versions of GuideNH and the guide pack, counts). */
+    public static void books(Map<String, Object> info) {
+        books = info;
+    }
+
+    /** A stage that ran but failed: left out of "stages", with its reason under "failed". */
+    public static void failed(String stage, String reason) {
+        synchronized (FAILED) {
+            FAILED.put(stage, reason);
+        }
+    }
+
     public static void write(Stages stages) {
         String path = System.getProperty("gtnh.oracle.stageManifest", "");
         if (path.isEmpty()) return;
         Map<String, Long> marks;
         synchronized (MARKS) {
             marks = new LinkedHashMap<String, Long>(MARKS);
+        }
+        Map<String, String> failed;
+        synchronized (FAILED) {
+            failed = new LinkedHashMap<String, String>(FAILED);
         }
         Map<String, Object> root = build(
             stages,
@@ -62,7 +80,9 @@ public final class StageManifest {
             questList,
             movingStacks,
             marks,
-            System.currentTimeMillis()
+            System.currentTimeMillis(),
+            books,
+            failed
         );
         File file = new File(path);
         File parent = file.getAbsoluteFile().getParentFile();
@@ -86,10 +106,28 @@ public final class StageManifest {
         Map<String, Long> marks,
         long finishedAt
     ) {
+        return build(stages, build, packVersion, dataFile, questList, movingStacks, marks, finishedAt, null,
+            java.util.Collections.<String, String>emptyMap());
+    }
+
+    static Map<String, Object> build(
+        Stages stages,
+        String build,
+        String packVersion,
+        String dataFile,
+        boolean questList,
+        boolean movingStacks,
+        Map<String, Long> marks,
+        long finishedAt,
+        Map<String, Object> books,
+        Map<String, String> failed
+    ) {
         Map<String, Object> root = new LinkedHashMap<String, Object>();
         root.put("format", FORMAT);
-        root.put("stages", stages.run());
-        root.put("complete", Boolean.valueOf(stages.complete()));
+        List<String> done = new ArrayList<String>(stages.run());
+        done.removeAll(failed.keySet());
+        root.put("stages", done);
+        root.put("complete", Boolean.valueOf(stages.complete() && failed.isEmpty()));
         root.put("requested", stages.requested());
         root.put("notExported", stages.notExported());
         root.put("build", build);
@@ -100,7 +138,7 @@ public final class StageManifest {
         root.put("exporterVersion", Tags.VERSION);
         root.put("finishedAt", iso(finishedAt));
 
-        // Paths are relative to the exporter's output folders: records/, icons/ and nei-layouts/.
+        // Paths are relative to the exporter's output folders: records/, icons/, nei-layouts/ and books/.
         Map<String, Object> outputs = new LinkedHashMap<String, Object>();
         if (stages.has(Stages.Stage.DATA)) {
             List<String> files = new ArrayList<String>();
@@ -120,7 +158,14 @@ public final class StageManifest {
             files.add("icons/quest/");
             outputs.put("quests", files);
         }
+        if (stages.has(Stages.Stage.BOOKS) && !failed.containsKey("books")) {
+            List<String> files = new ArrayList<String>();
+            files.add("books/guide/");
+            outputs.put("books", files);
+        }
         root.put("outputs", outputs);
+        if (!failed.isEmpty()) root.put("failed", failed);
+        if (books != null) root.put("books", books);
 
         Map<String, Object> quest = new LinkedHashMap<String, Object>();
         quest.put("questList", Boolean.valueOf(questList));

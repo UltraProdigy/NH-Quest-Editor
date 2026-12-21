@@ -19,7 +19,8 @@ public final class Stages {
         ITEMS("items", true),
         /** Animated quest icons from the quest stack list. */
         QUESTS("quests", true),
-        BOOKS("books", false),
+        /** GuideNH pages, pictures, LaTeX and Mermaid from the guide pack the client ships. */
+        BOOKS("books", true),
         STRUCTURES("structures", false);
 
         public final String id;

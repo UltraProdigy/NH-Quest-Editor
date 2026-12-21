@@ -92,6 +92,9 @@ public final class GtnhCalcOracleMod {
                 }
 
                 boolean client = FMLCommonHandler.instance().getSide().isClient();
+                if (stages.has(Stages.Stage.BOOKS)) {
+                    exportBooks(client);
+                }
                 if (client && stages.has(Stages.Stage.ITEMS)) {
                     exportIconsThenExit(stages, "dev.gtnhplanner.calcoracle.icons.ClientItemStackIconRenderer", "exportQueuedIconsThen", false);
                     return;
@@ -155,6 +158,36 @@ public final class GtnhCalcOracleMod {
             LOG.error("GTNH calculation oracle queued icon export failed.", t);
             FMLCommonHandler.instance().exitJava(2, false);
         }
+    }
+
+    /** The books stage. A failure is recorded in stages.json and the other stages go on. */
+    private static void exportBooks(boolean client) {
+        StageManifest.mark("booksStarted");
+        try {
+            if (!client) throw new IllegalStateException("the books stage needs the client");
+            long deadline = System.currentTimeMillis() + 5L * 60L * 1000L;
+            while (!dev.gtnhplanner.calcoracle.books.GuideBookExporter.pagesLoaded()) {
+                if (System.currentTimeMillis() > deadline) {
+                    LOG.warn("GuideNH has not loaded every guide after 5 minutes; exporting what it has.");
+                    break;
+                }
+                Thread.sleep(1000);
+            }
+            final java.io.File dir = new java.io.File(System.getProperty("gtnh.oracle.booksDir", "books"));
+            java.util.Map<String, Object> info = ClientThread.call(new Callable<java.util.Map<String, Object>>() {
+                @Override
+                public java.util.Map<String, Object> call() throws Exception {
+                    return new dev.gtnhplanner.calcoracle.books.GuideBookExporter(dir).export();
+                }
+            }, 20);
+            StageManifest.books(info);
+            LOG.info("GTNH books stage wrote {}: {}.", dir, info);
+        } catch (Throwable t) {
+            Throwable cause = t instanceof java.util.concurrent.ExecutionException && t.getCause() != null ? t.getCause() : t;
+            LOG.error("GTNH books stage failed: " + cause, cause);
+            StageManifest.failed("books", String.valueOf(cause));
+        }
+        StageManifest.mark("booksFinished");
     }
 
     static boolean isModLoaded(String modId) {

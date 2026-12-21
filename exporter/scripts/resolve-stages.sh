@@ -6,7 +6,7 @@ set -euo pipefail
 set -f
 
 all="data items quests books structures"
-implemented="data items quests"
+implemented="data items quests books"
 spec=$(printf '%s' "${1:-}" | tr '[:upper:],' '[:lower:] ')
 [ -n "${spec// /}" ] || spec=all
 
@@ -54,5 +54,6 @@ echo "not_exported=$(join "${pending[@]-}")"
 echo "data=$(on data)"
 echo "items=$(on items)"
 echo "quests=$(on quests)"
+echo "books=$(on books)"
 echo "data_added=$added"
 echo "complete=$complete"
