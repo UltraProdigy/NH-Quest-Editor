@@ -222,14 +222,12 @@ export interface HostOptions {
   onNavigate?: (s: Screen, push: boolean, back: boolean) => void;
 }
 
-/** Something drawn over screens that takes the mouse first where it `covers` it (screens/neiBar.ts). */
+/** Something drawn over screens that takes the mouse first where it `covers` it (screens/neiOptions.ts). */
 export interface HostOverlay {
   covers(mx: number, my: number): boolean;
   draw(gfx: Gfx, mx: number, my: number): void;
   mouseDown(mx: number, my: number, b: number): void;
   tooltip(mx: number, my: number): Tooltip;
-  /** Close what it has open; whether there was anything. */
-  close(): boolean;
 }
 
 export class Host {
@@ -237,6 +235,10 @@ export class Host {
   gfx: Gfx;
   screen: Screen | null = null;
   overlay: HostOverlay | null = null;
+  /** A key goes here before the screen; `next` gives it to the screen (books.ts's E). */
+  keyHook: (e: KeyboardEvent, next: () => boolean) => boolean = (_e, next) => next();
+  /** Called after each frame is drawn (the tab bar). */
+  onFrame: () => void = () => {};
   /** 0 = auto (half of Minecraft's auto scale), otherwise a fixed GUI scale. */
   scaleSetting = 0;
   scale = 2;
@@ -476,7 +478,7 @@ export class Host {
       if (e.key === 'Alt') e.preventDefault();
       this.invalidate();
       if ((e.target as HTMLElement)?.closest?.('input,textarea,select')) return;
-      if ((this.overlay?.close() && (e.key === 'Escape' || e.key === 'Backspace')) || this.screen?.key(e)) e.preventDefault();
+      if (this.keyHook(e, () => !!this.screen?.key(e))) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => {
       keys.shift = e.shiftKey;
@@ -763,6 +765,7 @@ export class Host {
     g.fillStyle = '#1b1b1f';
     g.fillRect(0, 0, this.canvas.width, this.canvas.height);
     gfx.gradient(0, 0, this.w, this.h, 0xc0101010, 0xd0101010);
+    this.onFrame();
     const s = this.screen;
     if (!s) return;
     if (this.overlay?.covers(this.mx, this.my)) s.draw(gfx, -1, -1);

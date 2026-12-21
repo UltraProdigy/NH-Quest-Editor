@@ -2,7 +2,6 @@
 // (betterquesting.client.gui2.GuiQuestLines).
 
 import { Screen } from '../gui/screen.ts';
-import { openNeiInventory } from '../nei/inventoryScreen.ts';
 import { Transform, Align, Rect, type Panel } from '../gui/core.ts';
 import { staticColor, pulseColor } from '../gui/color.ts';
 import { tex, col, icon, setShowDependencyArrows, showDependencyArrows } from '../gui/theme.ts';
@@ -30,7 +29,6 @@ import { EditsScreen } from './edits.ts';
 import { reviewHooks } from '../review/hooks.ts';
 import { versionQuery, version } from '../version.ts';
 import { pathFor } from '../address.ts';
-import { BOOKS, bookIcon, openBook, shownBooks } from '../books.ts';
 import { CompareScreen } from './compare.ts';
 import { addSideSwitch } from './sideSwitch.ts';
 
@@ -76,12 +74,7 @@ export class QuestLinesScreen extends Screen {
     return this.selectedLine ? stripFormatting(this.selectedLine.name) : '';
   }
 
-  /** The inventory key (E) opens the inventory with NEI's item panel, as it would in game. */
   key(e: KeyboardEvent) {
-    if (!this.popup && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'e') {
-      openNeiInventory(this);
-      return true;
-    }
     // Review mode: B switches between the questbook before and after the pull request.
     if (!this.popup && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'b' && reviewHooks.active()) {
       reviewHooks.toggleBefore();
@@ -108,15 +101,6 @@ export class QuestLinesScreen extends Screen {
     const preOpen = (ui.trayLock && !this.upright()) || firstQuestView;
 
     const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
-
-    // Top-left: the tab switcher.
-    const books: PanelButton = bg.add(
-      new PanelButton(Transform.at(Align.TOP_LEFT, 8, 8, 32, 16), {
-        icon: bookIcon,
-        tooltip: ['Books', `§7${shownBooks().map((id) => BOOKS[id].name).join(', ')}`],
-        onClick: () => this.booksMenu(books),
-      }),
-    );
 
     // Bottom-left: site settings (where the editor's buttons would be) and search.
     bg.add(
@@ -548,21 +532,6 @@ export class QuestLinesScreen extends Screen {
       return m;
     };
     this.openPopup(main());
-  }
-
-  private booksMenu(b: PanelButton) {
-    const ids = shownBooks();
-    const w = Math.max(...ids.map((id) => stringWidth(BOOKS[id].name))) + 36;
-    const t = b.transform;
-    const menu = new PopContextMenu(new Rect(t.x(), t.y() + t.h(), w, ids.length * 16), true, () => this.closePopup());
-    for (const id of ids) {
-      const here = id === 'questbook';
-      menu.addButton(BOOKS[id].name, itemTexture(BOOKS[id].item), here ? null : () => {
-        this.closePopup();
-        openBook(this, id);
-      });
-    }
-    this.openPopup(menu);
   }
 
   private openQuest(q: Quest) {

@@ -3,19 +3,18 @@
 // so one without data shows nowhere.
 
 import type { Screen } from './gui/screen.ts';
-import type { GuiTexture } from './gui/theme.ts';
-import type { ItemRef } from './lib/model.ts';
-import { booksWithData, ROUTES, type BookId, type RouteTable } from './routes.ts';
+import { ROUTES, type BookId, type RouteTable } from './routes.ts';
 import { routeParts } from './address.ts';
 import { version } from './version.ts';
+import { barTabs, bringToFront, TabMemory } from './tabs.ts';
 
-/** Each tab's name and the item that stands for it. */
-export const BOOKS: Record<BookId, { name: string; item: ItemRef }> = {
-  questbook: { name: 'Questbook', item: { id: 'questbook:ItemQuestBook', dmg: 0, n: 1 } },
-  nei: { name: 'NEI', item: { id: 'minecraft:crafting_table', dmg: 0, n: 1 } },
-  guide: { name: 'GuideNH', item: { id: 'guidenh:guide', dmg: 0, n: 1 } },
-  thaumonomicon: { name: 'Thaumonomicon', item: { id: 'Thaumcraft:ItemThaumonomicon', dmg: 0, n: 1 } },
-  lexica: { name: 'Lexica Botania', item: { id: 'Botania:lexicon', dmg: 0, n: 1 } },
+/** Each tab's name, and a shorter one for narrow windows. */
+export const BOOKS: Record<BookId, { name: string; short: string }> = {
+  questbook: { name: 'Questbook', short: 'Quests' },
+  nei: { name: 'NEI', short: 'NEI' },
+  guide: { name: 'GuideNH', short: 'Guide' },
+  thaumonomicon: { name: 'Thaumonomicon', short: 'Thaum' },
+  lexica: { name: 'Lexica Botania', short: 'Lexica' },
 };
 
 /** Opens a tab's first screen over another. */
@@ -24,7 +23,9 @@ const readers: Partial<Record<BookId, Reader>> = {};
 export const installBooks = (r: Partial<Record<BookId, Reader>>) => void Object.assign(readers, r);
 
 /** The tabs the version shown has data and a reader for. */
-export const shownBooks = () => booksWithData(version.list.find((v) => v.id === version.id)?.books).filter((id) => !!readers[id]);
+export const shownBooks = () => barTabs(version.list.find((v) => v.id === version.id)?.books, (id) => !!readers[id]);
+
+export const tabMemory = new TabMemory();
 
 /** The tab a screen belongs to; settings and the like belong to the one they were opened over. */
 export function bookOf(s: Screen | null): BookId {
@@ -37,41 +38,34 @@ export function bookOf(s: Screen | null): BookId {
   return 'questbook';
 }
 
-/** Go to a tab: back to its screen when this one was opened from it (as NEI's E key does), else to its first screen. */
+/** Go to a tab: as it was left when it is open under this screen, else to its first screen. */
 export function openBook(from: Screen, id: BookId) {
-  const host = from.host;
-  let n = 0;
-  for (let s: Screen | null = from; s; s = s.parent, n++) {
-    if (bookOf(s) !== id) continue;
-    while (n-- > 0) host.back();
-    return;
-  }
-  readers[id]?.(from);
+  if (!shownBooks().includes(id)) return;
+  const top = bringToFront(from, bookOf, id);
+  if (top === from) return;
+  if (!top) return readers[id]?.(from);
+  from.host.show(top);
+  top.resumed();
 }
 
-// A book, drawn without a texture so that the button needs no request.
-const BOOK_ART = [
-  ' ########## ',
-  '#ooooooooo# ',
-  '#owwwwwwwo# ',
-  '#owoooowwo# ',
-  '#owwwwwwwo# ',
-  '#owooowwwo# ',
-  '#owwwwwwwo# ',
-  '#ooooooooo# ',
-  '#o######### ',
-  '#owwwwwwww# ',
-  '#oooooooooo#',
-  ' ########## ',
-];
-const INK: Record<string, number> = { '#': 0xff000000, o: 0xffffffff, w: 0xff5c5c5c };
+/** The E key's tab switch: NEI from a book, the last book from NEI. */
+export const eTarget = (s: Screen) => tabMemory.eTarget(bookOf(s), shownBooks());
 
-export const bookIcon: GuiTexture = {
-  draw(gfx, x, y, w, h) {
-    x += Math.trunc((w - 12) / 2);
-    y += Math.trunc((h - 12) / 2);
-    BOOK_ART.forEach((row, j) => {
-      for (let i = 0; i < row.length; i++) if (row[i] !== ' ') gfx.fill(x + i, y + j, 1, 1, INK[row[i]]);
-    });
-  },
-};
+// NEI's search field takes E as a letter while it has the keyboard.
+const typing = (s: Screen) => !!(s as unknown as { overlay?: { focused?: boolean } }).overlay?.focused;
+
+/**
+ * E (without modifiers): in NEI it goes to the last book (before NEI's own handling, which only knows
+ * the screen under it); in a book the screen has it first, then it goes to NEI.
+ */
+export function eKey(s: Screen, next: () => boolean): boolean {
+  if (bookOf(s) === 'nei') {
+    if (typing(s)) return next();
+    openBook(s, eTarget(s));
+    return true;
+  }
+  if (next()) return true;
+  if (s.popup) return false;
+  openBook(s, 'nei');
+  return true;
+}

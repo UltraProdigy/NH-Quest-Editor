@@ -32,8 +32,9 @@ import { startReview } from './review/session.ts';
 import { installTouchBar } from './touchbar.ts';
 import { currentRoute, addressFor, showsRoute, normRoute, routeParts, previewMode } from './address.ts';
 import type { Page } from './routes.ts';
-import { installBooks } from './books.ts';
-import { NeiBar } from './screens/neiBar.ts';
+import { installBooks, bookOf, eKey, tabMemory } from './books.ts';
+import { NeiOptions } from './screens/neiOptions.ts';
+import { installTabBar } from './tabBar.ts';
 import { watchLoading, installPreview, PREVIEW_SCALE } from './preview.ts';
 
 const SITE_TITLE = 'GTNH Questbook';
@@ -91,6 +92,7 @@ async function start() {
       const hash = s.route();
       const title = s.title();
       document.title = title ? `${title} · ${siteTitle}` : siteTitle;
+      tabMemory.seen(bookOf(s));
       touchBar?.update();
       if (followingHistory) return;
       if (back && depth() > 0) {
@@ -200,7 +202,12 @@ async function start() {
   };
 
   installBooks({ questbook: (from) => host.show(new QuestLinesScreen(from)), nei: openNeiInventory });
-  if (!previewMode) host.overlay = new NeiBar(host);
+  if (!previewMode) {
+    host.overlay = new NeiOptions(host);
+    installTabBar(host);
+  }
+  host.keyHook = (e, next) =>
+    host.screen && e.key.toLowerCase() === 'e' && !e.ctrlKey && !e.metaKey && !e.altKey ? eKey(host.screen, next) : next();
 
   /** The quest map, to open another screen over. */
   const map = (lineId?: string) => {

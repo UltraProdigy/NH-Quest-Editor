@@ -24,6 +24,33 @@ body {
   -webkit-touch-callout: none;
 }
 
+/* Tab bar (tabBar.ts): a strip of its own above the GUI. */
+#app {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+}
+
+#app > #gui {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+}
+
+#tabs {
+  flex: 0 0 auto;
+  display: block;
+  width: 100%;
+  image-rendering: pixelated;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 #status {
   position: fixed;
   inset: 0;
@@ -39,7 +66,8 @@ body.touch {
   flex-direction: row;
 }
 
-body.touch #gui {
+body.touch #gui,
+body.touch #app {
   flex: 1 1 auto;
   min-width: 0;
   width: auto;
@@ -64,7 +92,8 @@ body.touch #gui {
   body.touch {
     flex-direction: column;
   }
-  body.touch #gui {
+  body.touch #gui,
+  body.touch #app {
     width: 100vw;
     height: auto;
     min-height: 0;

@@ -1,11 +1,11 @@
 // The touch bar: buttons for what a keyboard and a right mouse button do, on phones and tablets.
-// Back (Backspace), the inventory key E (between the questbook and NEI's item list) and a right
+// Back (Backspace), the inventory key E (between NEI and the last book looked at) and a right
 // click for the next tap (an item's usages, the quest menu). It shows once the screen is touched,
 // in a strip of its own beside the GUI (at the right in landscape, at the bottom in portrait), so
 // it never covers anything.
 
 import { touchInput, type Host, type Screen } from './gui/screen.ts';
-import { bookOf, openBook } from './books.ts';
+import { BOOKS, bookOf, eKey, eTarget } from './books.ts';
 
 const svg = (body: string) =>
   `<svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" shape-rendering="crispEdges" fill="currentColor">${body}</svg>`;
@@ -55,7 +55,6 @@ export function installTouchBar(host: Host) {
     const s = screen();
     if (!s) return;
     leaveField();
-    if (host.overlay?.close()) return host.invalidate();
     if (s.popup) s.closePopup();
     else if (!press(s, 'Backspace')) host.back();
     host.invalidate();
@@ -65,7 +64,7 @@ export function installTouchBar(host: Host) {
     if (!s) return;
     leaveField();
     if (s.popup) s.closePopup();
-    if (!press(s, 'e')) openBook(s, isNei(s) ? 'questbook' : 'nei');
+    eKey(s, () => press(s, 'e'));
     host.invalidate();
   });
   right.addEventListener('click', () => {
@@ -77,7 +76,7 @@ export function installTouchBar(host: Host) {
     const s = screen();
     const inNei = isNei(s);
     nei.innerHTML = inNei ? ICONS.book : ICONS.items;
-    const label = inNei ? 'Questbook (E)' : 'Items (E)';
+    const label = inNei ? `${s ? BOOKS[eTarget(s)].name : 'Questbook'} (E)` : 'Items (E)';
     nei.title = label;
     nei.setAttribute('aria-label', label);
     back.disabled = !s?.parent && !s?.popup;
