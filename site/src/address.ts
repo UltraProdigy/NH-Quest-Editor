@@ -3,19 +3,12 @@
 // version and review in the query. Paths reach the server, which lets the Worker give recipe links
 // a preview picture. Old links with the route in the hash still open, and get the path form.
 
-import { matchPath, pathOf, safeDecode } from './routes.ts';
+import { matchPath, normRoute, pathOf, routeParts, safeDecode } from './routes.ts';
+
+export { normRoute, routeParts };
 
 /** Opened by the server's headless browser to take a link preview picture (src/preview.ts). */
 export const previewMode = new URLSearchParams(location.search).has('preview');
-
-/** A route with empty parts dropped ("#//item" -> "#/item"), as the address carries it. */
-export const normRoute = (route: string) => '#/' + route.replace(/^#?\/?/, '').split('/').filter(Boolean).join('/');
-
-/** A route's page name and the (decoded) parts after it. */
-export function routeParts(route: string): { page: string; args: string[] } {
-  const [page = '', ...args] = normRoute(route).slice(2).split('/').map(safeDecode);
-  return { page, args };
-}
 
 /** The route the address names. */
 export function currentRoute(): string {

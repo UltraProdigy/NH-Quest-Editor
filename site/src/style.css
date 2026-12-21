@@ -136,3 +136,25 @@ body.touch #app {
   color: #1b1b1f;
   background: #ffcc33;
 }
+
+/* The share button's fallback (tabBar.ts): the link, selected, under the bar's right end. */
+#share {
+  position: fixed;
+  right: 4px;
+  z-index: 5;
+  padding: 3px;
+  background: #100010f0;
+  border: 2px solid #5000ff50;
+  outline: 1px solid #100010;
+}
+
+#share input {
+  width: min(28em, calc(100vw - 24px));
+  font: 13px monospace;
+  color: #fff;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  user-select: text;
+  -webkit-user-select: text;
+}

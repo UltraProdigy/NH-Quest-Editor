@@ -79,10 +79,13 @@ export interface PlacedTab {
   label: string;
 }
 
-/** Tabs side by side from the left, in `scale`; short names, then a smaller scale, when they don't fit. */
-export function fitTabs(labels: readonly TabLabel[], width: number, scale: number, textWidth: (s: string) => number, pad = 5) {
+/**
+ * Tabs side by side from the left, in `scale`; short names, then a smaller scale, when they don't fit.
+ * `reserve` GUI pixels at the right are kept free (the share button).
+ */
+export function fitTabs(labels: readonly TabLabel[], width: number, scale: number, textWidth: (s: string) => number, pad = 5, reserve = 0) {
   for (let k = scale; ; k--) {
-    const avail = Math.floor(width / k);
+    const avail = Math.floor(width / k) - reserve;
     for (const short of [false, true]) {
       let x = 0;
       const tabs: PlacedTab[] = labels.map((l) => {

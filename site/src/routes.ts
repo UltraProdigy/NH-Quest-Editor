@@ -53,6 +53,15 @@ export function safeDecode(s: string) {
 /** encodeURIComponent, but keeping what a path can carry as it is (item keys' ":" and "@"). */
 export const pathPart = (s: string) => encodeURIComponent(s).replace(/%3A/g, ':').replace(/%40/g, '@');
 
+/** A route with empty parts dropped ("#//item" -> "#/item"), as the address carries it. */
+export const normRoute = (route: string) => '#/' + route.replace(/^#?\/?/, '').split('/').filter(Boolean).join('/');
+
+/** A route's page name and the (decoded) parts after it. */
+export function routeParts(route: string): { page: string; args: string[] } {
+  const [page = '', ...args] = normRoute(route).slice(2).split('/').map(safeDecode);
+  return { page, args };
+}
+
 const split = (path: string) => path.split('/').filter(Boolean);
 
 /**
