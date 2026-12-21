@@ -21,6 +21,7 @@ import type { NeiTooltips } from './model.ts';
 import { Btn, type Rect, inside, neiButton, hotkeyLines, LINESPACE } from './draw.ts';
 import type { RecipeMode } from './recipeScreen.ts';
 import { BookmarkPanel, bookmarksHidden, toggleBookmarks, toggleItem } from './bookmarks.ts';
+import { fullLayout, type FullLayout } from './fullscreen.ts';
 
 /** Open an item's recipes or usages; `rid` focuses a recipe saved with a bookmark. */
 export type PanelOpen = (key: string, mode: RecipeMode, rid?: string) => void;
@@ -277,10 +278,13 @@ export class ItemPanelOverlay {
   private history: Rect | null = null;
   private historyColumns = 0;
   private laidOutHistory = -1;
+  /** The fullscreen item list's layout, while it is on. */
+  private full: FullLayout | null = null;
 
   readonly bookmarkPanel: BookmarkPanel;
 
-  constructor(private open: PanelOpen) {
+  /** `toggleFull` turns the bookmarks button into the fullscreen toggle (the item list's). */
+  constructor(private open: PanelOpen, private toggleFull?: () => void) {
     this.bookmarkPanel = new BookmarkPanel((key, mode, rid) => this.open(key, mode, rid));
     void loadList().then(() => {
       void loadTooltips();
@@ -288,30 +292,36 @@ export class ItemPanelOverlay {
     });
   }
 
-  /** LayoutManager.layout for a screen of W x H around `gui`; `blocked` are areas no slot may cover. */
-  layout(W: number, H: number, gui: GuiArea, blocked: Rect[] = []) {
+  /**
+   * LayoutManager.layout for a screen of W x H around `gui`; `blocked` are areas no slot may cover.
+   * `full`: the panel takes the screen (no GUI, no bookmarks) and the quantity widget joins the search's row.
+   */
+  layout(W: number, H: number, gui: GuiArea, blocked: Rect[] = [], full = false) {
     this.W = W;
     this.H = H;
     this.gui = gui;
-    this.blocked = [gui, ...blocked];
+    this.full = full ? fullLayout(W, H) : null;
+    this.blocked = full ? [] : [gui, ...blocked];
+    this.bookmarkPanel.off = full;
     // ItemPanel.calculateBounds (no extra padding configured).
     const maxWidth = Math.trunc((W - 176) / 2) - PADDING * 2;
     const maxHeight = H - PADDING * 2;
     const freeSpace = Math.trunc((W - gui.w) / 2) - PADDING * 2;
-    const width = Math.max(SLOT, Math.trunc(Math.min(freeSpace, maxWidth) / SLOT) * SLOT);
-    const height = Math.max(SLOT, maxHeight);
-    this.panel = { x: W - width - PADDING, y: PADDING, w: width, h: height };
+    const width = this.full ? this.full.panel.w : Math.max(SLOT, Math.trunc(Math.min(freeSpace, maxWidth) / SLOT) * SLOT);
+    const height = this.full ? this.full.panel.h : Math.max(SLOT, maxHeight);
+    this.panel = this.full ? this.full.panel : { x: W - width - PADDING, y: PADDING, w: width, h: height };
     // Header: page buttons (16 high) and 2 px; footer: the quantity widget and 2 px, and above it
     // the history panel once something was looked up (ItemPanel.resizeFooter).
     const header = 16 + 2;
-    let footer = BUTTON_SIZE + PADDING;
+    const qh = this.full ? 0 : BUTTON_SIZE;
+    let footer = this.full ? 0 : BUTTON_SIZE + PADDING;
     this.laidOutHistory = state.history.length;
     this.historyColumns = Math.trunc(width / SLOT);
     const historyRows = this.historyColumns ? Math.min(Math.ceil(state.history.length / this.historyColumns), HISTORY_ROWS) : 0;
     this.history = null;
     if (historyRows > 0) {
       const hh = 8 + SLOT * historyRows;
-      this.history = { x: this.panel.x, y: this.panel.y + height - BUTTON_SIZE - hh, w: width, h: hh };
+      this.history = { x: this.panel.x, y: this.panel.y + height - qh - hh, w: width, h: hh };
       footer += hh;
     }
     this.grid = { x: this.panel.x, y: this.panel.y + header, w: width, h: Math.max(0, height - header - footer) };
@@ -349,12 +359,13 @@ export class ItemPanelOverlay {
 
   /** LayoutStyleMinecraft.getSearchFieldArea with the search widget centred. */
   private searchArea(): Rect {
+    if (this.full) return this.full.search;
     const w = Math.min(this.gui.w, 176) - MARGIN * 2;
     return { x: Math.trunc((this.W - w) / 2), y: this.H - BUTTON_SIZE - MARGIN, w, h: BUTTON_SIZE };
   }
   /** The quantity widget: "-" and "+" buttons around the field, the panel's width. */
   private quantityArea(): { less: Rect; more: Rect; field: Rect } {
-    const p = this.panel;
+    const p = this.full ? this.full.quantity : this.panel;
     const y = p.y + p.h - BUTTON_SIZE;
     const less = { x: p.x, y, w: BUTTON_SIZE, h: BUTTON_SIZE };
     const more = { x: p.x + p.w - BUTTON_SIZE, y, w: BUTTON_SIZE, h: BUTTON_SIZE };
@@ -368,13 +379,13 @@ export class ItemPanelOverlay {
   }
   /** The subsets dropdown on top (shown when the GUI leaves more than 20 px above it). */
   private subsets(): Rect | null {
-    if (this.gui.y <= 20) return null;
+    if (this.full || this.gui.y <= 20) return null;
     return { x: Math.trunc((this.W - 150) / 2), y: MARGIN, w: 150, h: 16 };
   }
 
   /** Lay out again when the history panel appears or grows a row. */
   private ensureLayout() {
-    if (this.laidOutHistory !== state.history.length && this.W) this.layout(this.W, this.H, this.gui, this.blocked.slice(1));
+    if (this.laidOutHistory !== state.history.length && this.W) this.layout(this.W, this.H, this.gui, this.blocked.slice(1), !!this.full);
   }
 
   /** The history panel's slots: as many items as fit, from its top left, 4 px under its line. */
@@ -461,7 +472,7 @@ export class ItemPanelOverlay {
 
     // Bottom left: options (recipe mode icon) and bookmarks (shown or hidden icon).
     this.iconButton(gfx, this.options(), 32, mx, my);
-    this.iconButton(gfx, this.bookmarks(), bookmarksHidden() ? 0 : 16, mx, my);
+    this.iconButton(gfx, this.bookmarks(), this.full || bookmarksHidden() ? 0 : 16, mx, my);
     this.bookmarkPanel.draw(gfx, mx, my);
     const sub = this.subsets();
     if (sub) {
@@ -543,7 +554,7 @@ export class ItemPanelOverlay {
     return (
       inside(this.panel, mx, my) || inside(this.searchArea(), mx, my) || inside(this.options(), mx, my) ||
       inside(this.bookmarks(), mx, my) || (!!this.subsets() && inside(this.subsets()!, mx, my)) ||
-      this.bookmarkPanel.contains(mx, my)
+      this.bookmarkPanel.contains(mx, my) || (!!this.full && inside(this.full.quantity, mx, my))
     );
   }
 
@@ -559,7 +570,8 @@ export class ItemPanelOverlay {
       return true;
     }
     if (b === 0 && inside(this.bookmarks(), mx, my)) {
-      toggleBookmarks();
+      if (this.toggleFull) this.toggleFull();
+      else toggleBookmarks();
       return true;
     }
     if (this.bookmarkPanel.mouseDown(mx, my, b)) return true;
@@ -652,7 +664,8 @@ export class ItemPanelOverlay {
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     if (k === 'b') {
-      toggleBookmarks();
+      // The bookmarks are away while the list is fullscreen: B would change what can't be seen.
+      if (!this.full) toggleBookmarks();
       return true;
     }
     if (e.key.toLowerCase() === 'f') {
@@ -793,7 +806,10 @@ export class ItemPanelOverlay {
     const b = this.pageButtons();
     if (itemList()?.groups.length && shownItems().items.length && inside(b.groups, mx, my)) return ['Collapse/Expand All Collapsible Items'];
     if (inside(this.options(), mx, my)) return ['NEI Options', '§7Only in game'];
-    if (inside(this.bookmarks(), mx, my)) return ['Toggle visibility of the Bookmark Panel'];
+    if (inside(this.bookmarks(), mx, my)) {
+      if (!this.toggleFull) return ['Toggle visibility of the Bookmark Panel'];
+      return this.full ? ['Show the inventory and bookmarks'] : ['Fullscreen item list', '§7B hides the bookmarks'];
+    }
     const sub = this.subsets();
     if (sub && inside(sub, mx, my)) return ['Item Subsets', '§7Only in game'];
     return null;

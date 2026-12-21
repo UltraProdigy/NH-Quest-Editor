@@ -584,8 +584,11 @@ export class BookmarkPanel {
     return ui.generated;
   }
 
+  /** Hidden by the fullscreen item list, whatever B says. */
+  off = false;
+
   private get visible() {
-    return !store.hidden && this.perPage > 0;
+    return !this.off && !store.hidden && this.perPage > 0;
   }
 
   private numPages() {
