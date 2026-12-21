@@ -35,6 +35,7 @@ import { ItemPanelOverlay, addToHistory, bookmarkHotkeys } from './itemPanel.ts'
 import { toggleItem, toggleRecipe, recipeAmount, recipeIdOf, parseRecipeId, type RecipeStack } from './bookmarks.ts';
 import { neiGui } from '../version.ts';
 import { previewMode } from '../address.ts';
+import { previewHeight, previewGap } from '../previewSize.ts';
 
 export type RecipeMode = 'recipe' | 'usage';
 
@@ -150,19 +151,25 @@ export class RecipeScreen extends Screen {
       this.gt = Math.max(22 - 3 + TAB, Math.floor((H - this.ySize) / 2));
     }
     this.paginate();
-    // Link preview pictures: a handler whose recipes fit on one page gets a window just tall enough.
-    if (previewMode && this.pages.length === 1) this.fitToPage();
+    // Link preview pictures: a window just tall enough for the page shown.
+    if (previewMode) this.fitToPage();
     this.layoutOverlay();
   }
 
   private fitToPage() {
     const h = this.handler();
-    if (!h) return;
-    const used = this.pages[0].reduce((n, r) => n + recipeHeight(h, null, r) + h.yShift, 0);
-    const y = Math.max(166, Math.min(this.ySize, used + this.ySize - this.container().h + 8));
+    const page = this.pages[this.page];
+    if (!h || !page) return;
+    const used = page.reduce((n, r) => n + recipeHeight(h, null, r) + h.yShift, 0);
+    const y = previewHeight(used, this.ySize, this.ySize - this.container().h);
     this.gt += Math.trunc((this.ySize - y) / 2);
     this.ySize = y;
-    this.paginate();
+    if (this.pages.length === 1) return this.paginate();
+    // Paginating again at this height would move recipes to other pages: only the spacing follows.
+    if (this.modern && h.multiple !== false && this.gaps[this.page].gap > 0) {
+      const gap = previewGap(this.container().h, used, page.length);
+      this.gaps[this.page] = { top: gap, gap };
+    }
   }
 
   /**

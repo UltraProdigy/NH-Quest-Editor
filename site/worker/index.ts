@@ -36,8 +36,9 @@ interface Env {
 const bucket = (env: Env) => previewsIn(env.DATA as unknown as Bucket, env.PREVIEW_ROOT);
 
 /**
- * The size the site is opened at, at GUI scale 2: 480x440 GUI pixels for recipes (the tallest
- * recipe window); a 16:9 screen for quests, whose window fills it.
+ * The size the site is opened at, at GUI scale 2: 480x440 GUI pixels for recipes, room for the
+ * tallest recipe window (the picture is cut to the window, sized to its page: src/previewSize.ts);
+ * a 16:9 screen for quests, whose window fills it.
  */
 const VIEWPORT = { recipe: { width: 960, height: 880 }, quest: { width: 1280, height: 720 } };
 /** How long a link-preview app's page request waits for a new picture. */
