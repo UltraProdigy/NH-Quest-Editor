@@ -13,9 +13,10 @@ name: Export game data
 # downloads, the quests from the modpack's tag, published to the "game-data-<version>" release.
 #
 # "stages" picks what the exporter does: data (recipes and NEI), items (item and fluid icons; needs
-# data), quests (animated quest icons), books and structures (no exporter yet). The run writes
-# stages.json to the results saying what it holds. A partial run publishes only its stages' assets
-# ("<stage>.*"); the site build takes the other stages from the full export (site/scripts/game-data.ts).
+# data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships) and
+# structures (no exporter yet). The run writes stages.json to the results saying what it holds. A partial
+# run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
+# export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs.
 
 on:
   workflow_call:
@@ -270,6 +271,23 @@ jobs:
           mv "$pack" "$WORK/client"
           echo "client_unpacked $(date +%s)" >> "$WORK/out/timings.txt"
 
+      - name: Check the guide pack
+        # The modpack's config release puts the newest GTNH-Guide-Pack here; it's never downloaded separately.
+        # A books-only run stops here without it; any other run goes on and the books stage fails.
+        if: steps.stages.outputs.books == 'true'
+        env:
+          RUN: ${{ steps.stages.outputs.run }}
+        run: |
+          zip="$WORK/client/.minecraft/config/guidenh/DefaultGuide.zip"
+          if [ ! -f "$zip" ]; then
+            echo "::error title=No guide pack::The client has no config/guidenh/DefaultGuide.zip, so the books stage can't run."
+            if [ "$RUN" = books ]; then exit 1; fi
+            exit 0
+          fi
+          version=$(unzip -p "$zip" pack.mcmeta | jq -r '.gtnh_resource_pack_updater.pack_version // "unknown"' || echo unknown)
+          guidenh=$(ls "$WORK/client/.minecraft/mods" | grep -i '^guidenh' || echo "not found")
+          echo "Guide pack: $version ($(du -h "$zip" | cut -f1)), GuideNH: $guidenh" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Install headless dependencies
         run: |
           sudo apt-get update
@@ -305,6 +323,7 @@ jobs:
           DATA: ${{ steps.stages.outputs.data }}
           ITEMS: ${{ steps.stages.outputs.items }}
           QUESTS: ${{ steps.stages.outputs.quests }}
+          BOOKS: ${{ steps.stages.outputs.books }}
           VERSION: ${{ inputs.version }}
           ICON_SIZE: ${{ inputs.icon_size }}
           ICON_RENDERER: ${{ inputs.icon_renderer }}
@@ -347,6 +366,9 @@ jobs:
           fi
           if [ "$QUESTS" = "true" ]; then
             args+=(--jvm-arg "-Dgtnh.oracle.questStacks=$WORK/quest-stacks.jsonl")
+          fi
+          if [ "$BOOKS" = "true" ]; then
+            args+=(--jvm-arg "-Dgtnh.oracle.booksDir=$WORK/oracle/books")
           fi
           prism-bootstrap . \
             --platform linux \
@@ -426,6 +448,7 @@ jobs:
             milestone export_written 'GTNH calculation oracle export wrote'
             milestone quest_icons_started 'GTNH quest stack icons started'
             milestone icons_finished 'GTNH calculation oracle icon export finished'
+            milestone books_written 'GTNH books stage wrote'
           fi
           start=$(awk '$1=="game_launch"{print $2}' "$out/timings.txt")
           {
@@ -454,6 +477,7 @@ jobs:
             echo "| Icon dir size | $(du -sh "$WORK/oracle/icons" 2>/dev/null | cut -f1) |"
             echo "| NEI layout files | $(find "$WORK/oracle/nei-layouts" -type f 2>/dev/null | wc -l) |"
             echo "| Export JSON size | $(du -ch "$WORK"/oracle/records/*.json 2>/dev/null | tail -n1 | cut -f1) |"
+            echo "| Guide files | $(find "$WORK/oracle/books" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books" 2>/dev/null | cut -f1)) |"
             echo "| Crash reports | $(ls "$WORK/client/.minecraft/crash-reports" 2>/dev/null | wc -l) |"
             echo "| Peak disk used | $(df -h / | awk 'NR==2{print $3}') |"
             if [ -f "$out/stages.json" ]; then
@@ -585,6 +609,9 @@ jobs:
             # A data-only run: NEI layouts and no icons, as its stages.json says.
             tar -C "$WORK/oracle" -czf "$WORK/icons-full.tar.gz" icons nei-layouts
           fi
+          if [ -f "$WORK/oracle/books/guide/guide.json" ]; then
+            tar -C "$WORK/oracle" -czf "$WORK/books.guide.tar.gz" books/guide
+          fi
           rm -f "$out/client.log"
           ls -la "$out"
 
@@ -605,13 +632,28 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload guide
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: export-books
+          path: ${{ env.WORK }}/books.guide.tar.gz
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Fail if no export was produced
         if: always()
         env:
           DATA: ${{ steps.stages.outputs.data }}
           RUN: ${{ steps.stages.outputs.run }}
           COMPLETE: ${{ steps.stages.outputs.complete }}
+          BOOKS: ${{ steps.stages.outputs.books }}
         run: |
+          if [ "$BOOKS" = true ] && [ ! -f "$WORK/books.guide.tar.gz" ]; then
+            reason=$(jq -r '.failed.books // "no books output"' "$WORK/out/stages.json" 2>/dev/null || echo "no stages.json")
+            # Loud, but a full run still publishes its other stages; the site keeps the last published guide.
+            echo "::error title=Books stage failed::$reason"
+          fi
           if [ "$DATA" != "false" ] && ! ls "$WORK"/oracle/records/*.json >/dev/null 2>&1; then
             echo "::error title=No export::The game exited without writing an export (exit code ${{ steps.run.outputs.exit_code }})."
             exit 1
@@ -676,6 +718,26 @@ jobs:
             sleep "$wait"
           done
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$WORK/books.guide.tar.gz" ]; then
+            # Books aren't in the full export's own assets: "books.*" as a partial run publishes them, marker last.
+            dir="$WORK/stage-assets"
+            mkdir -p "$dir"
+            cp "$WORK/books.guide.tar.gz" "$dir/"
+            digests=$(cd "$dir" && sha256sum books.guide.tar.gz | jq -Rn '[inputs | split("  ") | {(.[1]): "sha256:\(.[0])"}] | add')
+            jq --argjson files "$digests" '. + {files: $files}' "$WORK/out/stages.json" > "$dir/books.stages.json"
+            for wait in 30 60 0; do
+              if (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber books.guide.tar.gz &&
+                gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber books.stages.json); then
+                echo "Published books.guide.tar.gz and books.stages.json to $release" >> "$GITHUB_STEP_SUMMARY"
+                break
+              fi
+              if [ "$wait" = 0 ]; then
+                echo "::error title=Books publish failed::Could not publish the guide to $release."
+                exit 1
+              fi
+              sleep "$wait"
+            done
+          fi
 
       - name: Publish stages to the game-data release
         # Replaces only this run's stages' assets ("<stage>.*"), each stage's stages.json last with
@@ -688,6 +750,7 @@ jobs:
           DATA: ${{ steps.stages.outputs.data }}
           ITEMS: ${{ steps.stages.outputs.items }}
           QUESTS: ${{ steps.stages.outputs.quests }}
+          BOOKS: ${{ steps.stages.outputs.books }}
         run: |
           tag=$(cat "$WORK/out/daily-tag.txt")
           release=${RELEASE:?}
@@ -712,6 +775,11 @@ jobs:
             tar -C "$WORK/oracle" -czf "$dir/$s.icons.tar.gz" icons
             stages+=("$s")
           done
+          if [ "$BOOKS" = true ]; then
+            test -f "$WORK/books.guide.tar.gz" || { echo "::error title=No guide::The books stage wrote no guide."; exit 1; }
+            cp "$WORK/books.guide.tar.gz" "$dir/books.guide.tar.gz"
+            stages+=(books)
+          fi
           if [[ "$release" == dev-* ]] && ! found=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release" --jq .id 2>&1); then
             # A dev release can hold stages alone; the rest comes from production's.
             [[ "$found" == *"HTTP 404"* ]] || { echo "$found" >&2; exit 1; }
@@ -721,6 +789,8 @@ jobs:
           for s in "${stages[@]}"; do
             if [ "$s" = data ]; then
               files=(data.export.json.gz data.nei-layouts.tar.gz data.gui-textures.tar.gz)
+            elif [ "$s" = books ]; then
+              files=(books.guide.tar.gz)
             else
               files=("$s.icons.tar.gz")
             fi
