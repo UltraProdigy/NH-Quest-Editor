@@ -16,6 +16,7 @@ import { CompareScreen, compareUi } from './compare.ts';
 import { reviewHooks } from '../review/hooks.ts';
 import { PopContextMenu } from '../gui/popup.ts';
 import { bookOf } from '../books.ts';
+import { compareStart } from '../tabs.ts';
 import { version, isSnapshot, isDevSite, canChange, versionLabel, switchVersion } from '../version.ts';
 
 const STATES: [QuestState, string][] = [
@@ -66,7 +67,7 @@ export class SettingsScreen extends Screen {
         },
       ).tooltipLines = ['The latest daily build, or a saved stable', 'version (view only).'];
       row(() => (version.vs && reviewHooks.active() ? `Comparing: ${reviewHooks.label()}...` : 'Compare versions...'), () => {
-        if (!questbook) compareUi.tab = 'recipes';
+        compareStart(compareUi, bookOf(this.parent));
         this.host.show(new CompareScreen(this));
       }).tooltipLines = [
         'What changed in the quests and NEI recipes',

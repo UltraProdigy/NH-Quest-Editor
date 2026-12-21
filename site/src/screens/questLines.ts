@@ -29,7 +29,8 @@ import { EditsScreen } from './edits.ts';
 import { reviewHooks } from '../review/hooks.ts';
 import { versionQuery, version } from '../version.ts';
 import { pathFor } from '../address.ts';
-import { CompareScreen } from './compare.ts';
+import { CompareScreen, compareUi } from './compare.ts';
+import { compareStart } from '../tabs.ts';
 import { addSideSwitch } from './sideSwitch.ts';
 
 const GRAY = staticColor(0xff444444);
@@ -138,7 +139,10 @@ export class QuestLinesScreen extends Screen {
         tooltip: version.vs && reviewHooks.active()
           ? [`Comparing ${reviewHooks.label()}`, '§7Every change in the quests and NEI recipes']
           : ['Compare versions', '§7What changed in the quests and NEI recipes', '§7between two versions'],
-        onClick: () => this.host.show(new CompareScreen(this)),
+        onClick: () => {
+          compareStart(compareUi, 'questbook');
+          this.host.show(new CompareScreen(this));
+        },
       }),
     );
     // In edit mode: BetterQuesting's editor buttons (quest lines and the designer), and the

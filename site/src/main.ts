@@ -31,6 +31,7 @@ import { installReview } from './review/install.ts';
 import { startReview } from './review/session.ts';
 import { installTouchBar } from './touchbar.ts';
 import { currentRoute, addressFor, showsRoute, normRoute, routeParts, previewMode } from './address.ts';
+import { neiPageUnder, type HistoryState } from './tabs.ts';
 import type { Page } from './routes.ts';
 import { installBooks, bookOf, eKey, tabMemory } from './books.ts';
 import { NeiOptions } from './screens/neiOptions.ts';
@@ -79,7 +80,9 @@ async function start() {
   // Browser history follows the screens: opening a screen adds an entry, and closing it goes back
   // one, so the phone's back gesture and the site's own back buttons agree. Each entry the site
   // added counts how deep it is (history.state.depth); the first one is 0.
-  const depth = () => (history.state as { depth?: number } | null)?.depth ?? 0;
+  const depth = () => (history.state as Partial<HistoryState> | null)?.depth ?? 0;
+  // The screen under it is kept too, so a reload of settings opened over a recipe reopens that recipe.
+  const entry = (s: Screen | null, d: number): HistoryState => ({ depth: d, under: s?.parent ? normRoute(s.parent.route()) : undefined });
   /** Set while the site goes back in the history itself, until the browser reports it. */
   let ownBack = false;
   /** Screens closed in this task (one Escape may close several): one step back for them all. */
@@ -108,8 +111,8 @@ async function start() {
         return;
       }
       if (!showsRoute(hash)) {
-        if (push) history.pushState({ depth: depth() + 1 }, '', addressFor(hash));
-        else history.replaceState({ depth: depth() }, '', addressFor(hash));
+        if (push) history.pushState(entry(s, depth() + 1), '', addressFor(hash));
+        else history.replaceState(entry(s, depth()), '', addressFor(hash));
       }
     },
   });
@@ -275,7 +278,15 @@ async function start() {
       host.show(new CompareScreen(map()), false);
       return true;
     },
-    settings: ([arg]) => {
+    settings: async ([arg]) => {
+      const under = arg === 'nei' ? neiPageUnder(history.state) : null;
+      if (under) {
+        const { page, args } = routeParts(under);
+        if ((await pages[page as Page](args)) && host.screen) {
+          host.show(new SettingsScreen(host.screen), false);
+          return true;
+        }
+      }
       host.show(new SettingsScreen(arg === 'nei' ? inventory() : map()), false);
       return true;
     },
@@ -290,7 +301,7 @@ async function start() {
       // Our own step back: the screen is shown already; the entry may name it differently.
       ownBack = false;
       const hash = host.screen?.route();
-      if (hash && !showsRoute(hash)) history.replaceState({ depth: depth() }, '', addressFor(hash));
+      if (hash && !showsRoute(hash)) history.replaceState(entry(host.screen, depth()), '', addressFor(hash));
       return;
     }
     // The browser's back button: when the entry is a screen we came from, close back to it so it

@@ -1,7 +1,7 @@
 // The tab bar's rules, free of the browser: which tabs it lists, where E goes, how a tab is brought
 // back to the front, and how the tabs fit the window.
 
-import { booksWithData, type BookId } from './routes.ts';
+import { booksWithData, ROUTES, type BookId, type RouteTable } from './routes.ts';
 
 /** The tabs the bar lists: those with data for the version shown and a reader on the site. */
 export const barTabs = (listed: readonly string[] | undefined, hasReader: (id: BookId) => boolean) => booksWithData(listed).filter(hasReader);
@@ -17,6 +17,34 @@ export class TabMemory {
     if (now !== 'nei') return 'nei';
     return shown.includes(this.last) ? this.last : 'questbook';
   }
+}
+
+/**
+ * Sets the tab compare opens on: NEI's recipes when opened from NEI. Opened from elsewhere it keeps
+ * the tab last picked there, which is the quests again if NEI chose the tab since.
+ */
+export function compareStart(ui: { tab: string; byNei?: boolean }, from: BookId) {
+  if (from === 'nei') {
+    ui.tab = 'recipes';
+    ui.byNei = true;
+  } else if (ui.byNei) {
+    ui.tab = 'quests';
+    ui.byNei = false;
+  }
+}
+
+/** A history entry's state: how deep it is, and the route of the screen under it. */
+export interface HistoryState {
+  depth: number;
+  under?: string;
+}
+
+/** The NEI page (a recipe or usage route) an entry's screen was opened over, to reopen it under settings on a reload. */
+export function neiPageUnder(state: unknown, table: RouteTable = ROUTES): string | null {
+  const under = (state as Partial<HistoryState> | null)?.under;
+  if (typeof under !== 'string' || !under.startsWith('#/')) return null;
+  const page = under.slice(2).split('/')[0];
+  return page !== 'nei' && Object.hasOwn(table, page) && table[page].book === 'nei' && under.split('/').length > 2 ? under : null;
 }
 
 interface Linked {

@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { barTabs, bringToFront, fitTabs, TabMemory } from '../src/tabs.ts';
+import { barTabs, bringToFront, fitTabs, TabMemory, compareStart, neiPageUnder } from '../src/tabs.ts';
 import { booksWithData, BOOK_IDS, type BookId } from '../src/routes.ts';
 
 test('the bar lists exactly the tabs with data', () => {
@@ -76,4 +76,32 @@ test('tabs fit narrow windows with short names, then a smaller scale', () => {
   assert.deepEqual([narrow.scale, narrow.tabs.map((t) => t.label)], [2, ['Quests', 'NEI']]);
   const tiny = fitTabs(labels, 60, 3, w);
   assert.equal(tiny.scale, 1);
+});
+
+test('compare starts on recipes only when opened from NEI', () => {
+  const ui = { tab: 'quests', byNei: false };
+  compareStart(ui, 'questbook');
+  assert.equal(ui.tab, 'quests');
+  compareStart(ui, 'nei');
+  assert.equal(ui.tab, 'recipes');
+  compareStart(ui, 'questbook');
+  assert.equal(ui.tab, 'quests');
+  // A tab picked in compare is kept when it is opened again from the questbook.
+  ui.tab = 'changelog';
+  compareStart(ui, 'questbook');
+  assert.equal(ui.tab, 'changelog');
+  compareStart(ui, 'nei');
+  ui.tab = 'recipes';
+  ui.byNei = false;
+  compareStart(ui, 'questbook');
+  assert.equal(ui.tab, 'recipes');
+});
+
+test('a reload of settings over a recipe knows that recipe', () => {
+  const r = '#/recipe/minecraft:stick@0/crafting/2';
+  assert.equal(neiPageUnder({ depth: 1, under: r }), r);
+  assert.equal(neiPageUnder({ depth: 1, under: '#/usage/fluid:water' }), '#/usage/fluid:water');
+  for (const state of [null, undefined, 'x', { depth: 1 }, { under: '#/nei' }, { under: '#/recipe' }, { under: '#/quest/abc' }, { under: '#/' }, { under: '#/constructor/x' }, { under: 5 }]) {
+    assert.equal(neiPageUnder(state), null, JSON.stringify(state));
+  }
 });

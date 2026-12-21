@@ -32,6 +32,8 @@ const ui = {
   search: '',
   kinds: new Set<ChangeKind>(['changed', 'added', 'removed']),
   scroll: 0,
+  /** The tab was set by opening compare from NEI, not picked. */
+  byNei: false,
 };
 
 /** The compare screen's tab (main.ts opens /compare/recipes and /compare/changelog on theirs). */
@@ -168,6 +170,7 @@ export class CompareScreen extends Screen {
         active: ui.tab !== id,
         onClick: () => {
           ui.tab = id;
+          ui.byNei = false;
           ui.scroll = 0;
           this.host.refresh();
         },
