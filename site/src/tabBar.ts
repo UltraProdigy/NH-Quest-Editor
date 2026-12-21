@@ -1,6 +1,7 @@
 // The tab bar: a thin strip across the top of the page, one tab per area (the questbook, NEI, the
 // books with data), and at the right a share button that copies the page's public address. It has
-// a canvas of its own above the GUI's, so nothing of the game sits under it.
+// a canvas of its own above the GUI's, so nothing of the game sits under it. Phones get the side
+// menu (phoneMenu.ts) in its place.
 
 import { Gfx } from './gui/core.ts';
 import type { Host } from './gui/screen.ts';
@@ -9,6 +10,7 @@ import { BOOKS, bookOf, openBook, shownBooks } from './books.ts';
 import { fitTabs, type PlacedTab } from './tabs.ts';
 import type { BookId } from './routes.ts';
 import { shareLink } from './share.ts';
+import { installPhoneMenu } from './phoneMenu.ts';
 
 /** Height in GUI pixels: one line of text and a little room. */
 const H = 11;
@@ -152,6 +154,10 @@ export function installTabBar(host: Host) {
     openBook(s, id);
     host.invalidate();
   });
-  host.onFrame = draw;
+  const menu = installPhoneMenu(host, { link, copy, showLink: (url, top) => showLink(app, url, top) });
+  host.onFrame = () => {
+    draw();
+    menu.draw();
+  };
   new ResizeObserver(draw).observe(app);
 }

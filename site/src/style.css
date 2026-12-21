@@ -158,3 +158,103 @@ body.touch #app {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* Phone menu (phoneMenu.ts): in place of the tab bar, under the page, which slides right to show it. */
+body.phone #tabs {
+  display: none;
+}
+
+#menu {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 0;
+  width: var(--menu-w, 240px);
+  background: #121215;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+#menu canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+#menu-shade {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  left: var(--slide, 0px);
+  z-index: 3;
+  touch-action: none;
+}
+
+#menu[hidden],
+#menu-shade[hidden] {
+  display: none;
+}
+
+body.slid #app,
+body.slid #touchbar,
+body.slid #menu-handle {
+  transform: translateX(var(--slide, 0px));
+}
+
+body.slid #app,
+body.slid #touchbar {
+  position: relative;
+  z-index: 1;
+}
+
+body.slid #app {
+  background: #1b1b1f;
+  box-shadow: -6px 0 18px rgba(0, 0, 0, 0.65);
+}
+
+body.menu-anim #app,
+body.menu-anim #touchbar,
+body.menu-anim #menu-handle {
+  transition: transform 200ms ease;
+}
+
+#menu-handle {
+  display: none;
+  position: fixed;
+  top: 50%;
+  left: 2px;
+  z-index: 2;
+  width: 3px;
+  height: 36px;
+  margin-top: -18px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.18);
+  pointer-events: none;
+}
+
+body.phone #menu-handle {
+  display: block;
+}
+
+body.slid #menu-handle {
+  opacity: 0;
+}
+
+@media (orientation: portrait) {
+  body.slid #touchbar {
+    box-shadow: -6px 0 18px rgba(0, 0, 0, 0.65);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.menu-anim #app,
+  body.menu-anim #touchbar,
+  body.menu-anim #menu-handle {
+    transition: none;
+  }
+}
