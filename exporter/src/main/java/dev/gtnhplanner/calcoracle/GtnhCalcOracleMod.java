@@ -71,6 +71,8 @@ public final class GtnhCalcOracleMod {
                     LOG.info("Export stage {} has no exporter yet; skipped.", stage);
                 }
 
+                // A stage that fails is recorded in stages.json and the others go on; the workflow
+                // publishes only the stages listed as done.
                 if (stages.has(Stages.Stage.DATA)) {
                     try {
                         LOG.info("GTNH calculation oracle export started from {}.", trigger);
@@ -84,10 +86,12 @@ public final class GtnhCalcOracleMod {
                             Integer.valueOf(result.recipeCount),
                             Integer.valueOf(result.adapterCount)
                         );
+                        StageManifest.finished(Stages.Stage.DATA.id);
                     } catch (Throwable t) {
-                        LOG.error("GTNH calculation oracle export failed.", t);
-                        FMLCommonHandler.instance().exitJava(2, false);
-                        return;
+                        StageManifest.failed(Stages.Stage.DATA.id, t);
+                        if (stages.has(Stages.Stage.ITEMS)) {
+                            StageManifest.failed(Stages.Stage.ITEMS.id, "skipped: item icons are found by the recipe walk of the data stage, which failed");
+                        }
                     }
                 }
 
@@ -95,7 +99,8 @@ public final class GtnhCalcOracleMod {
                 if (stages.has(Stages.Stage.BOOKS)) {
                     exportBooks(client);
                 }
-                if (client && stages.has(Stages.Stage.ITEMS)) {
+                boolean items = stages.has(Stages.Stage.ITEMS) && !StageManifest.hasFailed(Stages.Stage.ITEMS.id);
+                if (client && items) {
                     exportIconsThenExit(stages, "dev.gtnhplanner.calcoracle.icons.ClientItemStackIconRenderer", "exportQueuedIconsThen", false);
                     return;
                 }
@@ -106,8 +111,7 @@ public final class GtnhCalcOracleMod {
                 }
 
                 PngWriter.awaitAll();
-                StageManifest.write(stages);
-                FMLCommonHandler.instance().exitJava(0, false);
+                exitWithManifest(stages);
             }
         };
 
@@ -129,6 +133,20 @@ public final class GtnhCalcOracleMod {
         }
     }
 
+    /**
+     * Writes stages.json and exits: 0 when every stage that ran is done, 3 when some failed and at
+     * least one is done, 2 when none is.
+     */
+    static void exitWithManifest(Stages stages) {
+        int done = 0, failed = 0;
+        for (String stage : stages.run()) {
+            if (StageManifest.hasFailed(stage)) failed++;
+            else done++;
+        }
+        StageManifest.write(stages);
+        FMLCommonHandler.instance().exitJava(failed == 0 ? 0 : done > 0 ? 3 : 2, false);
+    }
+
     private static void exportIconsThenExit(final Stages stages, String className, String methodName, boolean onClientThread) {
         try {
             Class<?> renderer = Class.forName(className);
@@ -136,12 +154,21 @@ public final class GtnhCalcOracleMod {
             final Runnable after = new Runnable() {
                 @Override
                 public void run() {
-                    // The PNGs are encoded in the background: wait for the last ones before exiting.
-                    PngWriter.awaitAll();
-                    StageManifest.mark("iconsFinished");
-                    LOG.info("GTNH calculation oracle icon export finished.");
-                    StageManifest.write(stages);
-                    FMLCommonHandler.instance().exitJava(0, false);
+                    try {
+                        // The PNGs are encoded in the background: wait for the last ones before exiting.
+                        PngWriter.awaitAll();
+                        StageManifest.mark("iconsFinished");
+                        LOG.info("GTNH calculation oracle icon export finished.");
+                        for (Stages.Stage stage : new Stages.Stage[] {Stages.Stage.ITEMS, Stages.Stage.QUESTS}) {
+                            if (stages.has(stage) && !StageManifest.hasFailed(stage.id)) StageManifest.finished(stage.id);
+                        }
+                    } catch (Throwable t) {
+                        LOG.error("GTNH icon export could not finish.", t);
+                        for (Stages.Stage stage : new Stages.Stage[] {Stages.Stage.ITEMS, Stages.Stage.QUESTS}) {
+                            if (stages.has(stage)) StageManifest.failed(stage.id, "icons could not be finished: " + t);
+                        }
+                    }
+                    exitWithManifest(stages);
                 }
             };
             if (onClientThread) {
@@ -156,7 +183,10 @@ public final class GtnhCalcOracleMod {
             }
         } catch (Throwable t) {
             LOG.error("GTNH calculation oracle queued icon export failed.", t);
-            FMLCommonHandler.instance().exitJava(2, false);
+            for (Stages.Stage stage : new Stages.Stage[] {Stages.Stage.ITEMS, Stages.Stage.QUESTS}) {
+                if (stages.has(stage)) StageManifest.failed(stage.id, "the icon pass could not start: " + t);
+            }
+            exitWithManifest(stages);
         }
     }
 
@@ -182,12 +212,17 @@ public final class GtnhCalcOracleMod {
             }, 20);
             StageManifest.books(info);
             LOG.info("GTNH books stage wrote {}: {}.", dir, info);
+            Object failedPages = info.get("failedPages");
+            if (failedPages instanceof Number && ((Number) failedPages).intValue() > 0) {
+                // books.guide.tar.gz is one file, so these go out as their Markdown source with the error.
+                StageManifest.partFailed("books/pages", failedPages + " page(s) could not be read; published with their source");
+            }
+            StageManifest.mark("booksFinished");
+            StageManifest.finished(Stages.Stage.BOOKS.id);
         } catch (Throwable t) {
-            Throwable cause = t instanceof java.util.concurrent.ExecutionException && t.getCause() != null ? t.getCause() : t;
-            LOG.error("GTNH books stage failed: " + cause, cause);
-            StageManifest.failed("books", String.valueOf(cause));
+            StageManifest.failed(Stages.Stage.BOOKS.id, t);
+            StageManifest.mark("booksFinished");
         }
-        StageManifest.mark("booksFinished");
     }
 
     static boolean isModLoaded(String modId) {

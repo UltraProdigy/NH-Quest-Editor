@@ -22,6 +22,7 @@ import com.google.gson.JsonPrimitive;
 
 import dev.gtnhplanner.calcoracle.GtnhCalcOracleMod;
 import dev.gtnhplanner.calcoracle.StageManifest;
+import dev.gtnhplanner.calcoracle.Stages;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
@@ -138,6 +139,23 @@ public final class QuestStackIconExporter {
      * stacks the icon pass found (AnimatedStacks), then {@code after}.
      */
     public static void exportThen(boolean questList, Runnable after) {
+        try {
+            start(questList, after);
+        } catch (Throwable t) {
+            failPass("could not start: " + t);
+            after.run();
+        }
+    }
+
+    /** The whole pass failed: the quest strips, and the moving strips the items stage keeps there. */
+    private static void failPass(String reason) {
+        if (Stages.current().has(Stages.Stage.QUESTS)) StageManifest.failed(Stages.Stage.QUESTS.id, "quest stack pass " + reason);
+        if (!AnimatedStacks.ENTRIES.isEmpty() && Stages.current().has(Stages.Stage.ITEMS)) {
+            StageManifest.failed(Stages.Stage.ITEMS.id, "moving stack strips (quest stack pass) " + reason);
+        }
+    }
+
+    private static void start(boolean questList, Runnable after) {
         String path = questList ? System.getProperty("gtnh.oracle.questStacks") : null;
         StageManifest.questPass(path != null && !path.trim().isEmpty(), !AnimatedStacks.ENTRIES.isEmpty());
         StageManifest.mark("questIconsStarted");
@@ -160,10 +178,14 @@ public final class QuestStackIconExporter {
                 }
             } catch (Throwable t) {
                 GtnhCalcOracleMod.LOG.error("Could not read the quest stack list " + path + "; skipping quest icons.", t);
+                StageManifest.failed(Stages.Stage.QUESTS.id, "could not read the quest stack list: " + t);
                 entries.clear();
                 keys.clear();
             }
+        } else if (questList) {
+            StageManifest.failed(Stages.Stage.QUESTS.id, "no quest stack list was given (gtnh.oracle.questStacks)");
         }
+        final int listed = entries.size();
         int extra = 0;
         for (Map.Entry<String, JsonObject> e : AnimatedStacks.ENTRIES.entrySet()) {
             if (keys.add(e.getKey())) {
@@ -177,12 +199,14 @@ public final class QuestStackIconExporter {
         }
         GtnhCalcOracleMod.LOG.info("Quest stack pass: " + (entries.size() - extra) + " quest stacks, " + extra
             + " moving stacks from the recipe and item list icons.");
-        minecraft.displayGuiScreen(new ExportScreen(entries, after));
+        minecraft.displayGuiScreen(new ExportScreen(entries, listed, after));
     }
 
     private static final class ExportScreen extends GuiScreen {
 
         private final List<JsonObject> entries;
+        /** Entries before this index are the quest stack list; the rest are the items stage's moving stacks. */
+        private final int listed;
         private final Runnable after;
         private final Map<String, String> manifest = new LinkedHashMap<String, String>();
         private final File outDir = new File(ClientItemStackIconRenderer.iconDir(), "quest");
@@ -191,18 +215,39 @@ public final class QuestStackIconExporter {
         private boolean finished;
         private final long startedAt = System.nanoTime();
 
-        private ExportScreen(List<JsonObject> entries, Runnable after) {
+        private ExportScreen(List<JsonObject> entries, int listed, Runnable after) {
             this.entries = entries;
+            this.listed = listed;
             this.after = after;
             outDir.mkdirs();
             GtnhCalcOracleMod.LOG.info("GTNH quest stack icons started: " + entries.size() + " stacks, " + SIZE + "px.");
         }
 
+        private boolean handedOn;
+
         @Override
         public void drawScreen(int mouseX, int mouseY, float partialTicks) {
             if (finished) return;
+            try {
+                drawBatch();
+            } catch (Throwable t) {
+                // Thrown out of drawScreen it would crash the game: fail the pass, let the run finish.
+                ClientItemStackIconRenderer.resetTessellator();
+                finished = true;
+                if (handedOn) {
+                    GtnhCalcOracleMod.LOG.error("GTNH export after the quest stack pass failed.", t);
+                    return;
+                }
+                handedOn = true;
+                failPass("failed: " + t);
+                after.run();
+            }
+        }
+
+        private void drawBatch() {
             long start = System.currentTimeMillis();
             while (index < entries.size() && System.currentTimeMillis() - start < FRAME_BUDGET_MS) {
+                int at = index;
                 JsonObject entry = entries.get(index++);
                 String key = entry.has("k") ? entry.get("k").getAsString() : "?";
                 try {
@@ -211,6 +256,7 @@ public final class QuestStackIconExporter {
                     failed++;
                     ClientItemStackIconRenderer.resetTessellator();
                     if (failed <= 50) GtnhCalcOracleMod.LOG.warn("Quest stack icon failed for " + key + ": " + t);
+                    StageManifest.partFailed(at < listed ? "quests/stacks" : "items/moving-stacks", key + ": " + t);
                 }
                 if (index % 256 == 0 || index == entries.size()) {
                     GtnhCalcOracleMod.LOG.info(
@@ -228,6 +274,7 @@ public final class QuestStackIconExporter {
                         + renders + " renders (" + renderNanos / 1000000000L + " s), " + ticks + " game ticks ("
                         + tickNanos / 1000000000L + " s), waiting for the clock " + sleepNanos / 1000000000L
                         + " s, strips " + writeNanos / 1000000000L + " s; the rest is comparing renders and the frames in between.");
+                handedOn = true;
                 after.run();
             }
         }

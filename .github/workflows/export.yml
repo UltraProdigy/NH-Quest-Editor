@@ -17,9 +17,19 @@ name: Export game data
 # structures (no exporter yet). The run writes stages.json to the results saying what it holds. A partial
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs.
+#
+# A stage that fails doesn't stop the others: they are published, the failed one isn't (so its last
+# publish stays in use), and the run fails at the end. A full run with a failed data, items or quests
+# stage publishes its other stages as a partial run would. Failures are listed in stages.json "failed",
+# as error annotations and in the job summary; pieces that failed without failing their stage (single
+# icons, guide pages) are warnings.
 
 on:
   workflow_call:
+    outputs:
+      published:
+        description: "true when anything was published, even if the run failed afterwards"
+        value: ${{ jobs.export.outputs.published }}
     inputs:
       daily_tag:
         type: string
@@ -110,6 +120,8 @@ jobs:
       queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    outputs:
+      published: ${{ steps.publish-full.outputs.published || steps.publish-stages.outputs.published || 'false' }}
     steps:
       - name: Record start time
         run: |
@@ -307,14 +319,20 @@ jobs:
         if: steps.stages.outputs.quests == 'true'
         env:
           VERSION: ${{ inputs.version }}
+          RUN: ${{ steps.stages.outputs.run }}
         run: |
           # The exporter renders each of these exactly (NBT included) for the site's quest icons,
           # with the items of the vending machine trades the quests unlock.
-          git -c advice.detachedHead=false clone -q --depth 1 --branch "${VERSION:-master}" --filter=blob:none --sparse \
-            https://github.com/GTNewHorizons/GT-New-Horizons-Modpack "$WORK/modpack"
-          git -C "$WORK/modpack" sparse-checkout set config/betterquesting config/vendingmachine
-          node site/scripts/build-quests.ts "$WORK/modpack/config/betterquesting/DefaultQuests" \
-            "$WORK/questbook.json" --stacks "$WORK/quest-stacks.jsonl"
+          # Without the list only a quests-only run stops here; otherwise the exporter fails the quests stage.
+          if ! { git -c advice.detachedHead=false clone -q --depth 1 --branch "${VERSION:-master}" --filter=blob:none --sparse \
+              https://github.com/GTNewHorizons/GT-New-Horizons-Modpack "$WORK/modpack" &&
+            git -C "$WORK/modpack" sparse-checkout set config/betterquesting config/vendingmachine &&
+            node site/scripts/build-quests.ts "$WORK/modpack/config/betterquesting/DefaultQuests" \
+              "$WORK/questbook.json" --stacks "$WORK/quest-stacks.jsonl"; }; then
+            rm -f "$WORK/quest-stacks.jsonl"
+            echo "::error title=No quest stack list::Could not list the questbook's item stacks, so the quests stage can't run."
+            if [ "$RUN" = quests ]; then exit 1; fi
+          fi
 
       - name: Install client
         working-directory: ${{ env.WORK }}/client
@@ -430,6 +448,74 @@ jobs:
           echo "Game exit code: $rc"
           echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
           tail -n 60 "$WORK/out/client.log"
+
+      - name: Check which stages finished
+        # From stages.json, which the exporter rewrites as each stage ends: a stage it doesn't list as
+        # done failed, with the reason it gave or because the game stopped first. Only done stages publish.
+        id: outcome
+        if: always() && steps.stages.outcome == 'success'
+        env:
+          RUN: ${{ steps.stages.outputs.run }}
+          COMPLETE: ${{ steps.stages.outputs.complete }}
+          EXIT_CODE: ${{ steps.run.outputs.exit_code }}
+        run: |
+          manifest="$WORK/out/stages.json"
+          mkdir -p "$WORK/out"
+          rows=() ok=() failures=0 parts=0
+          for s in ${RUN//,/ }; do
+            if jq -e --arg s "$s" '.stages | index($s)' "$manifest" >/dev/null 2>&1; then
+              ok+=("$s")
+              rows+=("| $s | done | |")
+              echo "$s=true" >> "$GITHUB_OUTPUT"
+              continue
+            fi
+            reason=$(jq -r --arg s "$s" '.failed[$s] // empty' "$manifest" 2>/dev/null || true)
+            if [ -z "$reason" ]; then
+              if [ -f "$manifest" ]; then
+                reason="the game stopped before the $s stage finished (exit code ${EXIT_CODE:-none})"
+              else
+                reason="the game stopped without writing stages.json (exit code ${EXIT_CODE:-none})"
+              fi
+            fi
+            reason=$(printf '%s' "$reason" | tr '\r\n' '  ' | cut -c1-300)
+            echo "::error title=Export stage $s failed::${reason//%/%25}"
+            rows+=("| $s | **failed**, not published | ${reason//|/\\|} |")
+            failures=$((failures + 1))
+            echo "$s=false" >> "$GITHUB_OUTPUT"
+          done
+          while IFS=$'\t' read -r part reason; do
+            [ -n "$part" ] || continue
+            reason=$(printf '%s' "$reason" | tr '\r\n' '  ' | cut -c1-300)
+            echo "::warning title=Export part failed (${part//\//: })::${reason//%/%25}"
+            rows+=("| $part | part failed, stage still published | ${reason//|/\\|} |")
+            parts=$((parts + 1))
+          done < <(jq -r '.failed // {} | to_entries[] | select(.key | contains("/")) | "\(.key)\t\(.value)"' "$manifest" 2>/dev/null || true)
+          # The full export's own assets hold data, items and quests together: all three or a partial publish.
+          full=false
+          if [ "$COMPLETE" = true ] && [[ " ${ok[*]-} " == *" data "* && " ${ok[*]-} " == *" items "* && " ${ok[*]-} " == *" quests "* ]]; then
+            full=true
+          fi
+          {
+            echo "full=$full"
+            echo "any=$([ ${#ok[@]} -gt 0 ] && echo true || echo false)"
+            echo "done=$(IFS=,; echo "${ok[*]-}")"
+            echo "failures=$failures"
+            echo "parts=$parts"
+          } | tee -a "$GITHUB_OUTPUT"
+          {
+            echo "## Stage results"
+            echo
+            echo "| Stage | Result | Reason |"
+            echo "|---|---|---|"
+            printf '%s\n' "${rows[@]}"
+            echo
+            if [ "$failures" -gt 0 ] && [ ${#ok[@]} -gt 0 ]; then
+              echo "Done stages are published (when publishing is on); failed ones keep their last publish. The run fails at the end."
+            fi
+            if [ "$COMPLETE" = true ] && [ "$full" != true ] && [ ${#ok[@]} -gt 0 ]; then
+              echo "Not a full publish: ${ok[*]} go out as partial stages."
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Summarize
         if: always()
@@ -591,6 +677,7 @@ jobs:
         if: always()
         env:
           ICONS: ${{ steps.stages.outputs.items == 'true' || steps.stages.outputs.quests == 'true' }}
+          BOOKS_DONE: ${{ steps.outcome.outputs.books }}
         run: |
           out="$WORK/out"
           mkdir -p "$out"
@@ -609,7 +696,8 @@ jobs:
             # A data-only run: NEI layouts and no icons, as its stages.json says.
             tar -C "$WORK/oracle" -czf "$WORK/icons-full.tar.gz" icons nei-layouts
           fi
-          if [ -f "$WORK/oracle/books/guide/guide.json" ]; then
+          # A failed books stage may leave part of a guide; it isn't packed, so it can't be published.
+          if [ "$BOOKS_DONE" = true ] && [ -f "$WORK/oracle/books/guide/guide.json" ]; then
             tar -C "$WORK/oracle" -czf "$WORK/books.guide.tar.gz" books/guide
           fi
           rm -f "$out/client.log"
@@ -642,37 +730,22 @@ jobs:
           retention-days: 7
 
       - name: Fail if no export was produced
+        # Only when no stage is done (so a single-stage run of a failing stage fails here); otherwise the
+        # done stages publish and "Report failed stages" fails the run afterwards.
         if: always()
         env:
-          DATA: ${{ steps.stages.outputs.data }}
-          RUN: ${{ steps.stages.outputs.run }}
-          COMPLETE: ${{ steps.stages.outputs.complete }}
-          BOOKS: ${{ steps.stages.outputs.books }}
+          ANY: ${{ steps.outcome.outputs.any }}
+          DONE: ${{ steps.outcome.outputs.done }}
         run: |
-          if [ "$BOOKS" = true ] && [ ! -f "$WORK/books.guide.tar.gz" ]; then
-            reason=$(jq -r '.failed.books // "no books output"' "$WORK/out/stages.json" 2>/dev/null || echo "no stages.json")
-            # Loud, but a full run still publishes its other stages; the site keeps the last published guide.
-            echo "::error title=Books stage failed::$reason"
-          fi
-          if [ "$DATA" != "false" ] && ! ls "$WORK"/oracle/records/*.json >/dev/null 2>&1; then
-            echo "::error title=No export::The game exited without writing an export (exit code ${{ steps.run.outputs.exit_code }})."
+          if [ "$ANY" != true ]; then
+            echo "::error title=No export::No stage finished (exit code ${{ steps.run.outputs.exit_code }}); see Stage results in the job summary."
             exit 1
           fi
-          manifest="$WORK/out/stages.json"
-          got=$(jq -r '.stages | join(",")' "$manifest" 2>/dev/null || true)
-          if [ "$got" != "$RUN" ]; then
-            msg="stages.json lists '${got:-nothing}', expected '$RUN' (exit code ${{ steps.run.outputs.exit_code }})."
-            # A full run is judged by its export alone, as before stages.json existed.
-            if [ "$COMPLETE" = "true" ]; then
-              echo "::warning title=Stage manifest::$msg"
-            else
-              echo "::error title=Partial export incomplete::$msg"
-              exit 1
-            fi
-          fi
+          echo "Stages done: $DONE"
 
       - name: Publish to the game-data release
-        if: inputs.publish && steps.stages.outputs.complete == 'true'
+        id: publish-full
+        if: inputs.publish && steps.outcome.outputs.full == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
@@ -718,6 +791,8 @@ jobs:
             sleep "$wait"
           done
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+          # Packed only when the books stage is done.
           if [ -f "$WORK/books.guide.tar.gz" ]; then
             # Books aren't in the full export's own assets: "books.*" as a partial run publishes them, marker last.
             dir="$WORK/stage-assets"
@@ -733,7 +808,8 @@ jobs:
               fi
               if [ "$wait" = 0 ]; then
                 echo "::error title=Books publish failed::Could not publish the guide to $release."
-                exit 1
+                echo "books: could not upload to $release" >> "$WORK/out/publish-failures.txt"
+                break
               fi
               sleep "$wait"
             done
@@ -742,15 +818,18 @@ jobs:
       - name: Publish stages to the game-data release
         # Replaces only this run's stages' assets ("<stage>.*"), each stage's stages.json last with
         # their digests: the site build skips a stage that doesn't match, so a stopped upload isn't used.
-        if: inputs.publish && steps.stages.outputs.complete != 'true'
+        # Also a full run's done stages when one of data, items or quests failed. A stage that can't be
+        # published is reported and skipped; the others still go.
+        id: publish-stages
+        if: inputs.publish && steps.outcome.outputs.full != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           RELEASE: ${{ steps.release.outputs.name }}
-          DATA: ${{ steps.stages.outputs.data }}
-          ITEMS: ${{ steps.stages.outputs.items }}
-          QUESTS: ${{ steps.stages.outputs.quests }}
-          BOOKS: ${{ steps.stages.outputs.books }}
+          DATA: ${{ steps.outcome.outputs.data }}
+          ITEMS: ${{ steps.outcome.outputs.items }}
+          QUESTS: ${{ steps.outcome.outputs.quests }}
+          BOOKS: ${{ steps.outcome.outputs.books }}
         run: |
           tag=$(cat "$WORK/out/daily-tag.txt")
           release=${RELEASE:?}
@@ -759,33 +838,52 @@ jobs:
           dir="$WORK/stage-assets"
           mkdir -p "$dir"
           stages=()
+          skip() { # stage, reason
+            echo "::error title=Stage $1 not published::$2"
+            echo "$1: $2" >> "$WORK/out/publish-failures.txt"
+          }
           if [ "$DATA" = true ]; then
-            json=$(ls "$WORK"/oracle/records/*.json | head -n1)
-            gzip -6 -c "$json" > "$dir/data.export.json.gz"
-            tar -C "$WORK/oracle" -czf "$dir/data.nei-layouts.tar.gz" nei-layouts
-            test -f "$WORK/gui-textures.tar.gz" || { echo "::error title=No GUI textures::The data stage needs gui-textures.tar.gz."; exit 1; }
-            cp "$WORK/gui-textures.tar.gz" "$dir/data.gui-textures.tar.gz"
-            stages+=(data)
+            json=$(ls "$WORK"/oracle/records/*.json 2>/dev/null | head -n1 || true)
+            if [ -z "$json" ]; then
+              skip data "there is no export JSON."
+            elif [ ! -f "$WORK/gui-textures.tar.gz" ]; then
+              skip data "the data stage needs gui-textures.tar.gz."
+            else
+              gzip -6 -c "$json" > "$dir/data.export.json.gz"
+              tar -C "$WORK/oracle" -czf "$dir/data.nei-layouts.tar.gz" nei-layouts
+              cp "$WORK/gui-textures.tar.gz" "$dir/data.gui-textures.tar.gz"
+              stages+=(data)
+            fi
           fi
           for s in items quests; do
             on=$ITEMS
             if [ "$s" = quests ]; then on=$QUESTS; fi
             [ "$on" = true ] || continue
-            test -n "$(find "$WORK/oracle/icons" -type f -print -quit 2>/dev/null)" || { echo "::error title=No icons::The $s stage wrote no icons."; exit 1; }
+            if [ -z "$(find "$WORK/oracle/icons" -type f -print -quit 2>/dev/null)" ]; then
+              skip "$s" "the $s stage wrote no icons."
+              continue
+            fi
             tar -C "$WORK/oracle" -czf "$dir/$s.icons.tar.gz" icons
             stages+=("$s")
           done
           if [ "$BOOKS" = true ]; then
-            test -f "$WORK/books.guide.tar.gz" || { echo "::error title=No guide::The books stage wrote no guide."; exit 1; }
-            cp "$WORK/books.guide.tar.gz" "$dir/books.guide.tar.gz"
-            stages+=(books)
+            if [ -f "$WORK/books.guide.tar.gz" ]; then
+              cp "$WORK/books.guide.tar.gz" "$dir/books.guide.tar.gz"
+              stages+=(books)
+            else
+              skip books "the books stage wrote no guide."
+            fi
+          fi
+          if [ ${#stages[@]} -eq 0 ]; then
+            echo "::error title=Nothing to publish::No done stage has its files."
+            exit 1
           fi
           if [[ "$release" == dev-* ]] && ! found=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release" --jq .id 2>&1); then
             # A dev release can hold stages alone; the rest comes from production's.
             [[ "$found" == *"HTTP 404"* ]] || { echo "$found" >&2; exit 1; }
             gh release create "$release" -R "$GITHUB_REPOSITORY" --latest=false --title "Dev: game data $VERSION" --notes "Partial exports for the dev site."
           fi
-          replaced=()
+          replaced=() published=()
           for s in "${stages[@]}"; do
             if [ "$s" = data ]; then
               files=(data.export.json.gz data.nei-layouts.tar.gz data.gui-textures.tar.gz)
@@ -794,11 +892,47 @@ jobs:
             else
               files=("$s.icons.tar.gz")
             fi
-            (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}")
             digests=$(cd "$dir" && sha256sum "${files[@]}" | jq -Rn '[inputs | split("  ") | {(.[1]): "sha256:\(.[0])"}] | add')
             jq --argjson files "$digests" '. + {files: $files}' "$WORK/out/stages.json" > "$dir/$s.stages.json"
-            (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$s.stages.json")
-            replaced+=("${files[@]}" "$s.stages.json")
+            # Marker last: a stage whose upload stops halfway isn't used by the build.
+            if (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}" &&
+              gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$s.stages.json"); then
+              replaced+=("${files[@]}" "$s.stages.json")
+              published+=("$s")
+            else
+              skip "$s" "could not upload to $release."
+            fi
           done
+          if [ ${#published[@]} -eq 0 ]; then
+            exit 1
+          fi
+          echo "published=true" >> "$GITHUB_OUTPUT"
           (cd "$dir" && ls -la "${replaced[@]}") | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "Published stages ${stages[*]} of $tag to $release, replacing only: ${replaced[*]}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published stages ${published[*]} of $tag to $release, replacing only: ${replaced[*]}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report failed stages
+        # Last, after publishing: a failed stage fails the run (red, with GitHub's failure email) while the
+        # stages that worked are already out; site.yml rebuilds from the "published" output either way.
+        # Pieces that failed without failing their stage only warn, so the usual few bad icons don't redden every run.
+        if: always() && steps.outcome.outcome == 'success'
+        env:
+          FAILURES: ${{ steps.outcome.outputs.failures }}
+          PARTS: ${{ steps.outcome.outputs.parts }}
+          DONE: ${{ steps.outcome.outputs.done }}
+        run: |
+          bad=${FAILURES:-0}
+          if [ -s "$WORK/out/publish-failures.txt" ]; then
+            bad=$((bad + $(wc -l < "$WORK/out/publish-failures.txt")))
+            {
+              echo
+              echo "**Not published:**"
+              sed 's/^/- /' "$WORK/out/publish-failures.txt"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$bad" -gt 0 ]; then
+            echo "::error title=Export partly failed::$bad failure(s); done stages: ${DONE:-none}. See Stage results in the job summary."
+            exit 1
+          fi
+          if [ "${PARTS:-0}" -gt 0 ]; then
+            echo "::warning title=Export finished with failed pieces::${PARTS} piece(s) failed; see Stage results in the job summary."
+          fi

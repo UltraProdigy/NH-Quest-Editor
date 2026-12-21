@@ -14,7 +14,7 @@ name: Build and deploy site
 # The site is built and deployed straight away with the game data already published, so quest
 # changes go live in a few minutes. When there is a new daily build, the export runs alongside,
 # and once it has published, the site is built and deployed again with the new game data. If the
-# export fails, the site stays deployed with the previous game data.
+# export fails, the site stays deployed with the previous game data (for the stages that failed, if others published).
 
 on:
   push:
@@ -177,8 +177,9 @@ jobs:
 
   rebuild:
     # After the first deployment too, so the one with the new game data is the one that stays.
+    # Also after an export that published some stages and then failed for the others.
     needs: [export, export-saved, cloudflare]
-    if: always() && (needs.export.result == 'success' || needs.export-saved.result == 'success')
+    if: always() && (needs.export.result == 'success' || needs.export-saved.result == 'success' || needs.export.outputs.published == 'true' || needs.export-saved.outputs.published == 'true')
     uses: ./.github/workflows/build-site.yml
     with:
       artifact: github-pages-game-data
