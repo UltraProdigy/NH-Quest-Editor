@@ -65,7 +65,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: r2-upload-site
-          path: ../site-artifact
+          path: site-artifact # unpacked below from site/, as ../site-artifact
 
       - name: Unpack site build
         run: |
