@@ -40,7 +40,7 @@ function evaluate(expr: string, ctx: Record<string, unknown>): unknown {
 }
 const at = (ref: string, more: Record<string, unknown> = {}) => ({ github: { ref, ref_name: ref.split('/').pop(), run_id: 7 }, inputs: {}, needs: {}, ...more });
 
-test('master deploys on its own, dev only from a first run started by hand with deploy ticked', () => {
+test('master and dev each deploy their own site on every run', () => {
   const when = (file: string, name: string, ref: string, event_name: string, run_attempt = 1, deploy?: boolean) =>
     !!evaluate(key(job(file, name), 'if'), at(ref, { github: { ref, event_name, run_attempt }, inputs: { deploy } }));
   for (const event of ['push', 'schedule', 'workflow_dispatch']) {
@@ -48,16 +48,16 @@ test('master deploys on its own, dev only from a first run started by hand with 
       for (const attempt of [1, 2]) {
         for (const deploy of [undefined, false, true]) {
           const all = [ref, event, attempt, deploy] as const;
-          const hand = ref === DEV && event === 'workflow_dispatch' && attempt === 1;
           assert.equal(when('site.yml', 'cloudflare', ...all), ref === MASTER, all.join());
           assert.equal(when('deploy-cloudflare.yml', 'deploy', ...all), ref === MASTER, all.join());
-          assert.equal(when('site.yml', 'cloudflare-dev', ...all), hand && deploy === true, all.join());
-          assert.equal(when('deploy-dev.yml', 'deploy', ...all), hand, all.join());
+          assert.equal(when('site.yml', 'cloudflare-dev', ...all), ref === DEV, all.join());
+          assert.equal(when('deploy-dev.yml', 'deploy', ...all), ref === DEV, all.join());
         }
       }
     }
   }
-  assert.match(yml('site.yml'), /^      deploy:\n.*\n        type: boolean\n        default: false$/m);
+  assert.doesNotMatch(yml('site.yml'), /^      deploy:/m);
+  assert.match(yml('site.yml'), /^concurrency:\n  group: site-\$\{\{ github\.ref == 'refs\/heads\/dev' && 'dev' \|\| github\.run_id \}\}\n  cancel-in-progress: \$\{\{ github\.ref == 'refs\/heads\/dev' \}\}$/m);
   assert.doesNotMatch(yml('dev-daily.yml'), /deploy=/);
 });
 
@@ -78,7 +78,7 @@ test('each site has its own environment and queue, and only known files reach Cl
   assert.doesNotMatch(step('deploy-dev.yml', 'Bundle the Worker'), /secrets\./);
   assert.equal(dev.match(/\$\{\{ secrets\./g)?.length, 1);
   assert.equal(key(step('deploy-dev.yml', 'Pick the Worker'), 'run'), 'node scripts/deploy-target.ts dist');
-  for (const text of [job('deploy-dev.yml', 'deploy'), job('site.yml', 'cloudflare-dev')]) assert.match(text, /^ +actions: read\b/m);
+  for (const text of [job('deploy-dev.yml', 'deploy'), job('site.yml', 'cloudflare-dev')]) assert.doesNotMatch(text, /^ +actions: read\b/m);
   assert.equal(key(step('deploy-cloudflare.yml', 'Deploy'), 'run'), 'npx --yes wrangler@4 deploy --env "$WORKER_ENV"');
   assert.doesNotMatch(yml('site.yml').slice(0, yml('site.yml').indexOf('schedule:')), /- ".*deploy-dev/);
 });

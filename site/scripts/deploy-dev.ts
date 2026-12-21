@@ -314,25 +314,11 @@ export async function deploy(dist: string, bundle: string, config: any, o: Optio
 
 // ---------------------------------------------------------------- when it may run
 
-/** Only a first attempt of a run started by hand on dev, with "deploy" ticked; never a push, a schedule or a re-run. */
+/** Only runs on dev, which set DEPLOY. */
 export function checkRun(env: Record<string, string | undefined>) {
   if (targetOf(env.GITHUB_REF).worker !== WORKER) throw new Stop('only the branch dev deploys this way');
-  if (env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || env.DEPLOY !== 'true') throw new Stop('only a run started by hand with "deploy" ticked deploys');
-  if (env.GITHUB_RUN_ATTEMPT !== '1') throw new Stop("a re-run doesn't deploy; start a new run");
+  if (env.DEPLOY !== 'true') throw new Stop('only deploy-dev.yml deploys');
   if (!env.CLOUDFLARE_API_TOKEN) throw new Stop('no CLOUDFLARE_API_TOKEN');
-}
-
-/** Production's deploys aren't timed, so this one gives way to any site run on master. Asks GitHub, not Cloudflare. */
-export function masterIdle(env: Record<string, string | undefined>, get: typeof fetch = fetch) {
-  return async () => {
-    const r = await get(`${env.GITHUB_API_URL}/repos/${env.GITHUB_REPOSITORY}/actions/workflows/site.yml/runs?branch=master&per_page=100`, {
-      headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30_000),
-    });
-    const runs = r.ok ? ((await r.json()) as any).workflow_runs : undefined;
-    if (!Array.isArray(runs)) throw new Stop(`can't tell whether production is deploying (GitHub: HTTP ${r.status})`);
-    const busy = runs.find((x) => x.status !== 'completed');
-    if (busy) throw new Stop(`production's run ${busy.id} is ${busy.status}; start again when it is done`);
-  };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -343,7 +329,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (!dist || !bundle) throw new Stop('usage: deploy-dev.ts <dist dir> <bundle dir>');
     const config = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
     const r = await deploy(dist, bundle, config, {
-      send: transport('https://api.cloudflare.com', LIMITS.timeoutMs), token: process.env.CLOUDFLARE_API_TOKEN!, alone: masterIdle(process.env),
+      send: transport('https://api.cloudflare.com', LIMITS.timeoutMs), token: process.env.CLOUDFLARE_API_TOKEN!, alone: async () => {},
     });
     const done = `Deployed ${r.files} files (${r.uploaded} new) to ${WORKER} with ${r.calls} Cloudflare requests`;
     console.log(done);

@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkQuota, checkRun, deploy, Gate, LIMITS, masterIdle, readAssets, readScript, settings, transport, type Req, type Res } from './deploy-dev.ts';
+import { checkQuota, checkRun, deploy, Gate, LIMITS, readAssets, readScript, settings, transport, type Req, type Res } from './deploy-dev.ts';
 
 const config = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
 const root = mkdtempSync(join(tmpdir(), 'deploy-dev-'));
@@ -131,10 +131,10 @@ test('too many requests stop it: the plan before any upload, the count whatever 
   assert.deepEqual(LIMITS, { gapMs: 0, calls: 200, quotaLeft: 0.75, timeoutMs: 120_000, sessionMs: 3_300_000 });
 });
 
-test('the command itself uses these limits, Cloudflare and the check on production', () => {
+test('the command itself uses these limits, Cloudflare and nothing else to wait for', () => {
   const source = readFileSync(new URL('deploy-dev.ts', import.meta.url), 'utf8');
   const main = source.slice(source.indexOf('if (process.argv[1]'));
-  assert.match(main, /send: transport\('https:\/\/api\.cloudflare\.com', LIMITS\.timeoutMs\), token: process\.env\.CLOUDFLARE_API_TOKEN!, alone: masterIdle\(process\.env\),\n/);
+  assert.match(main, /send: transport\('https:\/\/api\.cloudflare\.com', LIMITS\.timeoutMs\), token: process\.env\.CLOUDFLARE_API_TOKEN!, alone: async \(\) => \{\},\n/);
   assert.doesNotMatch(main, /limits/);
 });
 
@@ -236,20 +236,12 @@ test('replies that are not as documented stop it before publishing', async () =>
   assert.match(String(c.seen.at(-1)!.body), /"jwt":"done-jwt"/);
 });
 
-test('it gives way to production, asked before every request', async () => {
+test('it asks alone() before every request and stops when it throws', async () => {
   let asked = 0;
   const c = cloud();
   await assert.rejects(c.run({ alone: async () => { if (++asked === 4) throw new Error('production is deploying'); } }), /production is deploying/);
   assert.equal(c.seen.length, 3);
 
-  const env = { GITHUB_API_URL: 'https://api.example', GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't' };
-  const asks: string[] = [];
-  const say = (body: unknown, status = 200) => masterIdle(env, (async (url: string) => (asks.push(url), new Response(JSON.stringify(body), { status }))) as unknown as typeof fetch)();
-  await say({ workflow_runs: [{ id: 1, status: 'completed' }] });
-  for (const status of ['queued', 'in_progress', 'waiting', 'pending', 'requested']) await assert.rejects(say({ workflow_runs: [{ id: 1, status: 'completed' }, { id: 2, status }] }), /run 2 is/);
-  await assert.rejects(say({}, 403), /can't tell/);
-  await assert.rejects(say({}), /can't tell/);
-  assert.deepEqual([...new Set(asks)], ['https://api.example/repos/o/r/actions/workflows/site.yml/runs?branch=master&per_page=100']);
 });
 
 test('two requests at once are refused', async () => {
@@ -261,10 +253,10 @@ test('two requests at once are refused', async () => {
   assert.equal(c.seen.length, 1);
 });
 
-test('only a first run started by hand on dev with deploy ticked may start', () => {
-  const good = { GITHUB_REF: 'refs/heads/dev', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ATTEMPT: '1', DEPLOY: 'true', CLOUDFLARE_API_TOKEN: 't' };
+test('only dev runs of deploy-dev.yml may start', () => {
+  const good = { GITHUB_REF: 'refs/heads/dev', DEPLOY: 'true', CLOUDFLARE_API_TOKEN: 't' };
   checkRun(good);
-  for (const bad of [{ GITHUB_REF: 'refs/heads/master' }, { GITHUB_REF: 'refs/heads/x' }, { GITHUB_EVENT_NAME: 'push' }, { GITHUB_EVENT_NAME: 'schedule' }, { GITHUB_RUN_ATTEMPT: '2' }, { DEPLOY: '' }, { CLOUDFLARE_API_TOKEN: '' }]) {
+  for (const bad of [{ GITHUB_REF: 'refs/heads/master' }, { GITHUB_REF: 'refs/heads/x' }, { DEPLOY: '' }, { CLOUDFLARE_API_TOKEN: '' }]) {
     assert.throws(() => checkRun({ ...good, ...bad }), JSON.stringify(bad));
   }
   // The command itself refuses before it sends anything.

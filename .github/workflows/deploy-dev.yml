@@ -23,13 +23,12 @@ permissions:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1
+    if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: cloudflare-dev
     permissions:
       contents: read
-      actions: read # seeing production's runs
     outputs:
       deployed: ${{ steps.deploy.outcome == 'success' }}
     concurrency:

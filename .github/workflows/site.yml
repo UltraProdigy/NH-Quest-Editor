@@ -4,8 +4,8 @@ name: Build and deploy site
 # keeps the last build it got.
 #
 # The branch picks the site: master is production, dev is the dev site, any other only builds. dev never
-# exports; it uses the game data master's runs publish, and dev-daily.yml starts it once a day. A push to
-# dev only builds: deploying takes a run started by hand with "deploy" ticked (deploy-dev.yml).
+# exports; it uses the game data master's runs publish, and dev-daily.yml starts it once a day. Every dev run
+# deploys (deploy-dev.yml); a newer dev run cancels an older one still going.
 #
 # Quest data and the Vending Machine's trades always come from the modpack's master branch.
 # Game data (item names and icons) comes from this repository's "game-data" release, which is
@@ -37,10 +37,10 @@ on:
         description: "dev only: do nothing when the code, quests and game data are those of an earlier deploy"
         type: boolean
         default: false
-      deploy:
-        description: "dev only: deploy the build to the dev site (up to an hour)"
-        type: boolean
-        default: false
+
+concurrency:
+  group: site-${{ github.ref == 'refs/heads/dev' && 'dev' || github.run_id }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/dev' }}
 
 permissions:
   contents: read
@@ -124,10 +124,9 @@ jobs:
 
   cloudflare-dev:
     needs: build
-    if: github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && inputs.deploy && github.run_attempt == 1
+    if: github.ref == 'refs/heads/dev'
     permissions:
       contents: read
-      actions: read
     uses: ./.github/workflows/deploy-dev.yml
     with:
       artifact: github-pages
