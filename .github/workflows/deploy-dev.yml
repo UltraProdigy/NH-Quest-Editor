@@ -2,7 +2,7 @@ name: Deploy the dev site
 
 # Uploads a site build and the Worker script to nh-quest-editor-dev with timed, counted requests
 # (site/scripts/deploy-dev.ts), as Wrangler can't be slowed down. It takes up to an hour.
-# Runs only for a first attempt of a site.yml run started by hand on dev with "deploy" ticked.
+# Runs for every site.yml run on dev; a newer run cancels an older one.
 
 on:
   workflow_call:
@@ -93,6 +93,5 @@ jobs:
         working-directory: site
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
           DEPLOY: "true"
         run: node scripts/deploy-dev.ts dist "$RUNNER_TEMP/worker"

@@ -42,7 +42,7 @@ function showLink(app: HTMLElement, link: string, top: number) {
   app.append(box);
   field.focus();
   field.select();
-  const close = () => box.remove();
+  const close = () => box.isConnected && box.remove();
   field.addEventListener('blur', close);
   field.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' || e.key === 'Enter') close();
