@@ -112,8 +112,8 @@ export class Gate {
     this.#last = this.#clock.now();
   }
 
-  /** quotaIfGiven: for replies to the upload token, which Cloudflare sends without quota headers. */
-  async call(what: string, r: Req, want: number[], last = false, quotaIfGiven = false): Promise<any> {
+  // Cloudflare leaves the quota headers off some replies; a reply that has them must show room.
+  async call(what: string, r: Req, want: number[], last = false): Promise<any> {
     if (this.#shut) throw new Stop(`already stopped: ${this.#shut}`);
     if (this.#busy) throw new Stop('two requests at once');
     this.#busy = true;
@@ -136,8 +136,8 @@ export class Gate {
       }
       let quota = '';
       try {
-        quota = quotaIfGiven && res.headers.ratelimit === undefined && res.headers['ratelimit-policy'] === undefined
-          ? 'no quota in the reply to the upload token'
+        quota = res.headers.ratelimit === undefined && res.headers['ratelimit-policy'] === undefined
+          ? 'no quota in the reply'
           : checkQuota(res.headers, this.#limits.quotaLeft);
       } catch (e) {
         // After the last request there is nothing left to stop.
@@ -293,7 +293,7 @@ export async function deploy(dist: string, bundle: string, config: any, o: Optio
     const end = i === buckets.length - 1;
     const r = await gate.call(`batch ${i + 1} of ${buckets.length}, ${bucket.length} files`, {
       method: 'POST', path: `${api}/assets/upload?base64=true`, headers: { Authorization: `Bearer ${session.jwt}`, 'Content-Type': form.type }, body: form.body,
-    }, [end ? 201 : 202], false, true);
+    }, [end ? 201 : 202]);
     if (end) jwt = r.result?.jwt;
     if (end || (i + 1) % PROBE_EVERY === 0) await gate.call(`check the API quota after ${i + 1} batches`, { method: 'GET', path: `${api}/scripts/${WORKER}/subdomain`, headers: auth }, [200]);
   }

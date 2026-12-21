@@ -169,7 +169,7 @@ test('any error, 429 or lost connection stops it at once, with no second try', a
   }
 });
 
-test('a low, missing or unreadable quota stops it before the next request', async () => {
+test('a low or unreadable quota stops it before the next request; a missing one does not', async () => {
   const bad: [Res['headers'], RegExp][] = [
     [quota(899), /only 899 of 1200/], [quota(0), /only 0/], [{}, /doesn't say/], [{ ratelimit: quota().ratelimit }, /doesn't say/],
     [{ 'ratelimit-policy': quota()['ratelimit-policy'] }, /doesn't say/], [quota('many'), /incomplete/],
@@ -181,7 +181,7 @@ test('a low, missing or unreadable quota stops it before the next request', asyn
   ];
   for (const at of ['read', 'session', 'batch']) {
     for (const [headers, why] of bad) {
-      if (at === 'batch' && !Object.keys(headers).length) continue;
+      if (!Object.keys(headers).length) continue;
       const c = cloud({ change: (k, r) => (k === at ? { ...r, headers } : r) });
       await assert.rejects(c.run(), why);
       assert.equal(c.kinds().at(-1), at);
@@ -189,6 +189,7 @@ test('a low, missing or unreadable quota stops it before the next request', asyn
     }
   }
   assert.match(checkQuota(quota(900)), /900 of 1200/);
+  for (const at of ['read', 'session']) assert.equal((await cloud({ change: (k, r) => (k === at ? { ...r, headers: {} } : r) }).run()).calls, 7, at);
   // The last reply has nothing after it to hold back.
   assert.equal((await cloud({ change: (k, r) => (k === 'publish' ? { ...r, headers: {} } : r) }).run()).calls, 7);
 });
@@ -202,7 +203,7 @@ test('batches may come back without a quota; the API quota is read every 10 batc
   const b = (n: number) => Array(n).fill('batch');
   assert.deepEqual(c.kinds(), ['read', 'session', ...b(10), 'read', ...b(10), 'read', ...b(5), 'read', 'publish']);
 
-  for (const [headers, why] of [[quota(899), /only 899 of 1200/], [{}, /doesn't say/]] as const) {
+  for (const [headers, why] of [[quota(899), /only 899 of 1200/], [{ ratelimit: quota().ratelimit }, /doesn't say/]] as const) {
     const p = cloud({ batch: 1, change: (k, r, n) => (k === 'read' && n > 1 ? { ...r, headers } : r) });
     await assert.rejects(p.run({}, many), why);
     assert.equal(p.kinds().length, 13);
