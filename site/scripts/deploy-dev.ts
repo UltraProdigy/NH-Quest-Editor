@@ -197,7 +197,7 @@ const only = (o: object, keys: string[], where: string) => {
 export function settings(config: any, rules: Record<string, string>) {
   const env = config.env?.dev;
   if (env?.name !== WORKER || config.name === WORKER) throw new Stop(`wrangler.jsonc: env.dev isn't ${WORKER}`);
-  only(config, ['name', 'account_id', 'compatibility_date', 'compatibility_flags', 'main', 'assets', 'browser', 'r2_buckets', 'vars', 'env'], '');
+  only(config, ['name', 'account_id', 'compatibility_date', 'compatibility_flags', 'main', 'workers_dev', 'preview_urls', 'assets', 'browser', 'r2_buckets', 'vars', 'env'], '');
   only(env, ['name', 'workers_dev', 'preview_urls', 'browser', 'r2_buckets', 'vars'], 'env.dev.');
   only(config.assets, ['directory', 'binding', 'run_worker_first'], 'assets.');
   only(env.browser, ['binding'], 'env.dev.browser.');

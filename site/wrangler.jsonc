@@ -8,6 +8,8 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "main": "worker/index.ts",
+  "workers_dev": false,
+  "preview_urls": false,
   // The home page is a file, but nei.gtnh.app's must reach the script to be redirected.
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/"] },
   // Browser Rendering, for the recipe pictures.
@@ -19,7 +21,7 @@
   "env": {
     "dev": {
       "name": "nh-quest-editor-dev",
-      "workers_dev": true,
+      "workers_dev": false,
       "preview_urls": false,
       // Bindings and vars aren't inherited. Same bucket: saved versions are shared, only previews-dev/ is dev's own.
       "browser": { "binding": "BROWSER" },

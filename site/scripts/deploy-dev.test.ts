@@ -39,7 +39,7 @@ function cloud(o: { batch?: number; tookMs?: number; change?: (kind: string, res
     s.end = ms;
     const k = kind(r);
     let res: Res;
-    if (k === 'read') res = ok({ enabled: true, previews_enabled: false });
+    if (k === 'read') res = ok({ enabled: false, previews_enabled: false });
     else if (k === 'session') {
       const hashes = [...new Set(Object.values(JSON.parse(String(r.body)).manifest).map((a: any) => a.hash))];
       const size = o.batch ?? 2, buckets = [];
@@ -217,7 +217,7 @@ test('batches may come back without a quota; the API quota is read every 10 batc
 test('replies that are not as documented stop it before publishing', async () => {
   const result = (at: string, f: (x: any) => unknown) => cloud({ change: (k, r) => (k === at ? { ...r, body: JSON.stringify({ success: true, result: f(JSON.parse(r.body).result) }) } : r) });
   for (const [c, why] of [
-    [result('read', () => ({ enabled: true, previews_enabled: true })), /previews_enabled is true on Cloudflare, false/],
+    [result('read', () => ({ enabled: true, previews_enabled: false })), /enabled is true on Cloudflare, false/],
     [result('read', () => null), /enabled is undefined/],
     [result('session', () => ({ buckets: [] })), /not as documented/],
     [result('session', (x) => ({ ...x, buckets: undefined })), /not as documented/],
