@@ -60,7 +60,7 @@ export async function encodePicture(input: Buffer): Promise<Picture> {
   let img = sharp(input);
   if (scale) img = img.resize({ width: MAX_WIDTH });
   const lossless = !scale && width * height <= LOSSLESS_PIXELS;
-  const data = await img.webp(lossless ? { lossless: true, effort: 6 } : { quality: 90, effort: 6, alphaQuality: 100 }).toBuffer();
+  const data = await img.webp(lossless ? { lossless: true, exact: true, effort: 6 } : { quality: 90, effort: 6, alphaQuality: 100 }).toBuffer();
   if (!scale && data.length >= input.length && meta.format === 'png') return { data: input, ext: 'png', width, height };
   return { data, ext: 'webp', width, height };
 }
