@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Usage: resolve-stages.sh <stages>
+# Usage: resolve-stages.sh <stages> [version]
 # Checks an export.yml stage list the way the exporter reads it (Stages.java) and prints
 # key=value lines for $GITHUB_OUTPUT. Fails on an unknown stage or a list with nothing to run.
+# With a saved version, books is dropped: those clients ship no guide pack.
 set -euo pipefail
 set -f
 
@@ -22,6 +23,18 @@ for s in $spec; do
   esac
   case "$asked" in *" $s "*) ;; *) asked="$asked$s " ;; esac
 done
+
+version=${2:-}
+dropped=
+if [ -n "$version" ]; then
+  implemented=" $implemented "
+  implemented="${implemented/ books / }"
+  case "$asked" in *" books "*) asked="${asked/ books / }"; dropped=books ;; esac
+  if [ -n "$dropped" ] && [ -z "${asked// /}" ]; then
+    echo "Saved version $version has no guide pack, so the books stage can't run." >&2
+    exit 1
+  fi
+fi
 
 has() { case "$asked" in *" $1 "*) return 0 ;; esac; return 1; }
 # In the exporter's order, so the list reads the same in the summary and stages.json.
@@ -56,4 +69,5 @@ echo "items=$(on items)"
 echo "quests=$(on quests)"
 echo "books=$(on books)"
 echo "data_added=$added"
+echo "dropped=$dropped"
 echo "complete=$complete"

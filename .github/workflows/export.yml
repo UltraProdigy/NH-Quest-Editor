@@ -13,7 +13,7 @@ name: Export game data
 # downloads, the quests from the modpack's tag, published to the "game-data-<version>" release.
 #
 # "stages" picks what the exporter does: data (recipes and NEI), items (item and fluid icons; needs
-# data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships) and
+# data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships; dropped for a saved version) and
 # structures (no exporter yet). The run writes stages.json to the results saying what it holds. A partial
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs.
@@ -149,10 +149,15 @@ jobs:
         id: stages
         env:
           STAGES: ${{ inputs.stages }}
+          VERSION: ${{ inputs.version }}
         run: |
-          bash exporter/scripts/resolve-stages.sh "$STAGES" | tee -a "$GITHUB_OUTPUT"
+          set -o pipefail
+          bash exporter/scripts/resolve-stages.sh "$STAGES" "$VERSION" | tee -a "$GITHUB_OUTPUT"
           if grep -q '^data_added=true' "$GITHUB_OUTPUT"; then
             echo "::notice title=Data stage added::Item icons are found by walking the recipes, so the data stage runs too."
+          fi
+          if grep -q '^dropped=books' "$GITHUB_OUTPUT"; then
+            echo "::notice title=Books stage skipped::Saved version $VERSION ships no guide pack, so the books stage doesn't run."
           fi
 
       - name: Set up JDKs
