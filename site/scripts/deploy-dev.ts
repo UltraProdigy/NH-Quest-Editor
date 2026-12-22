@@ -160,7 +160,7 @@ export class Gate {
 const TYPES: Record<string, string> = {
   '.bin': 'application/octet-stream', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.ico': 'image/vnd.microsoft.icon',
   '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8',
-  '.webmanifest': 'application/manifest+json',
+  '.webmanifest': 'application/manifest+json', '.webp': 'image/webp',
   // No registered type: sent without one.
   '.lang': 'application/null', '.mcmeta': 'application/null', '': 'application/null',
 };

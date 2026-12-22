@@ -277,6 +277,7 @@ test('files it can\'t send as Wrangler would are refused', () => {
   symlinkSync('index.html', join(link, 'a.html'));
   assert.throws(() => readAssets(link), /not a plain file/);
   assert.equal(readAssets(site({ _redirects: '/a /b' })).rules._redirects, '/a /b');
+  assert.equal(readAssets(site({ 'guide/a.webp': 'x' })).files.get('/guide/a.webp')?.type, 'image/webp');
   // Same bytes, another type: another file to Cloudflare.
   const same = readAssets(site({ 'a.css': 'x', 'a.js': 'x', 'b.js': 'x' })).files;
   assert.equal(same.get('/a.css')!.type, 'text/css; charset=utf-8');
