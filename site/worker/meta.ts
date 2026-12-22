@@ -3,6 +3,7 @@
 
 import { shardOf, type NeiHandlers } from '../src/nei/model.ts';
 import { matchPath, pathOf, ROUTES, type RouteTable } from '../src/routes.ts';
+import { idOf } from '../src/guide/model.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 
 export type Mode = 'recipe' | 'usage' | 'quest';
@@ -43,6 +44,17 @@ export function previewParams(url: URL): URLSearchParams | null {
   const v = q.get('v');
   if (v && /^[\w.+-]{1,40}$/.test(v)) out.set('v', v);
   return out;
+}
+
+/** What scripts/build-guide.ts says of each guide page: title, start of its text, and its first picture with its size. */
+export type GuidePreviews = Record<string, [title: string, text: string, picture?: string, width?: number, height?: number]>;
+export const GUIDE_DIR = 'data/latest/books/guide/';
+
+/** The guide page at an address; null for other addresses, and for saved versions, which have no guide. */
+export function guidePageOf(url: URL): string | null {
+  const at = matchPath(url.pathname);
+  if (at?.page !== 'guide' || url.searchParams.has('v')) return null;
+  return at.args.length ? idOf(at.args.map(decode)) : 'gregtech:index.md';
 }
 
 /** The page's own path, as the site writes it. */
@@ -93,8 +105,8 @@ export function tabAllows(p: URLSearchParams, tabs: TabIndex | null, quests: () 
 }
 
 /** The small line above the title: "GTNH <version> NEI Recipes", "GTNH <version> Questbook". */
-export function siteName(mode: Mode, versionLabel: string): string {
-  const what = mode === 'quest' ? 'Questbook' : mode === 'recipe' ? 'NEI Recipes' : 'NEI Uses';
+export function siteName(mode: Mode | 'guide', versionLabel: string): string {
+  const what = mode === 'guide' ? 'Guide' : mode === 'quest' ? 'Questbook' : mode === 'recipe' ? 'NEI Recipes' : 'NEI Uses';
   return ['GTNH', versionLabel, what].filter(Boolean).join(' ');
 }
 
@@ -102,10 +114,10 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 /** Minecraft formatting codes off a name. */
 const plain = (s: string) => s.replace(/§./g, '').trim();
 
-/** Open Graph and Twitter card tags, put in the page's head (and its title replaced). No image: a text-only card. */
+/** Open Graph and Twitter card tags, put in the page's head (and its title replaced). No image: a text-only card; small: one beside the text. */
 export function withPreviewTags(
   html: string,
-  t: { site: string; title: string; description: string; image?: string; url: string },
+  t: { site: string; title: string; description: string; image?: string; small?: boolean; url: string },
 ): string {
   const title = esc(plain(t.title));
   const description = esc(plain(t.description));
@@ -116,10 +128,10 @@ export function withPreviewTags(
     ...(description ? [`<meta property="og:description" content="${description}" />`] : []),
     `<meta property="og:url" content="${esc(t.url)}" />`,
     ...(t.image ? [`<meta property="og:image" content="${esc(t.image)}" />`] : []),
-    `<meta name="twitter:card" content="${t.image ? 'summary_large_image' : 'summary'}" />`,
+    `<meta name="twitter:card" content="${t.image && !t.small ? 'summary_large_image' : 'summary'}" />`,
   ].join('\n    ');
   return html
     .replace(/<title>[^<]*<\/title>/, `<title>${title} · GTNH Questbook</title>`)
     .replace(/\s*<meta name="description"[^>]*>/, '')
-    .replace('</head>', `    ${tags}\n  </head>`);
+    .replace('</head>', () => `    ${tags}\n  </head>`);
 }

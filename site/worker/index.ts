@@ -3,6 +3,7 @@
 // - the site's pages (/quest/<id>, /compare, ...; src/routes.ts), which are all index.html;
 // - recipe and quest pages (/recipe/<item>/<handler>/<page>, /usage/..., /quest/<id>) get it with
 //   Open Graph tags: the name, the NEI tab or quest line, and a picture of the window;
+// - guide pages (/guide/...) get tags too, but only for link-preview apps, with a picture of the page's own;
 // - /preview.png?<same query> opens that page in a headless browser (Browser Rendering), takes a
 //   screenshot of the window once it has drawn (src/preview.ts) and keeps it in R2 (previews.ts).
 //   Only link-preview apps start a render, and only while the month's render budget lasts.
@@ -10,7 +11,8 @@
 
 import puppeteer from '@cloudflare/puppeteer';
 import {
-  previewParams, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, tabIndex, tabAllows, type QuestIndex, type TabIndex,
+  previewParams, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, tabIndex, tabAllows, guidePageOf, GUIDE_DIR,
+  type QuestIndex, type TabIndex, type GuidePreviews,
 } from './meta.ts';
 import {
   isLinkPreviewer, previewsIn, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
@@ -62,6 +64,8 @@ async function respond(request: Request, env: Env, ctx: ExecutionContext): Promi
     if (url.pathname === '/preview.png') return previewImage(request, url, env, ctx);
     const p = previewParams(url);
     if (p) return previewPage(request, url, p, env, ctx);
+    const guide = isLinkPreviewer(request.headers.get('user-agent')) ? guidePageOf(url) : null;
+    if (guide) return guidePreview(request, url, guide, env);
     if (matchPath(url.pathname)?.page) return env.ASSETS.fetch(new URL('/', url.origin));
   }
   return env.ASSETS.fetch(request);
@@ -149,6 +153,34 @@ const tabsOf = (env: Env, url: URL, p: URLSearchParams) =>
     return h ? tabIndex(h) : null;
   });
 
+const guides: VersionCache<GuidePreviews> = new Map();
+
+/** A guide page with tags, from the site's own files alone: no render, nothing from R2. */
+async function guidePreview(request: Request, url: URL, id: string, env: Env): Promise<Response> {
+  const page = await env.ASSETS.fetch(new URL('/', url.origin));
+  const none = new URLSearchParams();
+  const all = await perVersion(guides, none, () => assetJson<GuidePreviews>(env, url, `${GUIDE_DIR}previews.json`));
+  if (!page.ok || !all || !Object.hasOwn(all, id)) return page;
+  const [title, description, picture, width = 0] = all[id];
+  return tagged(request, page, {
+    site: siteName('guide', await versionLabel(env, url, none)),
+    title: title || 'GuideNH',
+    description,
+    image: picture && new URL(`/${GUIDE_DIR}${picture}`, url.origin).href,
+    small: width < 300,
+    url: url.href,
+  });
+}
+
+async function tagged(request: Request, page: Response, tags: Parameters<typeof withPreviewTags>[1]): Promise<Response> {
+  const html = withPreviewTags(await page.text(), tags);
+  const headers = new Headers(page.headers);
+  headers.delete('content-length');
+  headers.delete('etag');
+  headers.set('cache-control', 'public, max-age=600');
+  return new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
+}
+
 /**
  * Whether the data knows the quest, or the item and its tab and page, so made-up addresses never
  * start a browser or read R2. Reads only the site's own files (free).
@@ -203,18 +235,13 @@ async function previewPage(request: Request, url: URL, p: URLSearchParams, env: 
     title = header('title') || (mode === 'recipe' ? 'Recipes' : 'Uses');
     description = [tab, p.get('page') && `Page ${p.get('page')}`].filter(Boolean).join(', ');
   }
-  const html = withPreviewTags(await page.text(), {
+  return tagged(request, page, {
     site: siteName(mode, await versionLabel(env, url, p)),
     title,
     description,
     image: hasImage ? image.href : undefined,
     url: url.href,
   });
-  const headers = new Headers(page.headers);
-  headers.delete('content-length');
-  headers.delete('etag');
-  headers.set('cache-control', 'public, max-age=600');
-  return new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
 }
 
 async function previewImage(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {

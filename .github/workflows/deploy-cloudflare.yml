@@ -55,6 +55,7 @@ jobs:
             site/worker/
             site/scripts/asset-budget.ts
             site/scripts/deploy-target.ts
+            site/src/guide/model.ts
             site/src/nei/model.ts
             site/src/lib/model.ts
             site/src/lib/versionData.ts

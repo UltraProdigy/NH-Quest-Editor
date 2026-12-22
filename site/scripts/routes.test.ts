@@ -103,6 +103,35 @@ test('link previews are offered for the pages the table says, at the address the
   }
 });
 
+test('guide pages get tags for link-preview apps only, from the site\'s own files', async () => {
+  const asked: string[] = [];
+  const previews = { 'gregtech:multiblocks/ebf.md': ['Blast <Furnace>', 'It is hot.', 'img/a.webp', 1024, 500], 'gregtech:index.md': ['Guide', ''] };
+  const json: Record<string, unknown> = { '/data/latest/books/guide/previews.json': previews, '/data/versions.json': { versions: [{ id: 'latest', label: '2.10' }] } };
+  const env = {
+    ASSETS: {
+      fetch: async (r: Request | URL) => {
+        const path = new URL(r instanceof Request ? r.url : r).pathname;
+        asked.push(path);
+        return path === '/' ? new Response('<html><head><title>x</title></head></html>') : path in json ? Response.json(json[path]) : new Response('', { status: 404 });
+      },
+    },
+  };
+  const get = async (path: string, ua = 'Mozilla/5.0 (compatible; Discordbot/2.0)') => {
+    asked.length = 0;
+    const r = await worker.fetch(new Request(`https://questbook.gtnh.app${path}`, { headers: { 'user-agent': ua } }), env, { waitUntil() {}, passThroughOnException() {} });
+    assert.equal(r.status, 200, path);
+    return r.text();
+  };
+  assert.ok(!(await get('/guide/gregtech/multiblocks/ebf', 'Mozilla/5.0')).includes('og:'));
+  assert.deepEqual(asked, ['/']);
+  const html = await get('/guide/gregtech/multiblocks/ebf');
+  for (const s of ['og:title" content="Blast &lt;Furnace&gt;"', 'It is hot.', 'https://questbook.gtnh.app/data/latest/books/guide/img/a.webp', 'summary_large_image', '2.10 Guide']) assert.ok(html.includes(s), s);
+  const first = await get('/guide');
+  assert.ok(first.includes('og:title" content="Guide"') && !first.includes('og:image'));
+  for (const path of ['/guide/gregtech/nope', '/guide/constructor', '/guide/gregtech/multiblocks/ebf?v=2.9.3']) assert.ok(!(await get(path)).includes('og:'), path);
+  assert.ok(!asked.includes('/data/latest/books/guide/previews.json'));
+});
+
 test('moving pages is a change to the table', () => {
   const moved: RouteTable = {
     ...ROUTES,
