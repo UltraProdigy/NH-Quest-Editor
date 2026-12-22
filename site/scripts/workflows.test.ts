@@ -156,7 +156,8 @@ test('the saved versions\' cache key covers every file that builds them', () => 
   const restore = key(step('build-site.yml', 'Restore saved versions'), 'key');
   assert.match(restore, /^saved-\$\{\{ steps\.saved\.outputs\.key \}\}-/);
   const patterns = [...restore.matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  const covered = (file: string) => patterns.some((p) => !p.startsWith('!') && matchesGlob('site/' + file, p));
+  const matches = (file: string, p: string) => matchesGlob('site/' + file, p.replace(/^!/, ''));
+  const covered = (file: string) => patterns.some((p) => !p.startsWith('!') && matches(file, p)) && !patterns.some((p) => p.startsWith('!') && matches(file, p));
   for (const p of patterns.filter((p) => !p.startsWith('!') && !p.includes('*'))) assert.ok(existsSync(join(site, '..', p)), p);
 
   const sh = readFileSync(join(site, 'scripts/build-saved.sh'), 'utf8');
@@ -174,6 +175,8 @@ test('the saved versions\' cache key covers every file that builds them', () => 
     for (const m of readFileSync(join(site, f), 'utf8').matchAll(/^(?:import|export)\s(?!type\b)[^;]*?from '(\.[^']+)'/gm)) todo.push(join(dirname(f), m[1]));
   }
   assert.ok(seen.has('scripts/build-time.ts') && seen.has('src/lib/questbook.ts'));
+  // The guide is built apart: its script must not rebuild every saved version.
+  assert.ok(!covered('scripts/build-guide.ts'));
   assert.match(step('build-site.yml', 'Build saved versions'), /^ +run: bash scripts\/build-saved\.sh$/m);
 });
 

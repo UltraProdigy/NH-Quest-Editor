@@ -179,7 +179,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: site/public/data/v
-          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/build-saved.sh', 'site/scripts/game-data.ts', 'site/scripts/deploy-target.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package.json', 'site/package-lock.json', '!site/scripts/*.test.ts') }}
+          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/build-saved.sh', 'site/scripts/game-data.ts', 'site/scripts/deploy-target.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package.json', 'site/package-lock.json', '!site/scripts/build-guide.ts', '!site/scripts/*.test.ts') }}
 
       - name: Build saved versions
         id: saved-build
