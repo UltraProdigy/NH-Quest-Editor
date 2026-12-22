@@ -52,6 +52,15 @@ function arrow(gfx: Gfx, x: number, y: number, dir: 'right' | 'down' | 'left', c
   }
 }
 
+/** An item with the inventory's light at any size; BetterQuesting's changes with the scale an item is drawn at. */
+function drawItem(gfx: Gfx, key: string, x: number, y: number, size: number) {
+  if (!itemsReady) return;
+  const base = gfx.base;
+  gfx.base = (gfx.s * size) / 16;
+  drawItemKey(gfx, neiKey(key), x, y, size);
+  gfx.base = base;
+}
+
 class Fill extends BasePanel {
   private color: number;
   private border: number;
@@ -138,7 +147,7 @@ class DocPanel extends BasePanel {
         if (over && o.link === over) gfx.fill(o.x, o.y + o.h - 1, o.w, 1, o.color);
       } else if (o.kind === 'rect') gfx.fill(o.x, o.y, o.w, o.h, o.color);
       else if (o.kind === 'item') {
-        if (itemsReady) drawItemKey(gfx, neiKey(o.key), o.x, o.y, o.w);
+        drawItem(gfx, o.key, o.x, o.y, o.w);
       } else if (o.kind === 'pic') this.picture(gfx, o);
     }
     gfx.pop();
@@ -234,7 +243,7 @@ class NavList extends BasePanel {
       }
       let tx = x + 10;
       if (r.page.icon) {
-        if (itemsReady) drawItemKey(gfx, neiKey(r.page.icon), tx, y + 1, 10);
+        drawItem(gfx, r.page.icon, tx, y + 1, 10);
         tx += 12;
       }
       drawString(gfx, trim(titleOf(r.page), w - tx - 2), tx, y + 2, here ? 0xffffffff : 0xffd2d2d2);
@@ -356,7 +365,7 @@ export class GuideScreen extends Screen {
       }
       void loadGuideItems().then(() => this.again());
       const id = this.id;
-      if (id) for (const p of ancestors(g, id)) nav.expanded.add(p);
+      if (id) for (const p of [id, ...ancestors(g, id)]) nav.expanded.add(p);
       this.again();
       this.page = id ? await loadPage(g, id) : null;
       this.state = this.page ? 'ready' : 'missing';

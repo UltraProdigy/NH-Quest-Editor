@@ -82,7 +82,8 @@ type Box = { w: number; h: number; ops: Op[] };
 type Tok =
   | { k: 'word'; s: string; fmt: string; st: Style; w: number }
   | { k: 'space'; fmt: string; st: Style; w: number }
-  | { k: 'box'; w: number; box: Box }
+  /** glued: on one line with the word after it. */
+  | { k: 'box'; w: number; box: Box; glued?: boolean }
   | { k: 'float'; side: 0 | 1; box: Box }
   | { k: 'br'; clear: boolean };
 
@@ -192,12 +193,12 @@ class Layout {
     end();
   }
 
-  private itemBox(n: GuideNode, st: Style, size: number): Tok {
+  private itemBox(n: GuideNode, st: Style, size: number, glued = false): Tok {
     const id = attr(n, 'id') ?? '';
     const key = n.ref?.item ?? (n.ref?.fluid ? `fluid:${n.ref.fluid}` : itemKeyOf(id));
     const name = this.nameOf(n);
     const tip = attr(n, 'noTooltip') !== undefined ? undefined : [name];
-    return { k: 'box', w: size, box: { w: size, h: size, ops: [{ kind: 'item', key, x: 0, y: 0, w: size, h: size, tip: st.tip ?? tip, link: st.link }] } };
+    return { k: 'box', w: size, glued, box: { w: size, h: size, ops: [{ kind: 'item', key, x: 0, y: 0, w: size, h: size, tip: st.tip ?? tip, link: st.link }] } };
   }
   private nameOf(n: GuideNode): string {
     const id = attr(n, 'id') ?? '';
@@ -267,7 +268,7 @@ class Layout {
         case 'ItemLink': case 'FluidLink': {
           const icon = attr(n, 'showIcon');
           if (icon && icon !== 'false' && icon !== 'none') {
-            out.push(this.itemBox(n, st, Math.max(8, Math.round(10 * st.scale))));
+            out.push(this.itemBox(n, st, Math.max(8, Math.round(10 * st.scale)), true));
             this.words('\u00a0', st, out);
           }
           if (kids.length) go({});
@@ -277,7 +278,7 @@ class Layout {
         case 'ItemImage': case 'FluidImage': case 'BlockImage': {
           // In text an icon of 16 at scale 1; larger ones never wider than the page.
           const size = Math.max(4, Math.min(w, Math.round(16 * (num(n, 'scale') ?? 1))));
-          out.push(this.itemBox(n, st, size));
+          out.push(this.itemBox(n, st, size, !!attr(n, 'label')));
           if (attr(n, 'label')) this.words(`\u00a0${this.nameOf(n)}`, st, out);
           break;
         }
@@ -407,7 +408,8 @@ class Layout {
       if (t.k === 'word') unit.push(t);
       else if (t.k === 'box') {
         endUnit();
-        put([t]);
+        if (t.glued) unit.push(t);
+        else put([t]);
       } else if (t.k === 'space') {
         endUnit();
         space = t;
@@ -577,12 +579,16 @@ class Layout {
       if (!first) y += 2;
       first = false;
       const [l] = fl.range(y, LINE, x, x + w);
+      const mark = this.ops.length;
       if (n.name === 'ol') {
         const s = `${no++}.`;
         const tw = this.env.width(s);
         this.ops.push({ kind: 'text', text: s, scale: 1, color: BODY, x: l + indent - 3 - tw, y, w: tw, h: LINE });
       } else this.rect(l + 5, y + 4, 2, 2, BODY);
       const r = this.blocks(li.children ?? [], x + indent, y, w - indent, { ...st, align: 0 }, fl, 2);
+      // Level with the text when an icon made its line taller.
+      const text = this.ops.slice(mark + 1).find((o) => o.kind === 'text');
+      if (text && text.y > y && text.y < y + 40) this.ops[mark].y += text.y - y;
       y = Math.max(r.y, y + LINE);
       used = Math.max(used, r.used + indent);
     }
