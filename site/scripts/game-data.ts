@@ -17,6 +17,7 @@ export const STAGE_ASSETS: Record<string, string[]> = {
   data: ['data.export.json.gz', 'data.nei-layouts.tar.gz', 'data.gui-textures.tar.gz'],
   items: ['items.icons.tar.gz'],
   quests: ['quests.icons.tar.gz'],
+  books: ['books.guide.tar.gz'],
 };
 /** The release with a saved version's export, or with the newest daily's. */
 export const releaseName = (version = '') => (version ? `game-data-${version}` : 'game-data');
@@ -297,6 +298,12 @@ export function layOut(release: string, sel: Selection, outDir: string, dl: stri
     if (Object.keys(merged).length) writeFileSync(manifestFile, JSON.stringify(merged));
     rmSync(tmp, { recursive: true, force: true });
   }
+  if (s.books) {
+    rmSync(join(outDir, 'books'), { recursive: true, force: true });
+    const tar = get('books.guide.tar.gz')!;
+    extract(tar, outDir);
+    rmSync(tar);
+  }
   writeFileSync(join(outDir, 'daily-tag.txt'), sel.tag + '\n');
   writeFileSync(join(outDir, 'sources.json'), JSON.stringify({ release, stages: describe(release, sel), notes: sel.notes }, null, 2) + '\n');
 }
@@ -419,7 +426,7 @@ function listReleases(repo: string) {
   return out.split('\n').filter(Boolean).map((l) => JSON.parse(l) as { id: number; tag_name: string; draft: boolean });
 }
 
-const LAID_OUT = ['icons', 'nei-layouts', 'export.json.gz', 'gui-textures.tar.gz', 'daily-tag.txt', 'sources.json'];
+const LAID_OUT = ['icons', 'nei-layouts', 'books', 'export.json.gz', 'gui-textures.tar.gz', 'daily-tag.txt', 'sources.json'];
 
 function main(argv: string[]) {
   const flag = (name: string) => {

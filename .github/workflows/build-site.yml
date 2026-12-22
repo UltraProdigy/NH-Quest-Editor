@@ -115,6 +115,16 @@ jobs:
             echo "::warning title=No GUI textures::The game-data release has no gui-textures.tar.gz yet; recipe windows lack their textures until the next export."
           fi
 
+      - name: Build guide data
+        if: steps.gamedata.outputs.found == 'true'
+        run: |
+          # GuideNH pages from the books stage, latest only; no guide means no guide tab.
+          if [ -f ../game-data/books/guide/guide.json ]; then
+            node scripts/build-guide.ts ../game-data/books/guide public/data/latest/books/guide --summary
+          else
+            echo "No guide in the game data."
+          fi
+
       - name: Build recipe data
         if: steps.gamedata.outputs.found == 'true' && steps.nei.outputs.cache-hit != 'true'
         env:

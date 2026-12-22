@@ -439,6 +439,39 @@ test('layout: items and quests both partial leave no entries of the full export'
   rmSync(root, { recursive: true });
 });
 
+test('layout: the guide comes from its own publish, older than the full export, and replaces an old one', () => {
+  const root = mkdtempSync(join(tmpdir(), 'game-data-'));
+  const r = [asset('books.guide.tar.gz', -30), asset('books.stages.json', -29), ...full(0)];
+  const sel = selectStages(r, DAILY, { books: marker(['books']) });
+  assert.equal(fromOf(sel).books, `partial ${DAILY}`);
+  assert.equal(fromOf(sel).data, `full ${DAILY}`);
+  const assets = release(root);
+  tarOf(root, 'books.guide.tar.gz', { 'books/guide/guide.json': 'guide v1', 'books/guide/pages/a.json': 'page a' }, ['books']);
+  const out = join(root, 'out');
+  mkdirSync(join(out, 'books', 'guide'), { recursive: true });
+  writeFileSync(join(out, 'books', 'guide', 'stale.json'), 'old');
+  const dl = join(root, 'dl');
+  mkdirSync(dl);
+  const got: string[] = [];
+  layOut('game-data', sel, out, dl, (name) => {
+    got.push(name);
+    cpSync(join(assets, name), join(dl, name));
+    return join(dl, name);
+  });
+  assert.ok(got.includes('books.guide.tar.gz'));
+  assert.equal(readFileSync(join(out, 'books/guide/guide.json'), 'utf8'), 'guide v1');
+  assert.equal(existsSync(join(out, 'books/guide/stale.json')), false);
+  assert.equal(readFileSync(join(out, 'export.json.gz'), 'utf8'), 'export v1');
+  assert.equal(JSON.parse(readFileSync(join(out, 'sources.json'), 'utf8')).stages.books.from, 'partial');
+  rmSync(root, { recursive: true });
+});
+
+test('layout: without a guide publish nothing is laid out for books and the key is the old one', () => {
+  const sel = selectStages(full(0), DAILY, {});
+  assert.equal(sel.stages.books, undefined);
+  assert.equal(sel.mixed, false);
+});
+
 // ---------------------------------------------------------------- the script, against a stand-in for gh
 
 /** Runs game-data.ts on master with gh reading `states` (one release per read, the last one repeated; null = 404) and no waiting. */
