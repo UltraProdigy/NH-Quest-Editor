@@ -240,6 +240,12 @@ public final class GuideBookExporter {
             return null;
         }
         json.add("tree", tree);
+        JsonObject formulas = new JsonObject();
+        for (String formula : BookFiles.formulas(tree)) {
+            JsonObject drawn = latex(formula, id);
+            if (drawn != null) formulas.add(formula, drawn);
+        }
+        if (!formulas.entrySet().isEmpty()) json.add("formulas", formulas);
         writeQuietly(file, json);
 
         Map<String, Object> entry = new LinkedHashMap<String, Object>();
@@ -299,7 +305,8 @@ public final class GuideBookExporter {
                 mermaidIndex[0]++;
                 mermaid(o, live, guide, pageId);
             } else if (name.equals("Latex")) {
-                latex(o, pageId);
+                JsonObject drawn = latex(BookFiles.attr(o, "formula"), pageId);
+                if (drawn != null) o.add("latex", drawn);
             } else {
                 refs(o, name, namespace, pageItems);
                 String src = BookFiles.attr(o, "src");
@@ -428,9 +435,8 @@ public final class GuideBookExporter {
     // ------------------------------------------------------------------------------------- LaTeX, Mermaid
 
     /** Draws the formula with GuideNH's site exporter (white, 2x scale): {src, width, height, depth, referenceHeight}. */
-    private void latex(JsonObject o, ResourceLocation pageId) {
-        String formula = BookFiles.attr(o, "formula");
-        if (formula == null || formula.trim().isEmpty()) return;
+    private JsonObject latex(String formula, ResourceLocation pageId) {
+        if (formula == null || formula.trim().isEmpty()) return null;
         try {
             if (latexExporter == null) {
                 Class<?> registry = Class.forName(GN + "guide.siteexport.site.GuideSiteAssetRegistry");
@@ -442,7 +448,7 @@ public final class GuideBookExporter {
             Object exported = call(latexExporter, "export", formula, Integer.valueOf(0xFFFFFFFF), Float.valueOf(32f));
             if (exported == null) {
                 warn("page " + pageId + ": LaTeX not drawn: " + formula);
-                return;
+                return null;
             }
             String src = String.valueOf(call(exported, "src"));
             if (src.startsWith(latexRootPrefix)) src = src.substring(latexRootPrefix.length());
@@ -453,10 +459,11 @@ public final class GuideBookExporter {
             l.addProperty("depth", (Number) call(exported, "depthPx"));
             l.addProperty("referenceHeight", (Number) call(exported, "referenceHeightPx"));
             l.addProperty("scale", Float.valueOf(32f));
-            o.add("latex", l);
             latexCount++;
+            return l;
         } catch (Throwable t) {
             warn("page " + pageId + ": LaTeX " + formula + ": " + message(t));
+            return null;
         }
     }
 

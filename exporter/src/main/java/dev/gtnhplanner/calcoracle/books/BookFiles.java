@@ -14,9 +14,13 @@ import java.io.InputStreamReader;
 import java.security.MessageDigest;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** The parts of the books stage that don't need the game: pack info, page tree clean-up, names and paths. */
 public final class BookFiles {
@@ -24,6 +28,9 @@ public final class BookFiles {
     public static final String FORMAT = "nh-quest-editor.books.guide.v1";
     /** Where the modpack's config release puts the newest GTNH-Guide-Pack, relative to the game folder. */
     public static final String PACK_ZIP = "config/guidenh/DefaultGuide.zip";
+
+    /** As GuideNH's MarkdownLatexShorthand, which reads it only when it lays a page out. */
+    private static final Pattern FORMULA = Pattern.compile("\\$\\$([^$]+?)\\$\\$");
 
     private BookFiles() {}
 
@@ -114,6 +121,27 @@ public final class BookFiles {
         if (children == null || !children.isJsonArray()) return;
         for (JsonElement c : children.getAsJsonArray()) {
             if (c.isJsonObject()) text(c.getAsJsonObject(), b);
+        }
+    }
+
+    /** The formulas written as $$...$$ in a page tree's texts, code and attributes, trimmed. */
+    public static Set<String> formulas(JsonElement node) {
+        Set<String> out = new LinkedHashSet<String>();
+        formulas(node, out);
+        return out;
+    }
+
+    private static void formulas(JsonElement node, Set<String> out) {
+        if (node.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> e : node.getAsJsonObject().entrySet()) formulas(e.getValue(), out);
+        } else if (node.isJsonArray()) {
+            for (JsonElement e : node.getAsJsonArray()) formulas(e, out);
+        } else if (node.isJsonPrimitive()) {
+            Matcher m = FORMULA.matcher(node.getAsString());
+            while (m.find()) {
+                String formula = m.group(1).trim();
+                if (!formula.isEmpty()) out.add(formula);
+            }
         }
     }
 

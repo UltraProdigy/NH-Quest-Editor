@@ -68,6 +68,14 @@ class BookFilesTest {
     }
 
     @Test
+    void formulasAreFoundAnywhereOnce() {
+        JsonObject tree = json("{'type':'root','children':[{'type':'text','value':'It costs $5 or $$ x^2 $$, then $$x^2$$ and $$a\\nb$$.'},"
+            + "{'type':'mdxJsxFlowElement','attributes':[{'name':'title','value':'Ratio ($$R$$)'},{'name':'n','value':{'value':'$1'}}]},"
+            + "{'type':'text','value':'$$$$, $5 and $$open'}]}");
+        assertEquals(Arrays.asList("x^2", "a\nb", "R"), new ArrayList<String>(BookFiles.formulas(tree)));
+    }
+
+    @Test
     void itemKeysMatchTheSite() {
         assertEquals("gregtech:gt.metaitem.01@32600", BookFiles.itemKey(" gregtech:gt.metaitem.01 ", 32600));
         assertEquals("minecraft:stone", BookFiles.itemKey("Minecraft:Stone", 0));
