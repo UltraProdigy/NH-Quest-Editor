@@ -1,7 +1,8 @@
 // Turns the exporter's books/guide/ (GuideNH pages, phase 5b) into the site's guide data: index.json, pages in
 // chunks named by content, pictures re-encoded and scaled down, LaTeX as it is. Scene files (.snbt, ponder .json)
 // aren't shipped until the 3D viewer exists; their nodes keep the name as sceneAsset. Templates are put into the
-// pages that use them, and previews.json has what the Worker says about a page in link previews.
+// pages that use them, previews.json has what the Worker says about a page in link previews, and quests.json
+// the pages bound to each quest.
 // Usage: node scripts/build-guide.ts <books/guide dir> <out dir> [--summary]
 
 import { createHash } from 'node:crypto';
@@ -10,7 +11,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { expandPage, isMadeUp, pictureOf, summaryOf, templateOf, type Drawn } from '../src/guide/expand.ts';
-import type { GuideNode } from '../src/guide/model.ts';
+import { questPages } from '../src/guide/lookup.ts';
+import { titleOf, type GuideNode, type PageEntry } from '../src/guide/model.ts';
+import type { QuestPages } from '../src/guideEntry.ts';
 
 export const FORMAT = 'nh-quest-editor.guide.v1';
 /** Pictures wider than this are scaled down: about twice the reader's page width. */
@@ -19,6 +22,9 @@ export const MAX_WIDTH = 1024;
 export const CHUNK_BYTES = 100_000;
 /** Pictures this small (and not scaled) stay lossless: pixel art and GUI shots. */
 const LOSSLESS_PIXELS = 256 * 256;
+/** Pictures by name; of an animated one only the first frame is kept. */
+const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
+const SCENE = /\.(snbt|json)$/i;
 const LICENSE_URL = 'https://creativecommons.org/licenses/by-nc-sa/4.0/';
 
 interface Nav {
@@ -35,7 +41,6 @@ interface Entry {
   navigation?: Nav;
   itemKeys?: { item?: string; fluid?: string; name?: string }[];
   bindings?: unknown[];
-  items?: string[];
   categories?: string | string[];
 }
 interface GuideJson {
@@ -105,6 +110,7 @@ function idsOf(frontmatter: unknown): string[] {
   return [...list(item_ids), ...list(fluid_ids).map((f) => `fluid:${f}`)];
 }
 
+const firstLine = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0];
 const sha1 = (b: Buffer | string) => createHash('sha1').update(b).digest('hex');
 
 export interface Stats {
@@ -116,6 +122,8 @@ export interface Stats {
   latex: number;
   scenes: number;
   missing: string[];
+  /** Other trouble, with the page it is on. */
+  warnings: string[];
   files: number;
   bytes: number;
 }
@@ -125,7 +133,7 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
   if (guide.format !== 'nh-quest-editor.books.guide.v1') throw new Error(`unknown guide format ${guide.format}`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'pages'), { recursive: true });
-  const stats: Stats = { pages: 0, chunks: 0, pictures: 0, pictureBytesIn: 0, pictureBytesOut: 0, latex: 0, scenes: 0, missing: [], files: 0, bytes: 0 };
+  const stats: Stats = { pages: 0, chunks: 0, pictures: 0, pictureBytesIn: 0, pictureBytesOut: 0, latex: 0, scenes: 0, missing: [], warnings: [], files: 0, bytes: 0 };
   const write = (rel: string, data: Buffer | string) => {
     mkdirSync(join(out, rel, '..'), { recursive: true });
     writeFileSync(join(out, rel), data);
@@ -135,7 +143,7 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
 
   // Every file a page names, written once under its new name.
   const done = new Map<string, Node | null>();
-  const fileFor = async (from: string, kind: 'picture' | 'latex'): Promise<Node | null> => {
+  const fileFor = async (from: string, kind: 'picture' | 'latex', page: string): Promise<Node | null> => {
     if (done.has(from)) return done.get(from)!;
     const path = join(src, from);
     let result: Node | null = null;
@@ -149,13 +157,15 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
       result = { src: name };
     } else {
       const input = readFileSync(path);
-      const pic = await encodePicture(input);
-      const name = `img/${sha1(pic.data).slice(0, 20)}.${pic.ext}`;
-      write(name, pic.data);
-      stats.pictures++;
-      stats.pictureBytesIn += input.length;
-      stats.pictureBytesOut += pic.data.length;
-      result = { src: name, size: [pic.width, pic.height] };
+      const pic = await encodePicture(input).catch((e) => void stats.warnings.push(`${page}: picture ${from} can't be read: ${firstLine(e)}`));
+      if (pic) {
+        const name = `img/${sha1(pic.data).slice(0, 20)}.${pic.ext}`;
+        write(name, pic.data);
+        stats.pictures++;
+        stats.pictureBytesIn += input.length;
+        stats.pictureBytesOut += pic.data.length;
+        result = { src: name, size: [pic.width, pic.height] };
+      }
     }
     done.set(from, result);
     return result;
@@ -164,31 +174,44 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
   const sorted = [...guide.pages].sort((a, b) => (a.guide === b.guide ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.guide < b.guide ? -1 : 1));
   const bodies: { entry: Entry; guide: string; body: Node; bytes: number }[] = [];
   const read = (entry: Entry) => JSON.parse(readFileSync(join(src, entry.file), 'utf8')) as Node & { tree?: { children?: GuideNode[] }; formulas?: Drawn };
-  const templates = new Map(sorted.flatMap((e) => (templateOf(e.id) ? [[templateOf(e.id)!, read(e).tree?.children ?? []] as const] : [])));
+  const templates = new Map<string, GuideNode[]>();
+  /** The formulas in templates, which the pages that use them don't list. */
+  const drawn: Drawn = {};
+  for (const e of sorted) {
+    const name = templateOf(e.id);
+    if (!name) continue;
+    const page = read(e);
+    templates.set(name, page.tree?.children ?? []);
+    Object.assign(drawn, page.formulas);
+  }
   const shown = sorted.filter((e) => !isMadeUp(e.id) && !templateOf(e.id));
   const previews: Record<string, unknown[]> = {};
   for (const entry of shown) {
     const page = read(entry);
-    // A copy, so that no two nodes are the same object.
-    if (page.tree?.children) page.tree = structuredClone({ ...page.tree, children: expandPage(page.tree.children, (name) => templates.get(name), page.formulas) });
-    const nodes: Node[] = [];
-    eachFileNode(page.tree, (n) => nodes.push(n));
+    const warn = (what: string) => stats.warnings.push(`${entry.id}: ${what}`);
+    // A copy, so that the templates' own nodes stay as they are.
+    if (page.tree?.children) page.tree = structuredClone({ ...page.tree, children: expandPage(page.tree.children, (name) => templates.get(name), { ...drawn, ...page.formulas }, warn) });
+    // A set: what a template is given may be in the page more than once.
+    const nodes = new Set<Node>();
+    eachFileNode(page.tree, (n) => nodes.add(n));
     for (const n of nodes) {
       if (n.latex) {
         const latex = n.latex as Node;
-        const f = await fileFor(latex.src as string, 'latex');
+        const f = await fileFor(latex.src as string, 'latex', entry.id);
         if (f) latex.src = f.src;
         else delete latex.src;
-      } else if (/\.png$/i.test(n.asset as string)) {
-        const f = await fileFor(n.asset as string, 'picture');
+      } else if (PICTURE.test(n.asset as string)) {
+        const f = await fileFor(n.asset as string, 'picture', entry.id);
         if (f) {
           n.asset = f.src;
           n.assetSize = f.size;
         } else delete n.asset;
       } else {
-        n.sceneAsset = n.asset;
+        if (SCENE.test(n.asset as string)) {
+          n.sceneAsset = n.asset;
+          stats.scenes++;
+        } else warn(`unknown kind of file: ${n.asset}`);
         delete n.asset;
-        stats.scenes++;
       }
     }
     const pic = pictureOf(page.tree?.children ?? []);
@@ -233,13 +256,17 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
       const raw = idsOf(body.frontmatter);
       if (raw.length) p.ids = raw;
       if (e.bindings?.length) p.bindings = e.bindings;
-      if (e.items?.length) p.mentions = e.items;
       if (e.categories?.length) p.categories = [e.categories].flat();
       return p;
     }),
   };
-  write('index.json', JSON.stringify(index));
+  const entries = new Map((index.pages as unknown as PageEntry[]).map((p) => [p.id, p]));
+  const quests: QuestPages = {};
+  for (const [id, links] of questPages([...entries.values()])) quests[id] = links.map((l) => [l.page!, titleOf(entries.get(l.page!)!)]);
+  write('quests.json', JSON.stringify(quests));
   write('previews.json', JSON.stringify(previews));
+  // Last: a version with this file is one with a guide (move-versions.ts).
+  write('index.json', JSON.stringify(index));
   stats.pages = shown.length;
   stats.chunks = chunkNames.length;
   return stats;
@@ -254,15 +281,31 @@ async function main(argv: string[]) {
     console.error('Usage: node scripts/build-guide.ts <books/guide dir> <out dir> [--summary]');
     process.exit(2);
   }
-  const s = await buildGuide(resolve(src), resolve(out));
+  const say = (text: string) => {
+    if (summary && process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n\n');
+  };
+  let s: Stats;
+  try {
+    s = await buildGuide(resolve(src), resolve(out));
+  } catch (e) {
+    // Nothing half-written stays, so the site has no guide rather than a broken one.
+    rmSync(resolve(out), { recursive: true, force: true });
+    console.error(e);
+    console.log(`::error title=Guide not built::${firstLine(e)}`);
+    say(`**Guide**: not built, so the site has none. ${firstLine(e)}`);
+    process.exitCode = 1;
+    return;
+  }
   const text = [
     `**Guide**: ${s.pages} pages in ${s.chunks} chunks, ${s.pictures} pictures (${mb(s.pictureBytesIn)} -> ${mb(s.pictureBytesOut)}), ` +
       `${s.latex} LaTeX, ${s.scenes} scene references not shipped; ${s.files} files, ${mb(s.bytes)}.`,
     ...(s.missing.length ? [`- Missing files: ${s.missing.join(', ')}`] : []),
+    ...s.warnings.map((w) => `- ${w}`),
   ].join('\n');
   console.log(text);
   for (const m of s.missing) console.log(`::warning title=Guide file missing::${m}`);
-  if (summary && process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n\n');
+  for (const w of s.warnings) console.log(`::warning title=Guide::${w}`);
+  say(text);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));

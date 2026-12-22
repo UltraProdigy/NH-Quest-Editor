@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { buildGuide, chunkPages, encodePicture, FORMAT, MAX_WIDTH } from './build-guide.ts';
 
@@ -60,7 +62,7 @@ function fixture(root: string, big: Buffer, small: Buffer) {
     pages: [
       { id: 'gregtech:b.md', guide: 'gregtech:guidenh', file: 'pages/gregtech/b.md.json', title: 'B',
         navigation: { title: 'B', parent: 'gregtech:a.md', position: 2, icon: { item: 'minecraft:stone', name: 'Stone' } },
-        itemKeys: [{ item: 'gregtech:gt.metaitem.01@32600', name: 'Motor' }], bindings: [{ type: 'betterquesting', id: 'q' }], items: ['minecraft:stone'] },
+        itemKeys: [{ item: 'gregtech:gt.metaitem.01@32600', name: 'Motor' }], bindings: [{ type: 'betterquesting', id: 'AAAAAAAAAAAAAAAAAAAA-w' }], items: ['minecraft:stone'] },
       { id: 'gregtech:a.md', guide: 'gregtech:guidenh', file: 'pages/gregtech/a.md.json', items: [] },
     ],
   }));
@@ -83,7 +85,7 @@ test('build: index, chunks, pictures by content, LaTeX kept, scenes and unused f
   const b = index.pages[1];
   assert.deepEqual(
     { title: b.title, parent: b.parent, position: b.position, icon: b.icon, item_ids: b.item_ids, mentions: b.mentions, nav: b.nav },
-    { title: 'B', parent: 'gregtech:a.md', position: 2, icon: 'minecraft:stone', item_ids: ['gregtech:gt.metaitem.01@32600'], mentions: ['minecraft:stone'], nav: true },
+    { title: 'B', parent: 'gregtech:a.md', position: 2, icon: 'minecraft:stone', item_ids: ['gregtech:gt.metaitem.01@32600'], mentions: undefined, nav: true },
   );
   assert.deepEqual(b.ids, ['x:y:0', 'x:z 1-3', 'fluid:water']);
   assert.equal(index.pages[0].nav, undefined);
@@ -103,7 +105,8 @@ test('build: index, chunks, pictures by content, LaTeX kept, scenes and unused f
   assert.deepEqual(stats.missing, ['assets/gone.png']);
   assert.equal(readdirSync(join(out, 'img')).length, 1);
   assert.equal(readdirSync(join(out, 'latex')).length, 1);
-  assert.equal(stats.files, 5);
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'quests.json'), 'utf8')), { 'AAAAAAAAAAAAAAAAAAAA-w==': [['gregtech:b.md', 'B']] });
+  assert.deepEqual([stats.files, stats.warnings], [6, []]);
   assert.deepEqual(JSON.parse(readFileSync(join(out, 'previews.json'), 'utf8')), { 'gregtech:a.md': ['', '', img.asset, 1500, 300], 'gregtech:b.md': ['B', '', img.asset, 1500, 300] });
   rmSync(root, { recursive: true });
 });
@@ -131,6 +134,11 @@ test('build: templates go into the pages that use them, and they and GuideNH\'s 
   };
   const use = { type: 'mdxJsxFlowElement', name: 'Template', attributes: [{ name: 'name', value: 'pic' }], children: [] };
   add('gregtech:templates/pic.md', [{ type: 'mdxJsxFlowElement', name: 'img', asset: 'assets/big.png', children: [] }]);
+  // A formula of its own, which the page using it doesn't list.
+  add('gregtech:templates/sum.md', [{ type: 'mdxJsxFlowElement', name: 'p', children: [{ type: 'text', value: '$$y$$' }] }], { formulas: { y: { src: '_res/latex/f.png', width: 10, height: 5 } } });
+  add('gregtech:d.md', [{ ...use, attributes: [{ name: 'name', value: 'sum' }] }]);
+  add('gregtech:e.md', [{ ...use, attributes: [{ name: 'name', value: 'loop' }] }]);
+  add('gregtech:templates/loop.md', [{ ...use, attributes: [{ name: 'name', value: 'loop' }] }]);
   add('gregtech:__mediawiki/special/pages.md', []);
   add('gregtech:c.md', [use, use, { type: 'mdxJsxFlowElement', name: 'p', children: [{ type: 'text', value: 'So $$x$$' }] }],
     { formulas: { x: { src: '_res/latex/f.png', width: 10, height: 5 } } }, { categories: ['Ores'] });
@@ -138,12 +146,72 @@ test('build: templates go into the pages that use them, and they and GuideNH\'s 
   const out = join(root, 'out');
   const stats = await buildGuide(src, out);
   const index = JSON.parse(readFileSync(join(out, 'index.json'), 'utf8'));
-  assert.deepEqual(index.pages.map((p: { id: string }) => p.id), ['gregtech:a.md', 'gregtech:b.md', 'gregtech:c.md']);
-  assert.deepEqual([stats.pages, index.guides[0].pages, index.pages[2].categories], [3, 3, ['Ores']]);
-  const [one, two, p] = JSON.parse(readFileSync(join(out, index.chunks[0]), 'utf8')).pages['gregtech:c.md'].tree.children;
+  assert.deepEqual(index.pages.map((p: { id: string }) => p.id), ['gregtech:a.md', 'gregtech:b.md', 'gregtech:c.md', 'gregtech:d.md', 'gregtech:e.md']);
+  assert.deepEqual([stats.pages, index.guides[0].pages, index.pages[2].categories], [5, 5, ['Ores']]);
+  const { pages } = JSON.parse(readFileSync(join(out, index.chunks[0]), 'utf8'));
+  const [one, two, p] = pages['gregtech:c.md'].tree.children;
+  assert.match(pages['gregtech:d.md'].tree.children[0].children[0].latex.src, /^latex\//);
+  assert.equal(stats.warnings.length, 1);
+  assert.match(stats.warnings[0], /^gregtech:e\.md: template loop /);
   assert.match(one.asset, /^img\//);
   assert.equal(two.asset, one.asset);
   assert.match(p.children[1].latex.src, /^latex\//);
   assert.deepEqual(stats.missing, ['assets/gone.png']);
+  rmSync(root, { recursive: true });
+});
+
+/** The fixture with one more page that shows these files. */
+function withPictures(root: string, big: Buffer, files: Record<string, Buffer>) {
+  const src = fixture(root, big, big);
+  const guide = JSON.parse(readFileSync(join(src, 'guide.json'), 'utf8'));
+  for (const [name, data] of Object.entries(files)) writeFileSync(join(src, 'assets', name), data);
+  writeFileSync(join(src, 'pages/p.json'), JSON.stringify({ tree: { type: 'root', children: Object.keys(files).map((f) => ({ name: 'img', asset: `assets/${f}` })) } }));
+  guide.pages.push({ id: 'gregtech:p.md', guide: 'gregtech:guidenh', file: 'pages/p.json' });
+  writeFileSync(join(src, 'guide.json'), JSON.stringify(guide));
+  return src;
+}
+const shown = (out: string) => {
+  const index = JSON.parse(readFileSync(join(out, 'index.json'), 'utf8'));
+  return JSON.parse(readFileSync(join(out, index.chunks[0]), 'utf8')).pages['gregtech:p.md'].tree.children as { asset?: string; assetSize?: number[]; sceneAsset?: string }[];
+};
+
+test('build: a picture that can\'t be read is left out with a warning, and the page still builds', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-guide-'));
+  const good = await png(300, 300);
+  const src = withPictures(root, good, { 'cut.png': good.subarray(0, good.length >> 1), 'page.png': Buffer.from('<html>'), 'empty.png': Buffer.alloc(0), 'good.png': good });
+  const stats = await buildGuide(src, join(root, 'out'));
+  assert.deepEqual(shown(join(root, 'out')).map((n) => !!n.asset), [false, false, false, true]);
+  assert.deepEqual(stats.warnings.map((w) => /^gregtech:p\.md: picture assets\/(\w+)\.png can't be read: .+$/.exec(w)?.[1]), ['cut', 'page', 'empty']);
+  assert.equal(existsSync(join(root, 'out/index.json')), true);
+  rmSync(root, { recursive: true });
+});
+
+test('build: other kinds of pictures count, and an unknown kind of file gets a warning', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-guide-'));
+  const good = await png(40, 20);
+  const files = { 'a.jpg': await sharp(good).jpeg().toBuffer(), 'b.JPEG': await sharp(good).jpeg({ quality: 50 }).toBuffer(), 'c.gif': await sharp(good).gif().toBuffer(), 'd.webp': await sharp(good).webp().toBuffer(), 'e.bmp': good, 'f.snbt': good };
+  const stats = await buildGuide(withPictures(root, good, files), join(root, 'out'));
+  const nodes = shown(join(root, 'out'));
+  for (const n of nodes.slice(0, 4)) assert.deepEqual([/^img\/.*\.webp$/.test(n.asset!), n.assetSize], [true, [40, 20]]);
+  assert.deepEqual(nodes.slice(4), [{ name: 'img' }, { name: 'img', sceneAsset: 'assets/f.snbt' }]);
+  assert.deepEqual(stats.warnings, ['gregtech:p.md: unknown kind of file: assets/e.bmp']);
+  rmSync(root, { recursive: true });
+});
+
+test('build: a guide that fails leaves nothing behind, says so, and the site build goes on', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-guide-'));
+  const src = fixture(root, await png(8, 8), await png(8, 8));
+  // The second page read, so the build is under way.
+  writeFileSync(join(src, 'pages/gregtech/b.md.json'), '{ cut short');
+  const out = join(root, 'out'), summary = join(root, 'summary');
+  mkdirSync(out);
+  writeFileSync(join(out, 'index.json'), '{}');
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('build-guide.ts', import.meta.url)), src, out, '--summary'], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: summary } });
+  assert.equal(r.status, 1);
+  assert.equal(existsSync(out), false);
+  assert.match(r.stdout, /^::error title=Guide not built::.+$/m);
+  assert.match(readFileSync(summary, 'utf8'), /\*\*Guide\*\*: not built, so the site has none\. .+/);
+  const yml = readFileSync(new URL('../../.github/workflows/build-site.yml', import.meta.url), 'utf8');
+  assert.match(yml.split('- name: ').find((s) => s.startsWith('Build guide data'))!, /^ +continue-on-error: true$/m);
   rmSync(root, { recursive: true });
 });

@@ -116,7 +116,9 @@ jobs:
           fi
 
       - name: Build guide data
+        # A guide that can't be built leaves the site without one; the script reports it and removes what it wrote.
         if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
         run: |
           # GuideNH pages from the books stage, latest only; no guide means no guide tab.
           if [ -f ../game-data/books/guide/guide.json ]; then
