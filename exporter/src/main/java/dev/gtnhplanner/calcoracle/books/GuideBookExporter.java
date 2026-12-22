@@ -1,5 +1,10 @@
 package dev.gtnhplanner.calcoracle.books;
 
+import static dev.gtnhplanner.calcoracle.books.Reflect.call;
+import static dev.gtnhplanner.calcoracle.books.Reflect.callStatic;
+import static dev.gtnhplanner.calcoracle.books.Reflect.safeCall;
+import static dev.gtnhplanner.calcoracle.books.Reflect.staticField;
+
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -25,7 +30,6 @@ import java.io.OutputStream;
 import java.io.StringWriter;
 import java.io.Writer;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
@@ -96,7 +100,7 @@ public final class GuideBookExporter {
         String guideNh = guideNhVersion();
         if (guideNh == null) throw new IllegalStateException("GuideNH is not loaded.");
 
-        deleteTree(out);
+        BookFiles.deleteTree(out);
         if (!out.mkdirs() && !out.isDirectory()) throw new IOException("Could not create " + out);
 
         List<Map<String, Object>> guideList = new ArrayList<Map<String, Object>>();
@@ -604,14 +608,6 @@ public final class GuideBookExporter {
         }
     }
 
-    private static void deleteTree(File f) {
-        File[] children = f.listFiles();
-        if (children != null) {
-            for (File c : children) deleteTree(c);
-        }
-        f.delete();
-    }
-
     private void warn(String message) {
         if (warnings.size() < MAX_WARNINGS) warnings.add(message);
         else if (warnings.size() == MAX_WARNINGS) warnings.add("(more warnings left out)");
@@ -624,71 +620,5 @@ public final class GuideBookExporter {
             c = c.getCause();
         }
         return c.getClass().getSimpleName() + (c.getMessage() == null ? "" : ": " + c.getMessage());
-    }
-
-    // ------------------------------------------------------------------------------------- reflection
-
-    static Object call(Object target, String name, Object... args) throws Exception {
-        if (target == null) throw new NullPointerException("calling " + name + " on null");
-        Method m = method(target.getClass(), name, args, false);
-        if (m == null) throw new NoSuchMethodException(target.getClass().getName() + "." + name);
-        return m.invoke(target, args);
-    }
-
-    static Object safeCall(Object target, String name) {
-        try {
-            return call(target, name);
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    static Object callStatic(String className, String name, Object... args) throws Exception {
-        Method m = method(Class.forName(className), name, args, true);
-        if (m == null) throw new NoSuchMethodException(className + "." + name);
-        return m.invoke(null, args);
-    }
-
-    static Object staticField(String className, String name) {
-        try {
-            Field f = Class.forName(className).getDeclaredField(name);
-            f.setAccessible(true);
-            return f.get(null);
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    /** The first method by name and argument count whose parameters accept the arguments (public first, then declared). */
-    private static Method method(Class<?> type, String name, Object[] args, boolean isStatic) {
-        List<Method> candidates = new ArrayList<Method>();
-        for (Method m : type.getMethods()) candidates.add(m);
-        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
-            for (Method m : c.getDeclaredMethods()) candidates.add(m);
-        }
-        for (Method m : candidates) {
-            if (!m.getName().equals(name) || Modifier.isStatic(m.getModifiers()) != isStatic) continue;
-            Class<?>[] params = m.getParameterTypes();
-            if (params.length != args.length || !accepts(params, args)) continue;
-            m.setAccessible(true);
-            return m;
-        }
-        return null;
-    }
-
-    private static boolean accepts(Class<?>[] params, Object[] args) {
-        for (int i = 0; i < params.length; i++) {
-            Class<?> p = params[i];
-            if (args[i] == null) {
-                if (p.isPrimitive()) return false;
-                continue;
-            }
-            if (p.isPrimitive()) {
-                p = p == int.class ? Integer.class : p == float.class ? Float.class : p == boolean.class ? Boolean.class
-                    : p == long.class ? Long.class : p == double.class ? Double.class : p;
-            }
-            if (!p.isInstance(args[i])) return false;
-        }
-        return true;
     }
 }

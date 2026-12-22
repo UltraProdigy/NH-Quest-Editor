@@ -190,11 +190,77 @@ public final class GtnhCalcOracleMod {
         }
     }
 
-    /** The books stage. A failure is recorded in stages.json and the other stages go on. */
+    /** One book of the books stage: writes it and returns its counts. */
+    private interface Book {
+
+        java.util.Map<String, Object> export() throws Exception;
+    }
+
+    /**
+     * The books stage: each book by itself, so one failing leaves the other. The stage fails only when both do;
+     * a failure is recorded in stages.json and the other stages go on.
+     */
     private static void exportBooks(boolean client) {
         StageManifest.mark("booksStarted");
+        final java.io.File dir = new java.io.File(System.getProperty("gtnh.oracle.booksDir", "books"));
+        java.util.Map<String, Object> info = new java.util.LinkedHashMap<String, Object>();
+        java.util.List<String> done = new java.util.ArrayList<String>();
+        java.util.Map<String, String> failed = new java.util.LinkedHashMap<String, String>();
+        if (!client) {
+            StageManifest.failed(Stages.Stage.BOOKS.id, "the books stage needs the client");
+            StageManifest.mark("booksFinished");
+            return;
+        }
+
         try {
-            if (!client) throw new IllegalStateException("the books stage needs the client");
+            java.util.Map<String, Object> guide = exportBook(new Book() {
+                @Override
+                public java.util.Map<String, Object> export() throws Exception {
+                    return new dev.gtnhplanner.calcoracle.books.GuideBookExporter(dir).export();
+                }
+            }, true);
+            LOG.info("GTNH books stage wrote the guide to {}: {}.", dir, guide);
+            info.putAll(guide);
+            done.add("guide");
+            partFailed("books/pages", guide, "failedPages", "page(s) could not be read; published with their source");
+        } catch (Throwable t) {
+            Throwable cause = t instanceof java.util.concurrent.ExecutionException && t.getCause() != null ? t.getCause() : t;
+            LOG.error("GTNH guide export failed.", cause);
+            failed.put("guide", String.valueOf(cause));
+        }
+
+        try {
+            java.util.Map<String, Object> thaum = exportBook(new Book() {
+                @Override
+                public java.util.Map<String, Object> export() throws Exception {
+                    return new dev.gtnhplanner.calcoracle.books.ThaumBookExporter(dir).export();
+                }
+            }, false);
+            LOG.info("GTNH books stage wrote the Thaumonomicon to {}: {}.", dir, thaum);
+            info.put("thaum", thaum);
+            done.add("thaum");
+            partFailed("books/thaum-pages", thaum, "failedPages", "page(s) could not be read; left out");
+            partFailed("books/thaum-entries", thaum, "failedEntries", "research entries could not be read; left out");
+        } catch (Throwable t) {
+            // The log is public: only what ThaumFiles.reason lets through, never the exception itself.
+            failed.put("thaum", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
+        }
+
+        info.put("done", done);
+        StageManifest.books(info);
+        StageManifest.mark("booksFinished");
+        if (done.isEmpty()) {
+            StageManifest.failed(Stages.Stage.BOOKS.id, "guide: " + failed.get("guide") + "; Thaumonomicon: " + failed.get("thaum"));
+            return;
+        }
+        for (java.util.Map.Entry<String, String> e : failed.entrySet()) {
+            StageManifest.failed(Stages.Stage.BOOKS.id + "/" + e.getKey(), e.getValue());
+        }
+        StageManifest.finished(Stages.Stage.BOOKS.id);
+    }
+
+    private static java.util.Map<String, Object> exportBook(final Book book, boolean waitForGuide) throws Exception {
+        if (waitForGuide) {
             long deadline = System.currentTimeMillis() + 5L * 60L * 1000L;
             while (!dev.gtnhplanner.calcoracle.books.GuideBookExporter.pagesLoaded()) {
                 if (System.currentTimeMillis() > deadline) {
@@ -203,26 +269,18 @@ public final class GtnhCalcOracleMod {
                 }
                 Thread.sleep(1000);
             }
-            final java.io.File dir = new java.io.File(System.getProperty("gtnh.oracle.booksDir", "books"));
-            java.util.Map<String, Object> info = ClientThread.call(new Callable<java.util.Map<String, Object>>() {
-                @Override
-                public java.util.Map<String, Object> call() throws Exception {
-                    return new dev.gtnhplanner.calcoracle.books.GuideBookExporter(dir).export();
-                }
-            }, 20);
-            StageManifest.books(info);
-            LOG.info("GTNH books stage wrote {}: {}.", dir, info);
-            Object failedPages = info.get("failedPages");
-            if (failedPages instanceof Number && ((Number) failedPages).intValue() > 0) {
-                // books.guide.tar.gz is one file, so these go out as their Markdown source with the error.
-                StageManifest.partFailed("books/pages", failedPages + " page(s) could not be read; published with their source");
-            }
-            StageManifest.mark("booksFinished");
-            StageManifest.finished(Stages.Stage.BOOKS.id);
-        } catch (Throwable t) {
-            StageManifest.failed(Stages.Stage.BOOKS.id, t);
-            StageManifest.mark("booksFinished");
         }
+        return ClientThread.call(new Callable<java.util.Map<String, Object>>() {
+            @Override
+            public java.util.Map<String, Object> call() throws Exception {
+                return book.export();
+            }
+        }, 20);
+    }
+
+    private static void partFailed(String part, java.util.Map<String, Object> info, String count, String what) {
+        Object n = info.get(count);
+        if (n instanceof Number && ((Number) n).intValue() > 0) StageManifest.partFailed(part, n + " " + what);
     }
 
     static boolean isModLoaded(String modId) {

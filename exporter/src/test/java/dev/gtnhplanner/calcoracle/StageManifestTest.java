@@ -124,6 +124,24 @@ class StageManifestTest {
     }
 
     @Test
+    void theBooksThatWereWrittenAreItsOutputs() {
+        Map<String, Object> books = new LinkedHashMap<String, Object>();
+        books.put("done", Arrays.asList("thaum"));
+        Map<String, String> failed = Collections.singletonMap("books/guide", "no guide pack");
+        Map<String, Object> m = StageManifest.build(
+            Stages.parse("books", false), "t", "", null, false, false, Collections.<String, Long>emptyMap(), T, books, failed, null);
+        assertEquals(Collections.singletonList("books"), m.get("stages"));
+        assertEquals(Collections.singletonList("books/thaum/"), ((Map<?, ?>) m.get("outputs")).get("books"));
+        assertEquals(failed, m.get("failed"));
+
+        books.put("done", Arrays.asList("guide", "thaum"));
+        m = StageManifest.build(
+            Stages.parse("books", false), "t", "", null, false, false, Collections.<String, Long>emptyMap(), T, books,
+            Collections.<String, String>emptyMap(), null);
+        assertEquals(Arrays.asList("books/guide/", "books/thaum/"), ((Map<?, ?>) m.get("outputs")).get("books"));
+    }
+
+    @Test
     void reasonsAreOneShortLine() {
         assertEquals("a b c", StageManifest.oneLine("  a\n\tb   c "));
         assertEquals("null", StageManifest.oneLine(null));
