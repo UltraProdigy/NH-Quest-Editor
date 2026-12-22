@@ -174,6 +174,8 @@ const numberOf = (s: string | undefined) => {
   const k = constant(t);
   return Number.isNaN(k) ? (t ? Number(t) : NaN) : k;
 };
+/** An end of an axis; one no axis can reach counts as left out. */
+const endOf = (v: number) => (Math.abs(v) < 1e300 ? v : NaN);
 /** "min..max"; NaN for an end left out. */
 const rangeOf = (s: string | undefined): [number, number] => {
   const at = (s ?? '').indexOf('..');
@@ -309,6 +311,8 @@ const flag = (n: GuideNode, name: string) => attr(n, name) !== 'false';
 
 // ---------------------------------------------------------------- functions
 
+const MAX_TICKS = 200;
+
 function niceStep(range: number): number {
   if (!(range > 0) || !Number.isFinite(range)) return 1;
   const p = 10 ** Math.floor(Math.log10(range)), m = range / p;
@@ -353,10 +357,10 @@ function functionGraph(n: GuideNode, avail: number, pen: Pen): Chart {
   if (pw <= 16 || ph <= 16) return { w, h, ops: s.ops, at: () => null };
 
   // ---- ranges
-  const given = (range: string, min: string, max: string): [number, number] =>
-    attr(n, range) !== undefined ? rangeOf(attr(n, range)) : [numberOf(attr(n, min)), numberOf(attr(n, max))];
+  const given = (range: string, min: string, max: string) =>
+    (attr(n, range) !== undefined ? rangeOf(attr(n, range)) : [numberOf(attr(n, min)), numberOf(attr(n, max))]).map(endOf);
   let [xMin, xMax] = given('xRange', 'xMin', 'xMax');
-  if (attr(n, 'xRange') === undefined && Number.isNaN(xMin) && Number.isNaN(xMax)) [xMin, xMax] = rangeOf(attr(n, 'domain'));
+  if (attr(n, 'xRange') === undefined && Number.isNaN(xMin) && Number.isNaN(xMax)) [xMin, xMax] = rangeOf(attr(n, 'domain')).map(endOf);
   let [yMin, yMax] = given('yRange', 'yMin', 'yMax');
   const [ownYMin, ownYMax] = [!Number.isNaN(yMin), !Number.isNaN(yMax)];
   const quads = (attr(n, 'quadrants') ?? '').trim().toLowerCase();
@@ -366,8 +370,10 @@ function functionGraph(n: GuideNode, avail: number, pen: Pen): Chart {
   if (Number.isNaN(xMax)) xMax = quad(1, 4) ? wide(xMin) : 10;
   if (Number.isNaN(yMin)) yMin = quad(3, 4) ? -wide(yMax) : 0;
   if (Number.isNaN(yMax)) yMax = quad(1, 2) ? wide(yMin) : 10;
-  if (xMax <= xMin) xMax = xMin + 1;
-  if (yMax <= yMin) yMax = yMin + 1;
+  // Adding 1 to a huge number changes nothing.
+  const past = (v: number) => v + Math.max(1, Math.abs(v) * 1e-12);
+  if (xMax <= xMin) xMax = past(xMin);
+  if (yMax <= yMin) yMax = past(yMin);
   const count = Math.max(64, Math.min(1024, Math.round(pw * 2)));
   const sample = (p: (typeof plots)[number]) => {
     const [a, b] = p.inverse ? [yMin, yMax] : [xMin, xMax];
@@ -393,11 +399,10 @@ function functionGraph(n: GuideNode, avail: number, pen: Pen): Chart {
   // ---- grid and axes
   const ticks = (a: number, b: number, own: string) => {
     const set = numberOf(attr(n, own));
-    let step = set > 0 ? set : niceStep(b - a);
-    if ((b - a) / step > 200) step = niceStep(b - a);
-    const out: number[] = [];
-    for (let v = Math.ceil(a / step) * step; v <= b + 1e-9 * Math.max(1, Math.abs(b)); v += step) out.push(v);
-    return out;
+    let step = set > 0 && set < Infinity ? set : niceStep(b - a);
+    if ((b - a) / step > MAX_TICKS) step = niceStep(b - a);
+    const first = Math.ceil(a / step), count = Math.floor(b / step + 1e-6) - first + 1;
+    return Array.from({ length: Math.max(0, Math.min(MAX_TICKS + 1, count)) }, (_, i) => (first + i) * step);
   };
   const xt = ticks(xMin, xMax, 'xStep'), yt = ticks(yMin, yMax, 'yStep');
   if (flag(n, 'showGrid')) {

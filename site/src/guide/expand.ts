@@ -9,6 +9,8 @@ export type Drawn = Record<string, Formula>;
 export type Templates = (name: string) => GuideNode[] | undefined;
 
 const MAX_DEPTH = 10;
+/** How many nodes templates may add to a page. */
+export const MAX_NODES = 50_000;
 
 const text = (value: string): GuideNode => ({ type: 'text', value });
 /** An attribute as templates read it: a bare name is empty, not "true". */
@@ -29,8 +31,18 @@ export function templateOf(id: string): string | null {
 /** GuideNH's own pages (special pages, categories), which only its menu opens. */
 export const isMadeUp = (id: string) => /^[^:]*:__mediawiki\//.test(id);
 
-export function expandPage(nodes: readonly GuideNode[], templates: Templates, drawn: Drawn = {}): GuideNode[] {
-  return withFormulas(expand(unfold(nodes, false), null, templates, 0), drawn);
+/** `warn` hears, once each, what was refused. */
+export function expandPage(nodes: readonly GuideNode[], templates: Templates, drawn: Drawn = {}, warn: (what: string) => void = () => {}): GuideNode[] {
+  const said = new Set<string>();
+  const job: Job = {
+    templates,
+    left: MAX_NODES,
+    warn: (what) => {
+      if (!said.has(what)) warn(what);
+      said.add(what);
+    },
+  };
+  return withFormulas(expand(unfold(nodes, false), null, job, []), drawn);
 }
 
 /** Reads tags back out of the code blocks among a container's children. */
@@ -86,14 +98,30 @@ function choose(n: GuideNode, args: Args): GuideNode[] {
   return yes ? kids.slice(0, at) : [...(kids[at].children ?? []), ...kids.slice(at + 1)];
 }
 
-/** `args`: inside a template, what it was given. */
-function expand(nodes: readonly GuideNode[], args: Args | null, templates: Templates, depth: number): GuideNode[] {
+interface Job {
+  templates: Templates;
+  /** The nodes templates may still add. */
+  left: number;
+  warn(what: string): void;
+}
+
+/** Counts a node a template adds; false once there are too many. */
+function room(job: Job): boolean {
+  if (job.left > 0) return !!job.left--;
+  job.warn(`templates add more than ${MAX_NODES} nodes; the rest is left out`);
+  return false;
+}
+const roomFor = (job: Job, nodes: readonly GuideNode[]): boolean => nodes.every((n) => room(job) && roomFor(job, n.children ?? []));
+
+/** `args`: inside a template, what it was given. `open`: the templates being put in. */
+function expand(nodes: readonly GuideNode[], args: Args | null, job: Job, open: readonly string[]): GuideNode[] {
   return nodes.flatMap((n): GuideNode[] => {
-    const again = (got: readonly GuideNode[]) => expand(got, args, templates, depth);
+    const again = (got: readonly GuideNode[]) => expand(got, args, job, open);
     if (args) {
+      if (!room(job)) return [];
       if (n.name === 'Param') {
         const given = argOf(args, raw(n, 'name') || raw(n, 'pos'));
-        if (given) return given.nodes;
+        if (given) return roomFor(job, given.nodes) ? given.nodes : [];
         const fallback = raw(n, 'default');
         return fallback !== undefined ? [text(fallback)] : again(n.children ?? []);
       }
@@ -102,9 +130,15 @@ function expand(nodes: readonly GuideNode[], args: Args | null, templates: Templ
     }
     if (n.name === 'Template') {
       const name = raw(n, 'name') ?? '';
-      const body = depth < MAX_DEPTH ? templates(templateName(name)) : undefined;
-      if (!body) return [{ type: 'mdxJsxFlowElement', name: 'p', children: [text(`Unknown template: ${name}`)] }];
-      return expand(unfold(bodyOf(body), false), argsOf({ ...n, children: again(n.children ?? []) }), templates, depth + 1);
+      const key = templateName(name), loop = open.includes(key) || open.length >= MAX_DEPTH;
+      const note = (s: string): GuideNode[] => [{ type: 'mdxJsxFlowElement', name: 'p', children: [text(s)] }];
+      if (loop) {
+        job.warn(`template ${name} is used inside itself or too deep`);
+        return note(`Template inside itself: ${name}`);
+      }
+      const body = job.templates(key);
+      if (!body) return note(`Unknown template: ${name}`);
+      return expand(unfold(bodyOf(body), false), argsOf({ ...n, children: again(n.children ?? []) }), job, [...open, key]);
     }
     return [n.children ? { ...n, children: again(n.children) } : n];
   });

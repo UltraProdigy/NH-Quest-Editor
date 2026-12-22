@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { argsOf, ancestors, categoryPages, guideRoute, idOf, itemKeyOf, navTree, parseTags, resolveLink, slug, type GuideIndex, type GuideNode } from '../src/guide/model.ts';
 import { keepButton, keepPlace, layoutPage, reveal, type Env, type Op, type Recipes } from '../src/guide/layout.ts';
 import { chartOf, parseDomain, parseFunction } from '../src/guide/charts.ts';
-import { expandPage, pictureOf, summaryOf, templateOf } from '../src/guide/expand.ts';
+import { expandPage, MAX_NODES, pictureOf, summaryOf, templateOf } from '../src/guide/expand.ts';
 import { clickOf, ItemPages, itemId, listOf, questIdOf, questPages, targetOf } from '../src/guide/lookup.ts';
 import { filterHandlers, filterOf, findRecipes, isItem, itemRef, MAX_SHOWN, queryOf, type Listed, type Parts, type Source } from '../src/guide/recipes.ts';
 
@@ -370,6 +370,37 @@ test('templates are put in with what they are given', () => {
   assert.deepEqual([templateOf('g:templates/hello_there.md'), templateOf('g:index.md')], ['Hello there', null]);
 });
 
+test('templates that use themselves or pile up end, with a warning', () => {
+  const count = (n: GuideNode[]): number => n.reduce((a, c) => a + 1 + count(c.children ?? []), 0);
+  const use = (name: string, kids: GuideNode[] = []) => el('Template', kids, { name });
+  const run = (tree: GuideNode[], templates: Record<string, GuideNode[]>) => {
+    const said: string[] = [];
+    return { got: expandPage(tree, (name) => templates[name], {}, (s) => said.push(s)), said };
+  };
+  // Itself, and through another.
+  for (const templates of [{ A: Array(4).fill(use('a')) }, { A: [use('b'), use('b')], B: [use('a'), use('a')] }] as Record<string, GuideNode[]>[]) {
+    const { got, said } = run([use('a')], templates);
+    assert.ok(count(got) <= 8, String(count(got)));
+    assert.match(said.join('\n'), /^template a is used inside itself/);
+  }
+  // Its own use as what it is given is no loop.
+  const twice = run([use('box', [el('Arg', [use('box', [el('Arg', [t('in')], { name: 'x' })])], { name: 'x' })])], { Box: [el('div', [el('Param', [], { name: 'x' })])] });
+  assert.deepEqual([twice.said, count(twice.got)], [[], 3]);
+
+  const piles: Record<string, GuideNode[]> = { T8: [el('p', [t('end')])] };
+  for (let i = 0; i < 8; i++) piles[`T${i}`] = Array(6).fill(use(`t${i + 1}`));
+  const pile = run([use('t0'), el('p', [t('after')])], piles);
+  assert.ok(count(pile.got) <= MAX_NODES + 2);
+  assert.deepEqual([pile.said.length, pile.got.at(-1)!.children![0].value], [1, 'after']);
+  assert.match(pile.said[0], /more than 50000 nodes/);
+
+  // Doubling what it is given, thirty times over.
+  let tree = [t('x')];
+  for (let i = 0; i < 30; i++) tree = [use('two', [el('Arg', tree, { name: 'x' })])];
+  const two = run(tree, { Two: [el('b', [el('Param', [], { name: 'x' }), el('Param', [], { name: 'x' })])] });
+  assert.ok(count(two.got) <= MAX_NODES * 2 && two.said.length === 1);
+});
+
 test('tags and tables left as code in a container are read back', () => {
   const [tab, code] = expandPage([el('Tab', [el('pre', [t('| A | B |\n| - | - |\n| <ItemLink id="x:y" /> | 2 |')])]), el('pre', [t('<Row />')])], () => undefined);
   assert.equal(tab.children![0].name, 'table');
@@ -427,6 +458,21 @@ test('charts keep to their page, and say what is under the mouse', () => {
   assert.ok(find(scatter).includes('x: 3|y: 4'));
   const on = find(graph);
   assert.ok(on.includes('Point|(5, 5)') && on.some((s) => /^Same\|y = x\|x = /.test(s)));
+});
+
+test('an axis without a usable range still ends', () => {
+  const graph = (attrs: Record<string, string>) => chartOf(el('FunctionGraph', [el('Plot', [], { expr: 'x' })], attrs), 320, env).ops;
+  const usual = graph({ xRange: '0..10', yRange: '0..10' });
+  assert.deepEqual(texts(usual), ['0', '2', '4', '6', '8', '10', '0', '2', '4', '6', '8', '10']);
+  const ranges = ['0..1e999', '-1e999..1e999', '1e17..', '1e17..1.0000000000000002e17', '-1.7e308..1.7e308', '0..5e-324', '0..1e-300', 'x..y', '5..5', '..'];
+  for (const r of ranges) {
+    const tries: Record<string, string>[] = [{ xRange: r }, { yRange: r }, { domain: r }, { xRange: r, xStep: '1e-9' }, { yRange: r, yStep: '1e999' }];
+    for (const attrs of tries) {
+      const ops = graph(attrs);
+      assert.ok(ops.length < 1000, JSON.stringify(attrs));
+      for (const o of ops) assert.ok([o.x, o.y, o.w, o.h].every(Number.isFinite), JSON.stringify([attrs, o]));
+    }
+  }
 });
 
 test('a link preview gets the start of the text and the first real picture', () => {
