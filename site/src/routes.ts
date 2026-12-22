@@ -31,6 +31,7 @@ export const ROUTES = {
   nei: { book: 'nei', path: 'nei' },
   recipe: { book: 'nei', path: 'recipe', preview: true },
   usage: { book: 'nei', path: 'usage', preview: true },
+  guide: { book: 'guide', path: 'guide' },
   compare: { book: null, path: 'compare' },
   settings: { book: null, path: 'settings' },
 } as const satisfies RouteTable;

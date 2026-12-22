@@ -32,9 +32,11 @@ const ADDRESSES: [string, string][] = [
   ['/compare', '#/compare'],
   ['/compare/changelog', '#/compare/changelog'],
   ['/settings', '#/settings'],
+  ['/guide', '#/guide'],
+  ['/guide/gregtech/multiblocks/vacuum_freezer', '#/guide/gregtech/multiblocks/vacuum_freezer'],
 ];
 const QUERIES = ['', '?v=2.9.3', '?v=2.9.3&vs=2.9.0', '?preview=1', '?pr=12'];
-const UNKNOWN = ['/nope', '/neii', '/Nei', '/guide', '/data/latest/nope.json', '/home', '/constructor', '/toString/x', '/%72ecipe/x', '/n%65i', '/quest%2Fx'];
+const UNKNOWN = ['/nope', '/neii', '/Nei', '/guides', '/data/latest/nope.json', '/home', '/constructor', '/toString/x', '/%72ecipe/x', '/n%65i', '/quest%2Fx'];
 
 test('every address in use names the page it did, and is written back the same', () => {
   for (const [path, route] of ADDRESSES) {
@@ -129,6 +131,6 @@ test('a tab shows only when its version has data for it', () => {
   assert.deepEqual(booksWithData(), ['questbook', 'nei']);
   assert.deepEqual(booksWithData([]), ['questbook', 'nei']);
   assert.deepEqual(booksWithData(['lexica', 'guide', 'nope']), ['questbook', 'nei', 'guide', 'lexica']);
-  // Books have no pages of their own yet, so none of their addresses opens an empty one.
-  for (const id of ['guide', 'thaumonomicon', 'lexica']) assert.equal(matchPath(`/${id}`), null);
+  // Books without a reader have no pages yet, so none of their addresses opens an empty one.
+  for (const id of ['thaumonomicon', 'lexica']) assert.equal(matchPath(`/${id}`), null);
 });

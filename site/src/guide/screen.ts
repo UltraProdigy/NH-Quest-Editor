@@ -1,0 +1,560 @@
+// The guide reader: GuideNH's screen, with its list of pages at the left and the page beside it. On narrow
+// screens the list is a strip that opens over the page. Loaded when the guide is first opened (main.ts).
+
+import { Screen } from '../gui/screen.ts';
+import { BasePanel, CanvasEmpty, Rect, contains, type Gfx, type Tooltip } from '../gui/core.ts';
+import { CanvasScrolling, PanelVScrollBar } from '../gui/widgets.ts';
+import { ColorTexture } from '../gui/theme.ts';
+import { staticColor } from '../gui/color.ts';
+import { convertAmpersands, drawString, stringWidth } from '../gui/font.ts';
+import { drawItemKey } from '../gui/items.ts';
+import { image } from '../gui/assets.ts';
+import { invalidate } from '../gui/frame.ts';
+import { layoutPage, type Env, type Op, type PageLayout } from './layout.ts';
+import { ancestors, argsOf, guideRoute, idOf, titleOf, type GuideLink, type GuideNode, type GuidePage, type PageEntry } from './model.ts';
+import { guide, guideUrl, itemsReady, loadGuide, loadGuideItems, loadPage, neiKey, neiName, type Guide } from './data.ts';
+
+/** Narrower than this (GUI pixels), the list of pages opens over the page. */
+const WIDE = 420;
+const NAV_W = 150;
+const STRIP = 10;
+const HEAD = 16;
+const ROW = 12;
+const MAX_DOC = 640;
+const PAD = 8;
+const PACK_URL = 'https://github.com/GTNewHorizons/GTNH-Guide-Pack';
+
+/** The list as it was left: which pages show their children, how far it is scrolled, and whether it is open beside the page. */
+const nav = { expanded: new Set<string>(), scroll: 0, open: true };
+
+const widths = new Map<string, number>();
+/** An escaped & measures nothing in the font's own rule but is drawn, so it counts as another 6-pixel character. */
+function textWidth(s: string): number {
+  let w = widths.get(s);
+  if (w === undefined) {
+    if (widths.size > 30000) widths.clear();
+    widths.set(s, (w = stringWidth(s.replace(/\ue000/g, '+'))));
+  }
+  return w;
+}
+
+function trim(s: string, w: number) {
+  if (textWidth(s) <= w) return s;
+  while (s && textWidth(s + '...') > w) s = s.slice(0, -1);
+  return s + '...';
+}
+
+/** GuideNH's stepped arrows: right, down or left. */
+function arrow(gfx: Gfx, x: number, y: number, dir: 'right' | 'down' | 'left', color: number) {
+  for (let i = 0; i < 4; i++) {
+    if (dir === 'down') gfx.fill(x + i, y + i + 1, 7 - i * 2, 1, color);
+    else gfx.fill(x + (dir === 'right' ? i : 3 - i), y + i, 1, 7 - i * 2, color);
+  }
+}
+
+class Fill extends BasePanel {
+  private color: number;
+  private border: number;
+  private press: (() => void) | null;
+  /** With `press`, it takes the mouse: what is under it is out of reach. */
+  constructor(r: Rect, color: number, border = 0, press: (() => void) | null = null) {
+    super(r);
+    this.color = color;
+    this.border = border;
+    this.press = press;
+  }
+  draw(gfx: Gfx) {
+    const r = this.transform;
+    const x = r.x(), y = r.y(), w = r.w(), h = r.h();
+    gfx.fill(x, y, w, h, this.color);
+    if (!this.border) return;
+    gfx.fill(x, y, w, 1, this.border);
+    gfx.fill(x, y + h - 1, w, 1, this.border);
+    gfx.fill(x, y + 1, 1, h - 2, this.border);
+    gfx.fill(x + w - 1, y + 1, 1, h - 2, this.border);
+  }
+  mouseDown(mx: number, my: number) {
+    if (!this.press || !contains(this.transform, mx, my)) return false;
+    this.press();
+    return true;
+  }
+  scroll(mx: number, my: number) {
+    return !!this.press && contains(this.transform, mx, my);
+  }
+  touchDrag(mx: number, my: number) {
+    return this.press && contains(this.transform, mx, my) ? null : undefined;
+  }
+}
+
+class Bar extends PanelVScrollBar {
+  constructor(r: Rect, view: number, content: number) {
+    super(r);
+    const thumb = (c: number) => new ColorTexture(staticColor(c));
+    this.bg = thumb(0x35101010);
+    this.handle = [null, thumb(0xa0d8d8d8), thumb(0xffffffff)];
+    this.handleSize = Math.max(16, Math.min(view, Math.round((view * view) / Math.max(1, content))));
+    this.speed = 36 / Math.max(1, content - view);
+    this.enabled = content > view;
+  }
+  // A flick writes past the ends.
+  writeRaw(v: number) {
+    this.write(v);
+  }
+}
+
+/** The page's things, drawn where the layout put them. */
+class DocPanel extends BasePanel {
+  private layout: PageLayout;
+  private view: () => { top: number; bottom: number };
+  private open: (l: GuideLink) => void;
+  private pressed: { x: number; y: number; top: number } | null = null;
+  constructor(r: Rect, layout: PageLayout, view: () => { top: number; bottom: number }, open: (l: GuideLink) => void) {
+    super(r);
+    this.layout = layout;
+    this.view = view;
+    this.open = open;
+  }
+
+  private at(mx: number, my: number): Op | null {
+    const x = mx - PAD, y = my - PAD;
+    let hit: Op | null = null;
+    for (const o of this.layout.ops) if ((o.link || o.tip) && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) hit = o;
+    return hit;
+  }
+
+  draw(gfx: Gfx, mx: number, my: number) {
+    const { top, bottom } = this.view();
+    const over = this.at(mx, my)?.link;
+    gfx.push();
+    gfx.translate(PAD, PAD);
+    for (const o of this.layout.ops) {
+      if (o.y + o.h < top - PAD - 16 || o.y > bottom) continue;
+      if (o.kind === 'text') {
+        gfx.push();
+        gfx.translate(o.x, o.y);
+        gfx.scale(o.scale);
+        drawString(gfx, o.text, 0, 1, o.color);
+        gfx.pop();
+        if (over && o.link === over) gfx.fill(o.x, o.y + o.h - 1, o.w, 1, o.color);
+      } else if (o.kind === 'rect') gfx.fill(o.x, o.y, o.w, o.h, o.color);
+      else if (o.kind === 'item') {
+        if (itemsReady) drawItemKey(gfx, neiKey(o.key), o.x, o.y, o.w);
+      } else if (o.kind === 'pic') this.picture(gfx, o);
+    }
+    gfx.pop();
+  }
+
+  private picture(gfx: Gfx, o: Op & { kind: 'pic' }) {
+    const img = o.src ? image(guideUrl(o.src)) : null;
+    if (!img) {
+      gfx.fill(o.x, o.y, o.w, o.h, 0x20ffffff);
+      return;
+    }
+    // Large pictures ship scaled down.
+    const k = img.naturalWidth / o.natural;
+    const [cx, cy, cw, ch] = o.crop;
+    const g = gfx.g;
+    const smooth = g.imageSmoothingEnabled;
+    // Shrunk pictures would lose lines without it; enlarged pixel art stays sharp.
+    g.imageSmoothingEnabled = o.w * gfx.s < cw * k;
+    g.imageSmoothingQuality = 'high';
+    gfx.image(img, cx * k, cy * k, cw * k, ch * k, o.x, o.y, o.w, o.h);
+    g.imageSmoothingEnabled = smooth;
+  }
+
+  mouseDown(mx: number, my: number, b: number) {
+    this.pressed = b === 0 ? { x: mx, y: my, top: this.view().top } : null;
+    return false;
+  }
+  mouseUp(mx: number, my: number, b: number) {
+    const p = this.pressed;
+    this.pressed = null;
+    // A drag of the page moves it along with the mouse.
+    if (!p || b !== 0 || Math.abs(this.view().top - p.top) > 3 || Math.hypot(mx - p.x, my - p.y) > 4) return false;
+    const link = this.at(mx, my)?.link;
+    if (link) this.open(link);
+    return !!link;
+  }
+  tooltip(mx: number, my: number): Tooltip {
+    return this.at(mx, my)?.tip?.filter(Boolean) ?? null;
+  }
+}
+
+type Row = { page: PageEntry; depth: number; kids: boolean };
+
+/** The rows of the list of pages. */
+class NavList extends BasePanel {
+  rows: Row[] = [];
+  private g: Guide;
+  private current: string | null;
+  private view: () => { top: number; bottom: number };
+  private pick: (id: string) => void;
+  private changed: () => void;
+  private pressed: { row: Row; arrow: boolean; top: number } | null = null;
+  constructor(w: number, g: Guide, current: string | null, view: () => { top: number; bottom: number }, pick: (id: string) => void, changed: () => void) {
+    super(new Rect(0, 0, w, 0));
+    this.g = g;
+    this.current = current;
+    this.view = view;
+    this.pick = pick;
+    this.changed = changed;
+    this.fill();
+  }
+  fill() {
+    this.rows = [];
+    const add = (pages: PageEntry[], depth: number) => {
+      for (const page of pages) {
+        const kids = this.g.children.get(page.id) ?? [];
+        this.rows.push({ page, depth, kids: kids.length > 0 });
+        if (kids.length && nav.expanded.has(page.id) && depth < 32) add(kids, depth + 1);
+      }
+    };
+    add(this.g.roots, 0);
+    (this.transform as Rect).rh = this.rows.length * ROW + 4;
+  }
+  private left(r: Row) {
+    return 2 + r.depth * 5;
+  }
+  private at(mx: number, my: number): Row | null {
+    return contains(this.transform, mx, my) ? (this.rows[Math.floor(my / ROW)] ?? null) : null;
+  }
+  draw(gfx: Gfx, mx: number, my: number) {
+    const { top, bottom } = this.view();
+    const w = this.transform.w();
+    const over = this.at(mx, my);
+    for (let i = Math.max(0, Math.floor(top / ROW)); i < this.rows.length && i * ROW < bottom; i++) {
+      const r = this.rows[i];
+      const y = i * ROW, x = this.left(r);
+      const here = r.page.id === this.current;
+      if (here) gfx.fill(0, y, w, ROW, 0x40ffffff);
+      else if (r === over) gfx.fill(0, y, w, ROW, 0x20ffffff);
+      if (r.kids) {
+        const open = nav.expanded.has(r.page.id);
+        arrow(gfx, x + (open ? 0 : 2), y + 3, open ? 'down' : 'right', 0xffeeeeee);
+      }
+      let tx = x + 10;
+      if (r.page.icon) {
+        if (itemsReady) drawItemKey(gfx, neiKey(r.page.icon), tx, y + 1, 10);
+        tx += 12;
+      }
+      drawString(gfx, trim(titleOf(r.page), w - tx - 2), tx, y + 2, here ? 0xffffffff : 0xffd2d2d2);
+    }
+  }
+  mouseDown(mx: number, my: number, b: number) {
+    const row = b === 0 ? this.at(mx, my) : null;
+    this.pressed = row && { row, arrow: row.kids && mx < this.left(row) + 9, top: this.view().top };
+    return false;
+  }
+  mouseUp(mx: number, my: number, b: number) {
+    const p = this.pressed;
+    this.pressed = null;
+    if (!p || b !== 0 || this.at(mx, my) !== p.row || Math.abs(this.view().top - p.top) > 3) return false;
+    const { id } = p.row.page;
+    if (!p.arrow && id !== this.current) this.pick(id);
+    else if (p.row.kids) {
+      if (!nav.expanded.delete(id)) nav.expanded.add(id);
+      this.fill();
+      this.changed();
+    } else this.pick(id);
+    return true;
+  }
+  tooltip(mx: number, my: number): Tooltip {
+    const r = this.at(mx, my);
+    if (!r) return null;
+    const title = titleOf(r.page);
+    const tx = this.left(r) + (r.page.icon ? 22 : 10);
+    return textWidth(title) > this.transform.w() - tx - 2 ? [title] : null;
+  }
+}
+
+/** The strip the closed list leaves, and the open list's title: a click opens or closes it. */
+class NavHead extends BasePanel {
+  private isOpen: boolean;
+  private toggle: () => void;
+  constructor(r: Rect, isOpen: boolean, toggle: () => void) {
+    super(r);
+    this.isOpen = isOpen;
+    this.toggle = toggle;
+  }
+  draw(gfx: Gfx, mx: number, my: number) {
+    const r = this.transform;
+    const x = r.x(), y = r.y(), w = r.w(), h = r.h();
+    const over = contains(r, mx, my);
+    const color = over ? 0xffffffff : 0xffc0c0c0;
+    if (this.isOpen) {
+      gfx.fill(x, y, w, h, 0xd0202020);
+      gfx.fill(x, y + h - 1, w, 1, 0xff2a2a2a);
+      drawString(gfx, 'GuideNH', x + 5, y + 4, 0xffffffff);
+      arrow(gfx, x + w - 10, y + 4, 'left', color);
+    } else {
+      gfx.gradient(x, y, w, h, 0xff000000, over ? 0xb0303030 : 0x7f000000);
+      arrow(gfx, x + (w >> 1) - 2, y + 5, 'right', color);
+    }
+  }
+  mouseDown(mx: number, my: number, b: number) {
+    if (b !== 0 || !contains(this.transform, mx, my)) return false;
+    this.toggle();
+    return true;
+  }
+  tooltip(mx: number, my: number): Tooltip {
+    return contains(this.transform, mx, my) ? [this.isOpen ? 'Hide the list of pages' : 'Show the list of pages'] : null;
+  }
+}
+
+const text = (value: string): GuideNode => ({ type: 'text', value });
+const tag = (name: string, children: GuideNode[] = [], attrs: Record<string, string> = {}): GuideNode => ({
+  type: /^(a|strong|Color)$/.test(name) ? 'mdxJsxTextElement' : 'mdxJsxFlowElement',
+  name, children, attributes: Object.entries(attrs).map(([k, value]) => ({ name: k, value })),
+});
+
+/** Who made the page, and its license: under every page. */
+function credits(g: Guide, page: GuidePage | null): GuideNode[] {
+  const { license, licenseUrl, pack } = g.index;
+  const name = `GTNH Guide Pack${pack.version ? ` ${pack.version}` : ''}`;
+  const by = page?.frontmatter.author ?? page?.frontmatter.authors;
+  const authors = (Array.isArray(by) ? by : [by]).filter((a) => typeof a === 'string').join(', ');
+  return [
+    tag('hr'),
+    ...(authors ? [tag('p', [text(`Written by ${authors}`)])] : []),
+    tag('p', [
+      text('From the '), tag('a', [text(name)], { href: PACK_URL }), text(' by the GT New Horizons team and its contributors. License: '),
+      tag('a', [text(license.replace(/^[^:]*:\s*/, ''))], { href: licenseUrl }), text('. Adapted for this site.'),
+    ]),
+  ];
+}
+
+export class GuideScreen extends Screen {
+  useMargins = false;
+  /** What follows /guide/ in the address; empty until the index says which page is first. */
+  private args: string[];
+  private anchor: string | undefined;
+  private page: GuidePage | null = null;
+  private state: 'loading' | 'missing' | 'ready' | string = 'loading';
+  private doc: CanvasScrolling | null = null;
+  private docHeight = 0;
+  private laid: { width: number; ready: boolean; page: GuidePage | null; state: string; out: PageLayout } | null = null;
+  /** The list over the page, on narrow screens. */
+  private overlay = false;
+
+  constructor(parent: Screen | null, args: readonly string[] = [], anchor?: string) {
+    super(parent);
+    this.args = args.length ? argsOf(idOf(args)) : [];
+    this.anchor = anchor;
+    void this.load();
+  }
+
+  private get id(): string | null {
+    return this.args.length ? idOf(this.args) : null;
+  }
+
+  private async load() {
+    try {
+      const g = guide ?? (await loadGuide());
+      if (!this.args.length) {
+        const first = g.roots.find((p) => p.id === 'gregtech:index.md') ?? g.roots[0];
+        if (first) this.args = argsOf(first.id);
+      }
+      void loadGuideItems().then(() => this.again());
+      const id = this.id;
+      if (id) for (const p of ancestors(g, id)) nav.expanded.add(p);
+      this.again();
+      this.page = id ? await loadPage(g, id) : null;
+      this.state = this.page ? 'ready' : 'missing';
+    } catch (e) {
+      console.warn('Guide:', e);
+      this.state = (e as Error).message;
+    }
+    this.again();
+  }
+
+  /** Lay out again with what has loaded, and name the page in the address. */
+  private again() {
+    // Loading may be done before the screen is first shown.
+    if (!this.host || this.host.screen !== this) return;
+    this.host.refresh();
+    this.host.notify(this);
+  }
+
+  route() {
+    return guideRoute(this.args);
+  }
+  title() {
+    const p = this.id ? guide?.byId.get(this.id) : undefined;
+    return p ? titleOf(p) : 'GuideNH';
+  }
+
+  /** On phones text gets larger than the GUI's scale, in whole pixels of the screen. */
+  private zoom() {
+    if (this.host.scaleSetting !== 0) return 1;
+    const want = Math.ceil(1.4 * (window.devicePixelRatio || 1));
+    return Math.min(2, Math.max(this.host.scale, want) / this.host.scale);
+  }
+
+  private content(g: Guide | null): GuideNode[] {
+    const say = (s: string) => [tag('p', [text(s)])];
+    if (this.state === 'loading') return say('Loading...');
+    if (this.state === 'missing') return [tag('h1', [text('Page not found')]), ...say('The guide has no page at this address. Pick one from the list at the left.')];
+    if (this.state !== 'ready' || !g || !this.page) return [tag('h1', [text('This page could not load')]), ...say(this.state.replace(/&/g, '\\&'))];
+    const { error, source, tree } = this.page;
+    if (error === undefined) return tree.children ?? [];
+    return [
+      tag('p', [tag('Color', [text(`This page has a mistake in it, so here is its source. ${error}`)], { id: 'RED' })]),
+      tag('pre', [text(source ?? '')], { lang: 'md' }),
+    ];
+  }
+
+  private layoutAt(width: number): PageLayout {
+    const old = this.laid;
+    if (old && old.width === width && old.ready === itemsReady && old.page === this.page && old.state === this.state) return old.out;
+    const g = guide;
+    const env: Env = {
+      width: textWidth,
+      convert: convertAmpersands,
+      page: this.id ?? ':',
+      entry: (id) => g?.byId.get(id),
+      children: (id) => g?.children.get(id) ?? [],
+      itemName: neiName,
+    };
+    const footer = g ? credits(g, this.page) : [];
+    let out: PageLayout;
+    try {
+      out = layoutPage(this.content(g), footer, width, env);
+    } catch (e) {
+      console.error('Guide page:', this.id, e);
+      out = layoutPage([tag('p', [text('This page can\'t be shown.')])], footer, width, env);
+    }
+    this.laid = { width, ready: itemsReady, page: this.page, state: this.state, out };
+    return out;
+  }
+
+  build() {
+    const W = this.width, H = this.height;
+    const z = this.zoom();
+    const wide = W / z >= WIDE;
+    if (wide) this.overlay = false;
+    const open = wide ? nav.open : this.overlay;
+    const strip = Math.round(STRIP * z);
+    const navW = Math.round(open ? Math.min(NAV_W * (wide ? 1 : 1.3) * z, W - 24) : strip);
+    const x0 = wide ? navW : strip;
+
+    // ---- the page
+    const margin = wide ? 10 : 2;
+    const w = Math.min(Math.round(MAX_DOC * z), W - x0 - margin * 2);
+    const box = new Rect(x0 + Math.floor((W - x0 - w) / 2), wide ? 6 : 2, w, H - (wide ? 12 : 4));
+    this.root.add(new Fill(box, 0xe0101010, 0xff5a5a5a));
+    const vw = box.rw - 2 - 6, vh = box.rh - 2;
+    const cw = Math.floor(vw / z);
+    const layout = this.layoutAt(Math.max(40, cw - PAD * 2));
+    const height = layout.height + PAD * 2;
+    const old = this.doc && { y: this.doc.getScrollY(), height: this.docHeight };
+
+    const doc = new CanvasScrolling(new Rect(box.rx + 1, box.ry + 1, vw, vh));
+    const bar = new Bar(new Rect(box.rx + box.rw - 7, box.ry + 1, 6, vh), vh, height * z);
+    doc.scrollY = bar;
+    doc.scrollSpeed = 36;
+    this.root.add(doc);
+    this.root.add(bar);
+    doc.setZoom(z);
+    const view = (c: CanvasScrolling) => () => ({ top: c.window.ry, bottom: c.window.ry + c.window.rh });
+    doc.add(new DocPanel(new Rect(0, 0, cw, height), layout, view(doc), (l) => this.follow(l)));
+    this.doc = doc;
+    this.docHeight = height;
+    // The same place in the page when the window's width changed its height.
+    if (old && old.y > 0) this.scrollTo(old.height === height ? old.y : (old.y / old.height) * height);
+    if (this.state === 'ready' && this.anchor) {
+      const name = this.anchor;
+      this.anchor = undefined;
+      this.toAnchor(name);
+    }
+
+    // ---- the list of pages
+    const toggle = () => {
+      if (wide) nav.open = !nav.open;
+      else this.overlay = !this.overlay;
+      this.host.refresh();
+    };
+    if (!open) {
+      this.root.add(new NavHead(new Rect(0, 0, strip, H), false, toggle));
+      return;
+    }
+    if (!wide) this.root.add(new Fill(new Rect(0, 0, W, H), 0x80000000, 0, toggle));
+    const side = this.root.add(new CanvasEmpty(new Rect(0, 0, navW, H)));
+    side.add(new Fill(new Rect(0, 0, navW, H), wide ? 0xb0000000 : 0xf8101010, 0, () => {}));
+    side.add(new NavHead(new Rect(0, 0, navW, HEAD), true, toggle));
+    const g = guide;
+    if (!g) return;
+    const lh = H - HEAD - 1, lw = navW - 5;
+    const list = new CanvasScrolling(new Rect(0, HEAD + 1, lw, lh));
+    list.scrollSpeed = 36;
+    side.add(list);
+    list.setZoom(z);
+    let lbar: Bar | null = null;
+    const connect = (h: number) => {
+      const top = list.getScrollY();
+      if (lbar) side.remove(lbar);
+      lbar = side.add(new Bar(new Rect(navW - 5, HEAD + 1, 5, lh), lh, h * z));
+      list.scrollY = lbar;
+      list.refreshScrollBounds();
+      list.setScrollY(top);
+    };
+    const rows = new NavList(Math.floor(lw / z), g, this.id, () => {
+      nav.scroll = list.window.ry;
+      return view(list)();
+    }, (id) => this.pick(id), () => connect(rows.transform.h()));
+    const at = nav.scroll;
+    list.add(rows);
+    connect(rows.transform.h());
+    list.setScrollY(at);
+    // The page shown is in sight, unless the list was scrolled away from it since.
+    const i = rows.rows.findIndex((r) => r.page.id === this.id);
+    if (i >= 0 && this.shownIn !== this.id) {
+      const y = i * ROW, vis = lh / z;
+      if (y < at || y + ROW > at + vis) list.setScrollY(Math.max(0, y - vis / 2));
+      this.shownIn = this.id;
+    }
+  }
+  private shownIn: string | null = null;
+
+  private scrollTo(y: number) {
+    this.doc?.setScrollY(Math.max(0, y));
+  }
+
+  private toAnchor(name: string) {
+    const op = this.laid?.out.ops.find((o) => o.kind === 'anchor' && o.name === name);
+    if (op) this.scrollTo(op.y + PAD - 4);
+  }
+
+  private pick(id: string) {
+    this.overlay = false;
+    if (id === this.id) this.host.refresh();
+    else this.follow({ page: id });
+  }
+
+  private follow(l: GuideLink) {
+    if (l.url) window.open(l.url, '_blank', 'noopener');
+    else if (l.page && l.page !== this.id) this.host.show(new GuideScreen(this, argsOf(l.page), l.anchor));
+    else if (l.anchor) this.toAnchor(l.anchor);
+    invalidate();
+  }
+
+  key(e: KeyboardEvent) {
+    const doc = this.doc;
+    if (doc && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const page = Math.max(20, doc.window.rh - 20);
+      const by: Record<string, number> = {
+        ArrowDown: 24, ArrowUp: -24, PageDown: page, PageUp: -page, ' ': e.shiftKey ? -page : page, Home: -Infinity, End: Infinity,
+      };
+      if (Object.hasOwn(by, e.key)) {
+        const end = doc.scrollBounds.rh;
+        this.scrollTo(Math.min(end, Math.max(0, doc.getScrollY() + by[e.key])));
+        return true;
+      }
+    }
+    if (e.key === 'Escape' && this.overlay) {
+      this.overlay = false;
+      this.host.refresh();
+      return true;
+    }
+    return super.key(e);
+  }
+}

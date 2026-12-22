@@ -33,7 +33,7 @@ import { installTouchBar } from './touchbar.ts';
 import { currentRoute, addressFor, showsRoute, normRoute, routeParts, previewMode } from './address.ts';
 import { neiPageUnder, type HistoryState } from './tabs.ts';
 import type { Page } from './routes.ts';
-import { installBooks, bookOf, eKey, tabMemory } from './books.ts';
+import { installBooks, bookOf, eKey, shownBooks, tabMemory } from './books.ts';
 import { NeiOptions } from './screens/neiOptions.ts';
 import { installTabBar } from './tabBar.ts';
 import { watchLoading, installPreview, PREVIEW_SCALE } from './preview.ts';
@@ -204,7 +204,20 @@ async function start() {
     }
   };
 
-  installBooks({ questbook: (from) => host.show(new QuestLinesScreen(from)), nei: openNeiInventory });
+  // The guide's reader loads with its first use.
+  const guideReader = () => import('./guide/screen.ts');
+  installBooks({
+    questbook: (from) => host.show(new QuestLinesScreen(from)),
+    nei: openNeiInventory,
+    guide: (from) =>
+      void guideReader().then(
+        ({ GuideScreen }) => {
+          if (host.screen === from) host.show(new GuideScreen(from));
+        },
+        // A page open since before an update asks for a file that is gone: start again from the address.
+        () => location.assign(addressFor('#/guide')),
+      ),
+  });
   if (!previewMode) {
     host.overlay = new NeiOptions(host);
     installTabBar(host);
@@ -270,6 +283,12 @@ async function start() {
         host.show(new ReviewScreen(map(), n), false);
         void startReview(n);
       } else host.show(new ReviewPickerScreen(map()), false);
+      return true;
+    },
+    guide: async (args) => {
+      if (!shownBooks().includes('guide')) return false;
+      const { GuideScreen } = await guideReader();
+      if (!(host.screen instanceof GuideScreen && normRoute(host.screen.route()) === currentRoute())) host.show(new GuideScreen(map(), args), false);
       return true;
     },
     compare: ([arg]) => {

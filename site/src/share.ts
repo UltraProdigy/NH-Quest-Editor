@@ -6,7 +6,7 @@ import { pathOf, routeParts, type Page } from './routes.ts';
 export const PUBLIC_ORIGIN = 'https://questbook.gtnh.app';
 
 /** Pages worth a link, and how many parts after the name they may have (a quest's /properties is an editor page). */
-const SHAREABLE: Partial<Record<Page | '', number>> = { '': 0, line: 1, quest: 1, search: 1, nei: 0, recipe: 3, usage: 3, compare: 1 };
+const SHAREABLE: Partial<Record<Page | '', number>> = { '': 0, line: 1, quest: 1, search: 1, nei: 0, recipe: 3, usage: 3, guide: 12, compare: 1 };
 
 /** Query parameters a shared link keeps: the version, and the one compared with. */
 const KEPT = ['v', 'vs'];
