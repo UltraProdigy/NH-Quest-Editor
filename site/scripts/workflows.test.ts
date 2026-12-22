@@ -92,6 +92,18 @@ test('an export on master is followed by a rebuild and a second deploy', () => {
   assert.equal(run('rebuild', { export: 'skipped', 'export-saved': 'skipped', cloudflare: 'success' }), false);
   assert.equal(run('cloudflare-redeploy', { rebuild: 'success', cloudflare: 'failure' }), true);
   assert.equal(run('cloudflare-redeploy', { rebuild: 'skipped', cloudflare: 'success' }), false);
+  // A red export that still published some stages is rebuilt too.
+  const after = (result: string, published: string) => evaluate(key(job('site.yml', 'rebuild'), 'if'), {
+    needs: { export: { result, outputs: { published } }, 'export-saved': { result: 'skipped', outputs: {} }, cloudflare: { result: 'success' } },
+  });
+  assert.equal(after('failure', 'true'), true);
+  assert.equal(after('failure', 'false'), false);
+  assert.equal(after('cancelled', ''), false);
+  const published = key(job('export.yml', 'export'), 'published');
+  const out = (full?: string, stages?: string) => evaluate(published, { steps: { 'publish-full': { outputs: { published: full } }, 'publish-stages': { outputs: { published: stages } } } });
+  assert.equal(out(), 'false');
+  assert.equal(out('true'), 'true');
+  assert.equal(out(undefined, 'true'), 'true');
 });
 
 test('exports run only from master, each release with its own queue', () => {
@@ -262,7 +274,7 @@ interface Release { id: number; tag_name: string; draft: boolean; assets: Record
 const PROD: Release = { id: 1, tag_name: 'game-data', draft: false, assets: { 'export.json.gz': 'e', 'icons-full.tar.gz': 'i', 'daily-tag.txt': 'daily-2026-12-18+897\n' } };
 
 /** Runs a publish step of export.yml on a branch; returns the releases it wrote to. */
-function publish(stepName: string, ref: string, releases: Release[], env: Record<string, string> = {}) {
+function publish(stepName: string, ref: string, releases: Release[], env: Record<string, string> = {}, setup?: (work: string) => void) {
   const root = mkdtempSync(join(tmpdir(), 'publish-'));
   const bin = join(root, 'bin'), work = join(root, 'work');
   for (const d of [bin, join(work, 'out'), join(work, 'oracle/records'), join(work, 'oracle/icons'), join(work, 'oracle/nei-layouts')]) mkdirSync(d, { recursive: true });
@@ -272,12 +284,14 @@ function publish(stepName: string, ref: string, releases: Release[], env: Record
   for (const f of ['gui-textures.tar.gz', 'icons-full.tar.gz']) writeFileSync(join(work, f), 'x');
   writeFileSync(join(root, 'releases.json'), JSON.stringify(releases));
   writeFileSync(join(root, 'writes'), '');
+  setup?.(work);
   writeFileSync(join(bin, 'gh'), `#!${process.execPath}
 const fs = require('fs');
 const releases = JSON.parse(fs.readFileSync(${JSON.stringify(join(root, 'releases.json'))}, 'utf8'));
 const args = process.argv.slice(2);
 const line = args.join(' ');
 const say = (s) => { process.stdout.write(s + '\\n'); process.exit(0); };
+if (args[0] === 'release' && process.env.FAIL_UPLOAD && args[1] === 'upload' && args.some((a) => a.includes(process.env.FAIL_UPLOAD))) { console.error('gh: upload failed'); process.exit(1); }
 if (args[0] === 'release') { fs.appendFileSync(${JSON.stringify(join(root, 'writes'))}, args[1] + ' ' + args[2] + '\\n'); process.exit(0); }
 if (line.includes('/releases?per_page')) say(releases.map((r) => JSON.stringify(r)).join('\\n'));
 const asset = /releases\\/assets\\/(\\d+)/.exec(line);
@@ -298,8 +312,10 @@ say(JSON.stringify({ assets: Object.keys(r.assets).map((name, i) => ({ name, id:
   const release = existsSync(join(root, 'output')) ? /^name=(.*)$/m.exec(readFileSync(join(root, 'output'), 'utf8'))![1] : '';
   const r = spawnSync('bash', ['-e', '-c', script(step('export.yml', stepName))], { cwd, encoding: 'utf8', env: { ...base, RELEASE: release } });
   const writes = readFileSync(join(root, 'writes'), 'utf8').split('\n').filter(Boolean);
+  const read = (f: string) => (existsSync(f) ? readFileSync(f, 'utf8') : '');
+  const output = read(join(root, 'output')), failures = read(join(work, 'out/publish-failures.txt'));
   rmSync(root, { recursive: true });
-  return { named: name.status, release, status: r.status, writes, out: name.stdout + r.stdout + r.stderr };
+  return { named: name.status, release, status: r.status, writes, output, failures, out: name.stdout + r.stdout + r.stderr };
 }
 const FULL = 'Publish to the game-data release', STAGES = 'Publish stages to the game-data release';
 
@@ -344,3 +360,120 @@ test('a leftover draft beside the published release stops the publish', () => {
   assert.match(only.out, /::warning title=Leftover draft/);
 });
 
+test('a full export also publishes its guide, and a failed guide upload leaves the rest published', () => {
+  const books = (work: string) => writeFileSync(join(work, 'books.guide.tar.gz'), 'b');
+  const ok = publish(FULL, MASTER, [PROD], {}, books);
+  assert.equal(ok.status, 0, ok.out);
+  assert.deepEqual(ok.writes, ['upload game-data', 'edit game-data', 'upload game-data', 'upload game-data']);
+  assert.match(ok.output, /^published=true$/m);
+  const failed = publish(FULL, MASTER, [PROD], { FAIL_UPLOAD: 'books.guide' }, books);
+  assert.equal(failed.status, 0, failed.out);
+  assert.deepEqual(failed.writes, ['upload game-data', 'edit game-data']);
+  assert.match(failed.output, /^published=true$/m);
+  assert.equal(failed.failures, 'books: could not upload to game-data\n');
+  assert.match(failed.out, /::error title=Books publish failed::/);
+  // Without a packed guide (books not done) nothing more goes up.
+  assert.deepEqual(publish(FULL, MASTER, [PROD]).writes, ['upload game-data', 'edit game-data']);
+});
+
+test('a stage that can\'t be published is skipped and the others still go', () => {
+  const books = (work: string) => writeFileSync(join(work, 'books.guide.tar.gz'), 'b');
+  // Items wrote no icons: data goes alone.
+  const noIcons = publish(STAGES, MASTER, [PROD], { ITEMS: 'true' });
+  assert.equal(noIcons.status, 0, noIcons.out);
+  assert.deepEqual(noIcons.writes, ['upload game-data', 'upload game-data']);
+  assert.equal(noIcons.failures, 'items: the items stage wrote no icons.\n');
+  assert.match(noIcons.out, /::error title=Stage items not published::/);
+  assert.match(noIcons.output, /^published=true$/m);
+  // Data's upload fails: books still goes.
+  const upload = publish(STAGES, MASTER, [PROD], { BOOKS: 'true', FAIL_UPLOAD: 'data.export' }, books);
+  assert.equal(upload.status, 0, upload.out);
+  assert.deepEqual(upload.writes, ['upload game-data', 'upload game-data']);
+  assert.equal(upload.failures, 'data: could not upload to game-data.\n');
+  assert.match(upload.output, /^published=true$/m);
+  // Every upload fails: the step fails and nothing counts as published.
+  const none = publish(STAGES, MASTER, [PROD], { BOOKS: 'true', FAIL_UPLOAD: '.' }, books);
+  assert.equal(none.status, 1);
+  assert.deepEqual(none.writes, []);
+  assert.doesNotMatch(none.output, /published=/);
+  // Books asked for without a guide, and nothing else done.
+  const empty = publish(STAGES, MASTER, [PROD], { DATA: 'false', BOOKS: 'true' });
+  assert.equal(empty.status, 1);
+  assert.equal(empty.failures, 'books: the books stage wrote no guide.\n');
+  assert.match(empty.out, /::error title=Nothing to publish::/);
+});
+
+/** Runs "Check which stages finished" against a stages.json (or none); returns its outputs. */
+function outcome(run: string, manifest: object | null, complete = 'true'): Record<string, string> {
+  const root = mkdtempSync(join(tmpdir(), 'outcome-'));
+  try {
+    mkdirSync(join(root, 'out'));
+    if (manifest) writeFileSync(join(root, 'out/stages.json'), JSON.stringify(manifest));
+    const r = spawnSync('bash', ['-e', '-c', script(step('export.yml', 'Check which stages finished'))], {
+      encoding: 'utf8',
+      env: { ...process.env, WORK: root, RUN: run, COMPLETE: complete, EXIT_CODE: '134', GITHUB_OUTPUT: join(root, 'output'), GITHUB_STEP_SUMMARY: join(root, 'summary') },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const output = readFileSync(join(root, 'output'), 'utf8');
+    const values: Record<string, string> = Object.fromEntries(output.split('\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+    return { ...values, log: r.stdout, summary: readFileSync(join(root, 'summary'), 'utf8') };
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+}
+
+test('the outcome step reads which stages finished from stages.json', () => {
+  const all = 'data,items,quests,books';
+  const done = outcome(all, { stages: ['data', 'items', 'quests', 'books'], failed: { 'items/item-icons': '2 failures, first: x' } });
+  assert.deepEqual([done.full, done.any, done.done, done.failures, done.parts], ['true', 'true', all, '0', '1']);
+  assert.deepEqual([done.data, done.items, done.quests, done.books], ['true', 'true', 'true', 'true']);
+  assert.match(done.log, /::warning title=Export part failed \(items: item-icons\)::2 failures, first: x/);
+  assert.match(done.summary, /\| items\/item-icons \| part failed, stage still published \|/);
+
+  // Books failing still leaves a full publish of the other three.
+  const books = outcome(all, { stages: ['data', 'items', 'quests'], failed: { books: 'no guide pack' } });
+  assert.deepEqual([books.full, books.books, books.failures, books.done], ['true', 'false', '1', 'data,items,quests']);
+  assert.match(books.log, /::error title=Export stage books failed::no guide pack/);
+
+  // The game stopped during items: data alone, as a partial publish.
+  const stopped = outcome(all, { stages: ['data'] });
+  assert.deepEqual([stopped.full, stopped.any, stopped.done, stopped.failures], ['false', 'true', 'data', '3']);
+  assert.match(stopped.log, /the game stopped before the items stage finished \(exit code 134\)/);
+  assert.match(stopped.summary, /Not a full publish: data go out as partial stages\./);
+
+  const nothing = outcome(all, null);
+  assert.deepEqual([nothing.any, nothing.full, nothing.failures, nothing.done], ['false', 'false', '4', '']);
+  assert.match(nothing.log, /without writing stages\.json/);
+
+  // A partial run is never full, even with all three done.
+  assert.equal(outcome('data,items,quests', { stages: ['data', 'items', 'quests'] }, 'false').full, 'false');
+  // A saved version (books dropped) is complete without it.
+  assert.equal(outcome('data,items,quests', { stages: ['data', 'items', 'quests'] }).full, 'true');
+});
+
+test('a saved version\'s export drops the books stage with a notice', () => {
+  const resolve = (STAGES: string, VERSION: string) => {
+    const root = mkdtempSync(join(tmpdir(), 'stages-'));
+    try {
+      const r = spawnSync('bash', ['-e', '-c', script(step('export.yml', 'Resolve stages'))], {
+        cwd: fileURLToPath(new URL('../..', import.meta.url)), encoding: 'utf8',
+        env: { ...process.env, STAGES, VERSION, GITHUB_OUTPUT: join(root, 'output') },
+      });
+      return { status: r.status, log: r.stdout + r.stderr, output: existsSync(join(root, 'output')) ? readFileSync(join(root, 'output'), 'utf8') : '' };
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  };
+  assert.equal(key(step('export.yml', 'Resolve stages'), 'VERSION'), '${{ inputs.version }}');
+  const daily = resolve('all', '');
+  assert.equal(daily.status, 0, daily.log);
+  assert.match(daily.output, /^run=data,items,quests,books$/m);
+  assert.doesNotMatch(daily.log, /Books stage skipped/);
+  const saved = resolve('all', '2.9.1');
+  assert.equal(saved.status, 0, saved.log);
+  assert.match(saved.output, /^run=data,items,quests$/m);
+  assert.match(saved.output, /^requested=data,items,quests,structures$/m);
+  assert.match(saved.output, /^complete=true$/m);
+  assert.match(saved.log, /::notice title=Books stage skipped::Saved version 2\.9\.1 /);
+  assert.notEqual(resolve('books', '2.9.1').status, 0);
+});

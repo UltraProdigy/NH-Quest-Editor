@@ -15,9 +15,9 @@ class StagesTest {
     @Test
     void allRunsEveryStageWithAnExporter() {
         Stages s = Stages.parse("all", false);
-        assertEquals(Arrays.asList("data", "items", "quests"), s.run());
+        assertEquals(Arrays.asList("data", "items", "quests", "books"), s.run());
         assertEquals(Arrays.asList("data", "items", "quests", "books", "structures"), s.requested());
-        assertEquals(Arrays.asList("books", "structures"), s.notExported());
+        assertEquals(Collections.singletonList("structures"), s.notExported());
         assertTrue(s.complete());
         assertTrue(s.namesIcons());
         assertFalse(s.dataAdded());
@@ -26,8 +26,9 @@ class StagesTest {
     @Test
     void withoutStagesItFollowsRenderIcons() {
         Stages icons = Stages.parse(null, true);
+        // Without stages the books stage never runs, so it isn't a full export.
         assertEquals(Arrays.asList("data", "items", "quests"), icons.run());
-        assertTrue(icons.complete());
+        assertFalse(icons.complete());
         assertTrue(icons.namesIcons());
 
         Stages plain = Stages.parse("  ", false);
@@ -69,11 +70,31 @@ class StagesTest {
     }
 
     @Test
+    void booksRunAloneWithoutTheRecipeWalk() {
+        Stages s = Stages.parse("books", false);
+        assertEquals(Collections.singletonList("books"), s.run());
+        assertTrue(s.has(Stages.Stage.BOOKS));
+        assertFalse(s.has(Stages.Stage.DATA));
+        assertFalse(s.dataAdded());
+        assertFalse(s.complete());
+    }
+
+    @Test
+    void completeNeedsBooks() {
+        assertFalse(Stages.parse("data,items,quests", false).complete());
+        assertTrue(Stages.parse("items quests books", false).complete());
+    }
+
+    @Test
     void placeholderStagesRunNothing() {
         Stages s = Stages.parse("books,structures", false);
-        assertTrue(s.run().isEmpty());
-        assertEquals(Arrays.asList("books", "structures"), s.notExported());
-        assertFalse(s.complete());
+        assertEquals(Collections.singletonList("books"), s.run());
+        assertEquals(Collections.singletonList("structures"), s.notExported());
+
+        Stages none = Stages.parse("structures", false);
+        assertTrue(none.run().isEmpty());
+        assertEquals(Collections.singletonList("structures"), none.notExported());
+        assertFalse(none.complete());
     }
 
     @Test
