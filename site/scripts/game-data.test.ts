@@ -472,6 +472,56 @@ test('layout: without a guide publish nothing is laid out for books and the key 
   assert.equal(sel.mixed, false);
 });
 
+const guide = (min: number) => [asset('books.guide.tar.gz', min), asset('books.stages.json', min + 1)];
+const thaum = (min: number) => [asset('books.thaum.tar.gz', min), asset('books.thaum.stages.json', min + 1)];
+
+test('either book can be missing, broken or of another build without the other noticing', () => {
+  const m = { books: marker(['books']), 'books.thaum': marker(['books'], 'daily-2026-12-19+901') };
+  const base = selectStages(full(0), DAILY, {});
+  const g = guide(10), t = thaum(20), f = full(0);
+  const only = selectStages([...f, ...g], DAILY, { books: m.books });
+  assert.equal(only.stages['books.thaum'], undefined);
+  const without = selectStages([...f, ...t], DAILY, { 'books.thaum': m['books.thaum'] });
+  assert.equal(without.stages.books, undefined);
+  assert.equal(without.stages['books.thaum'].build, 'daily-2026-12-19+901');
+  const both = selectStages([...f, ...g, ...t], DAILY, m);
+  assert.deepEqual(both.stages.books, only.stages.books);
+  assert.equal(both.recipesKey, selectStages(f, DAILY, {}).recipesKey);
+  assert.equal(both.key, [...f.filter((a) => /export|icons/.test(a.name)), g[0], t[0]].map((a) => a.id).sort((a, b) => a - b).join('-'));
+  assert.deepEqual(Object.keys(base.stages), ['data', 'items', 'quests']);
+  // An upload that stopped halfway takes only its own book out.
+  const half = selectStages([...f, ...g, { ...t[0], digest: 'sha256:other' }, t[1]], DAILY, m);
+  assert.deepEqual([half.stages.books?.from, half.stages['books.thaum']], ['partial', undefined]);
+  assert.equal(half.key, only.key);
+  // On dev, each from whichever release has it.
+  const dev = selectWithDev(prodOf([...f, ...g], DAILY, { books: m.books }), devOf(t, { 'books.thaum': m['books.thaum'] }))!;
+  assert.deepEqual([where(dev).books, where(dev)['books.thaum']], ['prod partial', 'dev-game-data partial']);
+});
+
+test('layout: the guide, the Thaumonomicon, or both', () => {
+  for (const [withGuide, withThaum] of [[true, true], [true, false], [false, true]]) {
+    const root = mkdtempSync(join(tmpdir(), 'game-data-'));
+    const assets = release(root);
+    tarOf(root, 'books.guide.tar.gz', { 'books/guide/guide.json': 'guide' }, ['books']);
+    tarOf(root, 'books.thaum.tar.gz', { 'books/thaum/thaum.json': 'thaum' }, ['books']);
+    const out = join(root, 'out'), dl = join(root, 'dl');
+    for (const b of ['guide', 'thaum']) {
+      mkdirSync(join(out, 'books', b), { recursive: true });
+      writeFileSync(join(out, 'books', b, 'stale.json'), 'old');
+    }
+    mkdirSync(dl);
+    const sel = selectStages([...full(0), ...(withGuide ? guide(10) : []), ...(withThaum ? thaum(10) : [])], DAILY, { books: marker(['books']), 'books.thaum': marker(['books']) });
+    layOut('game-data', sel, out, dl, (name) => {
+      cpSync(join(assets, name), join(dl, name));
+      return join(dl, name);
+    });
+    assert.equal(existsSync(join(out, 'books/guide/guide.json')), withGuide);
+    assert.equal(existsSync(join(out, 'books/thaum/thaum.json')), withThaum);
+    for (const b of ['guide', 'thaum']) assert.equal(existsSync(join(out, 'books', b, 'stale.json')), false);
+    rmSync(root, { recursive: true });
+  }
+});
+
 // ---------------------------------------------------------------- the script, against a stand-in for gh
 
 /** Runs game-data.ts on master with gh reading `states` (one release per read, the last one repeated; null = 404) and no waiting. */

@@ -13,16 +13,18 @@ name: Export game data
 # downloads, the quests from the modpack's tag, published to the "game-data-<version>" release.
 #
 # "stages" picks what the exporter does: data (recipes and NEI), items (item and fluid icons; needs
-# data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships; dropped for a saved version) and
+# data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships, and the
+# Thaumonomicon's structure without its pictures or page text; dropped for a saved version) and
 # structures (no exporter yet). The run writes stages.json to the results saying what it holds. A partial
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
-# export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs.
+# export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
+# a marker each: books.stages.json for the guide, books.thaum.stages.json for the Thaumonomicon.
 #
 # A stage that fails doesn't stop the others: they are published, the failed one isn't (so its last
 # publish stays in use), and the run fails at the end. A full run with a failed data, items or quests
 # stage publishes its other stages as a partial run would. Failures are listed in stages.json "failed",
 # as error annotations and in the job summary; pieces that failed without failing their stage (single
-# icons, guide pages) are warnings.
+# icons, guide pages) are warnings. The two books count as failures by themselves: the other one is published.
 
 on:
   workflow_call:
@@ -290,15 +292,12 @@ jobs:
 
       - name: Check the guide pack
         # The modpack's config release puts the newest GTNH-Guide-Pack here; it's never downloaded separately.
-        # A books-only run stops here without it; any other run goes on and the books stage fails.
+        # Without it the guide fails and everything else goes on.
         if: steps.stages.outputs.books == 'true'
-        env:
-          RUN: ${{ steps.stages.outputs.run }}
         run: |
           zip="$WORK/client/.minecraft/config/guidenh/DefaultGuide.zip"
           if [ ! -f "$zip" ]; then
-            echo "::error title=No guide pack::The client has no config/guidenh/DefaultGuide.zip, so the books stage can't run."
-            if [ "$RUN" = books ]; then exit 1; fi
+            echo "::error title=No guide pack::The client has no config/guidenh/DefaultGuide.zip, so there will be no guide."
             exit 0
           fi
           version=$(unzip -p "$zip" pack.mcmeta | jq -r '.gtnh_resource_pack_updater.pack_version // "unknown"' || echo unknown)
@@ -491,10 +490,23 @@ jobs:
           while IFS=$'\t' read -r part reason; do
             [ -n "$part" ] || continue
             reason=$(printf '%s' "$reason" | tr '\r\n' '  ' | cut -c1-300)
+            if [ "$part" = books/guide ] || [ "$part" = books/thaum ]; then
+              echo "::error title=Export of a book failed (${part//\//: })::${reason//%/%25}"
+              rows+=("| $part | **failed**, not published | ${reason//|/\\|} |")
+              failures=$((failures + 1))
+              continue
+            fi
             echo "::warning title=Export part failed (${part//\//: })::${reason//%/%25}"
             rows+=("| $part | part failed, stage still published | ${reason//|/\\|} |")
             parts=$((parts + 1))
           done < <(jq -r '.failed // {} | to_entries[] | select(.key | contains("/")) | "\(.key)\t\(.value)"' "$manifest" 2>/dev/null || true)
+          for b in guide thaum; do
+            if jq -e --arg b "books/$b/" '(.stages | index("books")) and (.outputs.books | index($b))' "$manifest" >/dev/null 2>&1; then
+              echo "$b=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$b=false" >> "$GITHUB_OUTPUT"
+            fi
+          done
           # The full export's own assets hold data, items and quests together: all three or a partial publish.
           full=false
           if [ "$COMPLETE" = true ] && [[ " ${ok[*]-} " == *" data "* && " ${ok[*]-} " == *" items "* && " ${ok[*]-} " == *" quests "* ]]; then
@@ -568,7 +580,8 @@ jobs:
             echo "| Icon dir size | $(du -sh "$WORK/oracle/icons" 2>/dev/null | cut -f1) |"
             echo "| NEI layout files | $(find "$WORK/oracle/nei-layouts" -type f 2>/dev/null | wc -l) |"
             echo "| Export JSON size | $(du -ch "$WORK"/oracle/records/*.json 2>/dev/null | tail -n1 | cut -f1) |"
-            echo "| Guide files | $(find "$WORK/oracle/books" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books" 2>/dev/null | cut -f1)) |"
+            echo "| Guide files | $(find "$WORK/oracle/books/guide" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/guide" 2>/dev/null | cut -f1)) |"
+            echo "| Thaumonomicon files | $(find "$WORK/oracle/books/thaum" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/thaum" 2>/dev/null | cut -f1)) |"
             echo "| Crash reports | $(ls "$WORK/client/.minecraft/crash-reports" 2>/dev/null | wc -l) |"
             echo "| Peak disk used | $(df -h / | awk 'NR==2{print $3}') |"
             if [ -f "$out/stages.json" ]; then
@@ -579,6 +592,20 @@ jobs:
               echo '```'
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize the Thaumonomicon
+        if: always() && steps.outcome.outputs.thaum == 'true'
+        run: |
+          jq -r '.books.thaum
+            | def table($title; $head): [ "", "**\($title)**", "", "| \($head) | Count |", "|---|---|" ] + (to_entries | map("| \(.key) | \(.value) |")) | .[];
+            "## Thaumonomicon",
+            (to_entries | map(select(.value | type != "object")) | from_entries | table("Totals"; "What")),
+            (.entriesPerTab | table("Entries per tab"; "Tab")),
+            (.pagesPerType | table("Pages per type"; "Type")),
+            (.recipesPerType | table("Recipes per type"; "Type")),
+            (.textCodes | table("Pages and subtitles with a code"; "Code")),
+            (.entryClasses + .pageClasses + .unknownRecipes | table("Classes that aren'"'"'t Thaumcraft'"'"'s own"; "Class"))' \
+            "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report diagnostics as annotations
         if: always()
@@ -682,7 +709,8 @@ jobs:
         if: always()
         env:
           ICONS: ${{ steps.stages.outputs.items == 'true' || steps.stages.outputs.quests == 'true' }}
-          BOOKS_DONE: ${{ steps.outcome.outputs.books }}
+          GUIDE_DONE: ${{ steps.outcome.outputs.guide }}
+          THAUM_DONE: ${{ steps.outcome.outputs.thaum }}
         run: |
           out="$WORK/out"
           mkdir -p "$out"
@@ -701,9 +729,13 @@ jobs:
             # A data-only run: NEI layouts and no icons, as its stages.json says.
             tar -C "$WORK/oracle" -czf "$WORK/icons-full.tar.gz" icons nei-layouts
           fi
-          # A failed books stage may leave part of a guide; it isn't packed, so it can't be published.
-          if [ "$BOOKS_DONE" = true ] && [ -f "$WORK/oracle/books/guide/guide.json" ]; then
+          # A failed book may leave part of its files; it isn't packed, so it can't be published.
+          if [ "$GUIDE_DONE" = true ] && [ -f "$WORK/oracle/books/guide/guide.json" ]; then
             tar -C "$WORK/oracle" -czf "$WORK/books.guide.tar.gz" books/guide
+          fi
+          # That one file only, so nothing else of the book can leave the runner.
+          if [ "$THAUM_DONE" = true ] && [ -f "$WORK/oracle/books/thaum/thaum.json" ]; then
+            tar -C "$WORK/oracle" -czf "$WORK/books.thaum.tar.gz" books/thaum/thaum.json
           fi
           rm -f "$out/client.log"
           ls -la "$out"
@@ -725,12 +757,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload guide
+      - name: Upload books
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: export-books
-          path: ${{ env.WORK }}/books.guide.tar.gz
+          path: |
+            ${{ env.WORK }}/books.guide.tar.gz
+            ${{ env.WORK }}/books.thaum.tar.gz
           if-no-files-found: ignore
           retention-days: 7
 
@@ -797,28 +831,31 @@ jobs:
           done
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
           echo "published=true" >> "$GITHUB_OUTPUT"
-          # Packed only when the books stage is done.
-          if [ -f "$WORK/books.guide.tar.gz" ]; then
+          for s in books books.thaum; do
+            pack=books.guide.tar.gz
+            if [ "$s" = books.thaum ]; then pack=books.thaum.tar.gz; fi
+            # Packed only when that book is done.
+            [ -f "$WORK/$pack" ] || continue
             # Books aren't in the full export's own assets: "books.*" as a partial run publishes them, marker last.
             dir="$WORK/stage-assets"
             mkdir -p "$dir"
-            cp "$WORK/books.guide.tar.gz" "$dir/"
-            digests=$(cd "$dir" && sha256sum books.guide.tar.gz | jq -Rn '[inputs | split("  ") | {(.[1]): "sha256:\(.[0])"}] | add')
-            jq --argjson files "$digests" '. + {files: $files}' "$WORK/out/stages.json" > "$dir/books.stages.json"
+            cp "$WORK/$pack" "$dir/"
+            digests=$(cd "$dir" && sha256sum "$pack" | jq -Rn '[inputs | split("  ") | {(.[1]): "sha256:\(.[0])"}] | add')
+            jq --argjson files "$digests" '. + {files: $files}' "$WORK/out/stages.json" > "$dir/$s.stages.json"
             for wait in 30 60 0; do
-              if (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber books.guide.tar.gz &&
-                gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber books.stages.json); then
-                echo "Published books.guide.tar.gz and books.stages.json to $release" >> "$GITHUB_STEP_SUMMARY"
+              if (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$pack" &&
+                gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$s.stages.json"); then
+                echo "Published $pack and $s.stages.json to $release" >> "$GITHUB_STEP_SUMMARY"
                 break
               fi
               if [ "$wait" = 0 ]; then
-                echo "::error title=Books publish failed::Could not publish the guide to $release."
-                echo "books: could not upload to $release" >> "$WORK/out/publish-failures.txt"
+                echo "::error title=Books publish failed::Could not publish $pack to $release."
+                echo "$s: could not upload to $release" >> "$WORK/out/publish-failures.txt"
                 break
               fi
               sleep "$wait"
             done
-          fi
+          done
 
       - name: Publish stages to the game-data release
         # Replaces only this run's stages' assets ("<stage>.*"), each stage's stages.json last with
@@ -834,7 +871,8 @@ jobs:
           DATA: ${{ steps.outcome.outputs.data }}
           ITEMS: ${{ steps.outcome.outputs.items }}
           QUESTS: ${{ steps.outcome.outputs.quests }}
-          BOOKS: ${{ steps.outcome.outputs.books }}
+          BOOKS: ${{ steps.outcome.outputs.guide }}
+          THAUM: ${{ steps.outcome.outputs.thaum }}
         run: |
           tag=$(cat "$WORK/out/daily-tag.txt")
           release=${RELEASE:?}
@@ -879,6 +917,14 @@ jobs:
               skip books "the books stage wrote no guide."
             fi
           fi
+          if [ "${THAUM:-}" = true ]; then
+            if [ -f "$WORK/books.thaum.tar.gz" ]; then
+              cp "$WORK/books.thaum.tar.gz" "$dir/books.thaum.tar.gz"
+              stages+=(books.thaum)
+            else
+              skip books.thaum "the books stage wrote no Thaumonomicon."
+            fi
+          fi
           if [ ${#stages[@]} -eq 0 ]; then
             echo "::error title=Nothing to publish::No done stage has its files."
             exit 1
@@ -894,6 +940,8 @@ jobs:
               files=(data.export.json.gz data.nei-layouts.tar.gz data.gui-textures.tar.gz)
             elif [ "$s" = books ]; then
               files=(books.guide.tar.gz)
+            elif [ "$s" = books.thaum ]; then
+              files=(books.thaum.tar.gz)
             else
               files=("$s.icons.tar.gz")
             fi

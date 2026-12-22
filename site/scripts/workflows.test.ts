@@ -406,6 +406,51 @@ test('a stage that can\'t be published is skipped and the others still go', () =
   assert.match(empty.out, /::error title=Nothing to publish::/);
 });
 
+test('the guide and the Thaumonomicon are published apart', () => {
+  const pack = (...names: string[]) => (work: string) => { for (const n of names) writeFileSync(join(work, `books.${n}.tar.gz`), n); };
+  const two = ['upload game-data', 'upload game-data'];
+  const full = publish(FULL, MASTER, [PROD], {}, pack('guide', 'thaum'));
+  assert.equal(full.status, 0, full.out);
+  assert.deepEqual(full.writes, ['upload game-data', 'edit game-data', ...two, ...two]);
+  assert.deepEqual(publish(FULL, MASTER, [PROD], {}, pack('thaum')).writes, ['upload game-data', 'edit game-data', ...two]);
+  const noGuide = publish(FULL, MASTER, [PROD], { FAIL_UPLOAD: 'books.guide' }, pack('guide', 'thaum'));
+  assert.deepEqual([noGuide.writes.length, noGuide.failures], [4, 'books: could not upload to game-data\n']);
+
+  const books = (env: Record<string, string>, ...names: string[]) => publish(STAGES, MASTER, [PROD], { DATA: 'false', ...env }, pack(...names));
+  assert.deepEqual(books({ BOOKS: 'true', THAUM: 'true' }, 'guide', 'thaum').writes, [...two, ...two]);
+  assert.deepEqual(books({ BOOKS: 'false', THAUM: 'true' }, 'thaum').writes, two);
+  assert.deepEqual(books({ BOOKS: 'true', THAUM: 'false' }, 'guide').writes, two);
+  const failed = books({ BOOKS: 'true', THAUM: 'true', FAIL_UPLOAD: 'books.thaum' }, 'guide', 'thaum');
+  assert.deepEqual([failed.status, failed.writes, failed.failures], [0, two, 'books.thaum: could not upload to game-data.\n']);
+  const missing = books({ BOOKS: 'true', THAUM: 'true' }, 'guide');
+  assert.deepEqual([missing.writes, missing.failures], [two, 'books.thaum: the books stage wrote no Thaumonomicon.\n']);
+});
+
+test('only the checked Thaumonomicon file is packed, and only when it is done', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pack-'));
+  try {
+    const files = ['books/guide/guide.json', 'books/guide/assets/a.png', 'books/thaum/thaum.json', 'books/thaum/assets/b.png'];
+    for (const f of files) {
+      mkdirSync(join(root, 'oracle', dirname(f)), { recursive: true });
+      writeFileSync(join(root, 'oracle', f), 'x');
+    }
+    const packed = (GUIDE_DONE: string, THAUM_DONE: string) => {
+      for (const n of ['guide', 'thaum']) rmSync(join(root, `books.${n}.tar.gz`), { force: true });
+      const r = spawnSync('bash', ['-e', '-c', script(step('export.yml', 'Package results'))], { encoding: 'utf8', env: { ...process.env, WORK: root, ICONS: 'false', GUIDE_DONE, THAUM_DONE } });
+      assert.equal(r.status, 0, r.stderr);
+      return ['guide', 'thaum'].map((n) => {
+        const list = spawnSync('tar', ['-tzf', join(root, `books.${n}.tar.gz`)], { encoding: 'utf8' });
+        return list.status === 0 ? list.stdout.split('\n').filter((l) => l && !l.endsWith('/')).sort() : null;
+      });
+    };
+    assert.deepEqual(packed('true', 'true'), [['books/guide/assets/a.png', 'books/guide/guide.json'], ['books/thaum/thaum.json']]);
+    assert.deepEqual(packed('true', 'false')[1], null);
+    assert.deepEqual(packed('false', 'true'), [null, ['books/thaum/thaum.json']]);
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
 /** Runs "Check which stages finished" against a stages.json (or none); returns its outputs. */
 function outcome(run: string, manifest: object | null, complete = 'true'): Record<string, string> {
   const root = mkdtempSync(join(tmpdir(), 'outcome-'));
@@ -438,6 +483,15 @@ test('the outcome step reads which stages finished from stages.json', () => {
   assert.deepEqual([books.full, books.books, books.failures, books.done], ['true', 'false', '1', 'data,items,quests']);
   assert.match(books.log, /::error title=Export stage books failed::no guide pack/);
 
+  // One book failing is a failure of the run, but the other one and the stage are done.
+  const one = outcome('books', { stages: ['books'], outputs: { books: ['books/thaum/'] }, failed: { 'books/guide': 'no guide pack' } }, 'false');
+  assert.deepEqual([one.books, one.guide, one.thaum, one.failures, one.parts, one.any], ['true', 'false', 'true', '1', '0', 'true']);
+  assert.match(one.log, /::error title=Export of a book failed \(books: guide\)::no guide pack/);
+  assert.match(one.summary, /\| books\/guide \| \*\*failed\*\*, not published \| no guide pack \|/);
+  const both = outcome('books', { stages: ['books'], outputs: { books: ['books/guide/', 'books/thaum/'] } }, 'false');
+  assert.deepEqual([both.guide, both.thaum, both.failures], ['true', 'true', '0']);
+  assert.deepEqual([books.guide, books.thaum], ['false', 'false']);
+
   // The game stopped during items: data alone, as a partial publish.
   const stopped = outcome(all, { stages: ['data'] });
   assert.deepEqual([stopped.full, stopped.any, stopped.done, stopped.failures], ['false', 'true', 'data', '3']);
@@ -452,6 +506,22 @@ test('the outcome step reads which stages finished from stages.json', () => {
   assert.equal(outcome('data,items,quests', { stages: ['data', 'items', 'quests'] }, 'false').full, 'false');
   // A saved version (books dropped) is complete without it.
   assert.equal(outcome('data,items,quests', { stages: ['data', 'items', 'quests'] }).full, 'true');
+});
+
+test('the Thaumonomicon\'s counts are in the job summary', () => {
+  const root = mkdtempSync(join(tmpdir(), 'counts-'));
+  try {
+    mkdirSync(join(root, 'out'));
+    const thaum = { tabs: 2, pageText: false, entriesPerTab: { A: 3, B: 4 }, pagesPerType: { TEXT: 9 }, recipesPerType: { arcane: 5 }, textCodes: { BR: 7 }, entryClasses: { 'x.Y': 1 }, pageClasses: {}, unknownRecipes: { 'x.Z': 2 } };
+    writeFileSync(join(root, 'out/stages.json'), JSON.stringify({ books: { thaum } }));
+    const summary = join(root, 'summary');
+    const r = spawnSync('bash', ['-e', '-c', script(step('export.yml', 'Summarize the Thaumonomicon'))], { encoding: 'utf8', env: { ...process.env, WORK: root, GITHUB_STEP_SUMMARY: summary } });
+    assert.equal(r.status, 0, r.stderr);
+    const text = readFileSync(summary, 'utf8');
+    for (const line of ['| tabs | 2 |', '| pageText | false |', '| A | 3 |', '| TEXT | 9 |', '| arcane | 5 |', '| BR | 7 |', '| x.Y | 1 |', '| x.Z | 2 |']) assert.ok(text.includes(line + '\n'), line);
+  } finally {
+    rmSync(root, { recursive: true });
+  }
 });
 
 test('a saved version\'s export drops the books stage with a notice', () => {

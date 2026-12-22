@@ -18,6 +18,8 @@ export const STAGE_ASSETS: Record<string, string[]> = {
   items: ['items.icons.tar.gz'],
   quests: ['quests.icons.tar.gz'],
   books: ['books.guide.tar.gz'],
+  // The books stage's other book, with a marker of its own: either can be missing, or from another run.
+  'books.thaum': ['books.thaum.tar.gz'],
 };
 /** The release with a saved version's export, or with the newest daily's. */
 export const releaseName = (version = '') => (version ? `game-data-${version}` : 'game-data');
@@ -135,7 +137,7 @@ function partialStages(
     const files = names.map((n) => byName.get(n));
     const build = m?.build ?? '';
     const problem = buildProblem(build, fullTag, inFull);
-    if (!m || !Array.isArray(m.stages) || !m.stages.includes(stage)) {
+    if (!m || !Array.isArray(m.stages) || !m.stages.includes(stage.split('.')[0])) {
       notes.push(`${stage}: ${marker.name} is unreadable or doesn't list ${stage}; skipped.`);
     } else if (!files.every(Boolean)) {
       notes.push(`${stage}: partial publish lacks ${names.filter((n) => !byName.has(n)).join(', ')}; skipped.`);
@@ -298,9 +300,10 @@ export function layOut(release: string, sel: Selection, outDir: string, dl: stri
     if (Object.keys(merged).length) writeFileSync(manifestFile, JSON.stringify(merged));
     rmSync(tmp, { recursive: true, force: true });
   }
-  if (s.books) {
-    rmSync(join(outDir, 'books'), { recursive: true, force: true });
-    const tar = get('books.guide.tar.gz')!;
+  const books = ['books', 'books.thaum'].filter((st) => s[st]);
+  if (books.length) rmSync(join(outDir, 'books'), { recursive: true, force: true });
+  for (const st of books) {
+    const tar = get(STAGE_ASSETS[st][0])!;
     extract(tar, outDir);
     rmSync(tar);
   }
@@ -388,7 +391,7 @@ function fetchRelease(repo: string, tag: string, outDir: string | null, dl: stri
   if (sel && outDir) {
     const full = Object.values(sel.stages).find((s) => s.from === 'full');
     layOut(tag, sel, outDir, dl, (name) => {
-      const partial = sel.stages[name.split('.')[0]];
+      const partial = sel.stages[Object.keys(STAGE_ASSETS).find((st) => STAGE_ASSETS[st].includes(name)) ?? ''];
       return ((partial ?? full)!.release ? dev : prod)!.get(name);
     });
   }
