@@ -5,6 +5,7 @@
 import {
   attr, num, plain, parseTags, resolveLink, slug, titleOf, itemKeyOf, type GuideNode, type GuideLink, type PageEntry,
 } from './model.ts';
+import { questIdOf } from './lookup.ts';
 
 export interface Env {
   /** Width of a line of text with § codes. */
@@ -16,9 +17,13 @@ export interface Env {
   entry(id: string): PageEntry | undefined;
   children(id: string): PageEntry[];
   itemName(key: string): string | undefined;
+  /** The page that is about an item, or the list of them when there are several. */
+  itemPage(key: string): GuideLink | null;
+  quest(id: string): { name: string; tip: string[] } | null;
 }
 
-export type Op = { x: number; y: number; w: number; h: number; link?: GuideLink; tip?: string[] } & (
+/** item: the item it stands for, whose recipes and usages it opens. */
+export type Op = { x: number; y: number; w: number; h: number; link?: GuideLink; tip?: string[]; item?: string } & (
   | { kind: 'text'; text: string; scale: number; color: number }
   | { kind: 'rect'; color: number }
   /** crop: in the original picture's pixels, whose width is `natural`. */
@@ -35,6 +40,9 @@ const MIN_BESIDE = 90;
 const LINK = 0xff00d5ff;
 const BODY = 0xffd2d2d2;
 const NOTE = 0xff9a9a9a;
+/** Items without a page of their own. */
+const GRAY = 0xffaaaaaa;
+const RED = 0xffff5555;
 const BORDER = 0xff7c7c7c;
 const ALERTS: Record<string, [title: string, color: number]> = {
   NOTE: ['ⓘ Note', 0xff638ef1],
@@ -59,7 +67,7 @@ const HEADINGS: Record<string, { scale: number; bold?: boolean; color?: number; 
 /** Tags drawn in the flow of the text even where they stand alone. */
 const INLINE = new Set([
   'a', 'strong', 'b', 'em', 'i', 'u', 'del', 's', 'code', 'kbd', 'sup', 'sub', 'br', 'img', 'Color', 'Tooltip', 'ItemLink', 'ItemImage', 'BlockImage',
-  'FluidLink', 'FluidImage', 'FloatingImage', 'KeyBind', 'PlayerName', 'QuestLink',
+  'FluidLink', 'FluidImage', 'ItemIcon', 'FluidIcon', 'FloatingImage', 'KeyBind', 'PlayerName', 'QuestLink',
 ]);
 const SKIPPED = /^(IncludeOnly|summary|\w*Annotation|SoundArea)$/;
 const RECIPES = /^(Recipe|RecipeFor|RecipesFor|RecipeUsage|RecipesUsage|NeiRecipeLink)$/;
@@ -75,6 +83,7 @@ interface Style {
   code?: boolean;
   link?: GuideLink;
   tip?: string[];
+  item?: string;
 }
 const BASE: Style = { scale: 1, color: BODY, codes: '', align: 0 };
 
@@ -193,12 +202,32 @@ class Layout {
     end();
   }
 
+  /** The item or fluid a tag names; undefined for a template's own page, which names none yet. */
+  private keyOf(n: GuideNode): string | undefined {
+    const id = attr(n, 'id')?.trim();
+    if (n.ref?.item) return n.ref.item;
+    if (n.ref?.fluid) return `fluid:${n.ref.fluid}`;
+    if (!id || id.includes('<Param')) return undefined;
+    return n.name?.startsWith('Fluid') ? `fluid:${id.toLowerCase()}` : itemKeyOf(id);
+  }
+  /** A tag's item and its tooltip, for its icon and words. */
+  private about(n: GuideNode): Partial<Style> {
+    const hidden = (attr(n, 'noTooltip') ?? 'false') !== 'false' || attr(n, 'showTooltip') === 'false';
+    return { item: this.keyOf(n), tip: hidden ? undefined : [this.nameOf(n)] };
+  }
+  /** Where an item's link leads: what it says itself, else the item's page unless that is this one. */
+  private pageOf(n: GuideNode): GuideLink | null {
+    const to = attr(n, 'linksTo');
+    const link = to ? resolveLink(to, this.env.page, (id) => !!this.env.entry(id)) : null;
+    if (link) return link;
+    const key = this.keyOf(n);
+    const page = key ? this.env.itemPage(key) : null;
+    return page && (page.page !== this.env.page || page.anchor) ? { ...page } : null;
+  }
+
   private itemBox(n: GuideNode, st: Style, size: number, glued = false): Tok {
-    const id = attr(n, 'id') ?? '';
-    const key = n.ref?.item ?? (n.ref?.fluid ? `fluid:${n.ref.fluid}` : itemKeyOf(id));
-    const name = this.nameOf(n);
-    const tip = attr(n, 'noTooltip') !== undefined ? undefined : [name];
-    return { k: 'box', w: size, glued, box: { w: size, h: size, ops: [{ kind: 'item', key, x: 0, y: 0, w: size, h: size, tip: st.tip ?? tip, link: st.link }] } };
+    const op: Op = { kind: 'item', key: this.keyOf(n) ?? ':', x: 0, y: 0, w: size, h: size, link: st.link, ...this.about(n) };
+    return { k: 'box', w: size, glued, box: { w: size, h: size, ops: [op] } };
   }
   private nameOf(n: GuideNode): string {
     const id = attr(n, 'id') ?? '';
@@ -267,19 +296,23 @@ class Layout {
         }
         case 'ItemLink': case 'FluidLink': {
           const icon = attr(n, 'showIcon');
+          const link = this.pageOf(n);
+          const own: Style = { ...st, ...this.about(n), ...(link ? { link, color: LINK } : { color: GRAY, codes: st.codes + '§o' }) };
+          const text = attr(n, 'showText') !== 'false';
           if (icon && icon !== 'false' && icon !== 'none') {
-            out.push(this.itemBox(n, st, Math.max(8, Math.round(10 * st.scale)), true));
-            this.words('\u00a0', st, out);
+            out.push(this.itemBox(n, own, Math.max(8, Math.round(10 * st.scale)), text));
+            if (text) this.words('\u00a0', own, out);
           }
-          if (kids.length) go({});
-          else this.words(this.nameOf(n), st, out);
+          if (!text) break;
+          if (kids.length) this.inline(kids, own, w, out);
+          else this.words(this.nameOf(n), own, out);
           break;
         }
-        case 'ItemImage': case 'FluidImage': case 'BlockImage': {
+        case 'ItemImage': case 'FluidImage': case 'BlockImage': case 'ItemIcon': case 'FluidIcon': {
           // In text an icon of 16 at scale 1; larger ones never wider than the page.
           const size = Math.max(4, Math.min(w, Math.round(16 * (num(n, 'scale') ?? 1))));
           out.push(this.itemBox(n, st, size, !!attr(n, 'label')));
-          if (attr(n, 'label')) this.words(`\u00a0${this.nameOf(n)}`, st, out);
+          if (attr(n, 'label')) this.words(`\u00a0${this.nameOf(n)}`, { ...st, ...this.about(n) }, out);
           break;
         }
         case 'img': case 'FloatingImage': {
@@ -304,9 +337,15 @@ class Layout {
           this.words(`[${(attr(n, 'id') ?? attr(n, 'action') ?? '').replace(/^key\.|\.desc$/g, '').replace(/[._]/g, ' ')}]`, { ...st, codes: st.codes + '§l' }, out);
           break;
         case 'PlayerName': this.words('Player', st, out); break;
-        case 'QuestLink': this.words(attr(n, 'text') ?? 'quest', st, out); break;
+        case 'QuestLink': {
+          const id = questIdOf(attr(n, 'id') ?? '');
+          const q = this.env.quest(id);
+          const more = q ? { link: { quest: id }, color: LINK, tip: q.tip } : { codes: st.codes + '§o', color: RED, tip: ['§cThis version has no such quest'] };
+          this.words(attr(n, 'text') ?? q?.name ?? 'Unknown quest', { ...st, ...more }, out);
+          break;
+        }
         default:
-          if (RECIPES.test(name)) this.words(`[Recipes: ${this.nameOf(n)}]`, { ...st, color: NOTE }, out);
+          if (RECIPES.test(name)) this.words(`[Recipes: ${this.nameOf(n)}]`, { ...st, ...this.about(n), color: NOTE }, out);
           else go({});
       }
     }
@@ -347,7 +386,7 @@ class Layout {
         } else {
           const th = LINE * t.st.scale;
           const op: Op & { kind: 'text' } = {
-            kind: 'text', text: t.st.codes + t.fmt + s, scale: t.st.scale, color: t.st.color, x: cx, y: y + (h - th) / 2, w: t.w, h: th, link: t.st.link, tip: t.st.tip,
+            kind: 'text', text: t.st.codes + t.fmt + s, scale: t.st.scale, color: t.st.color, x: cx, y: y + (h - th) / 2, w: t.w, h: th, link: t.st.link, tip: t.st.tip, item: t.st.item,
           };
           run = { op, st: t.st, fmt: t.fmt };
           if (t.st.code) this.codeBacks.push(op);
@@ -493,13 +532,13 @@ class Layout {
     }
   }
 
-  /** Something not on the site yet, as a framed note. */
-  private note(text: string, x: number, y: number, w: number, key?: string): { y: number; used: number } {
-    const st = { ...BASE, color: NOTE };
+  /** Something not on the site yet, as a framed note; about an item, it opens its recipes. */
+  private note(text: string, x: number, y: number, w: number, about?: GuideNode): { y: number; used: number } {
+    const st: Style = { ...BASE, color: NOTE, ...(about && this.about(about)) };
     const inner = this.apart(() => {
       const toks: Tok[] = [];
-      if (key) {
-        toks.push({ k: 'box', w: 16, box: { w: 16, h: 16, ops: [{ kind: 'item', key, x: 0, y: 0, w: 16, h: 16 }] } });
+      if (about) {
+        toks.push(this.itemBox(about, st, 16));
         this.words('\u00a0', st, toks);
       }
       this.words(text, st, toks);
@@ -542,6 +581,7 @@ class Layout {
         return { y: y + 5, used: w };
       }
       case 'Row': return this.row(n, x, y, w, st, fl);
+      case 'ItemGrid': return this.flow(this.inline(this.unfold(kids).filter((k) => k.name), st, w), x, y, w, st.align, fl);
       case 'Column': case 'ContentTabs': case 'Tab': case 'details': return this.column(n, x, y, w, st, fl);
       case 'Latex': {
         const r = this.flow(this.inline([{ ...n, children: [] }], st, w), x, y, w, st.align, fl);
@@ -563,8 +603,7 @@ class Layout {
       const [bx, by, bw] = this.beside(y, x, w, 120, fl);
       if (SCENES.test(name)) return this.note('3D preview: not on the site yet', bx, by, bw);
       if (CHARTS.test(name)) return this.note(`Chart${attr(n, 'title') ? `: ${attr(n, 'title')}` : ''} (not on the site yet)`, bx, by, bw);
-      const key = n.ref?.item ?? (n.ref?.fluid ? `fluid:${n.ref.fluid}` : itemKeyOf(attr(n, 'id') ?? ''));
-      return this.note(`${/Usage/.test(name) ? 'Uses' : 'Recipes'}: ${this.nameOf(n)} (not on this page yet)`, bx, by, bw, key);
+      return this.note(`${/Usage/.test(name) ? 'Uses' : 'Recipes'}: ${this.nameOf(n)} (not on this page yet)`, bx, by, bw, n);
     }
     return this.blocks(this.unfold(kids), x, y, w, st, fl);
   }

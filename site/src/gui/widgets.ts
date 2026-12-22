@@ -252,6 +252,8 @@ export const itemLookup = {
   variants: (_title: string, _stacks: ItemRef[]): void => {},
   /** NEI's A key: add or remove a bookmark. Installed by main.ts. */
   bookmark: (_key: string, _withCount: boolean): void => {},
+  /** GuideNH's G key: the guide's page about the item, if it has one. Installed by main.ts. */
+  guide: (_key: string): void => {},
 };
 
 /**
@@ -269,10 +271,11 @@ export function lookupOnKey(panel: Panel, key: () => string | null) {
   const onKey = panel.key.bind(panel);
   panel.key = (e) => {
     const k = e.key.toLowerCase();
-    if (hoveredIn === redraw.frame && (k === 'r' || k === 'u') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (hoveredIn === redraw.frame && (k === 'r' || k === 'u' || k === 'g') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const item = key();
       if (item) {
-        itemLookup.open(item, k === 'r' ? 'recipe' : 'usage');
+        if (k === 'g') itemLookup.guide(item);
+        else itemLookup.open(item, k === 'r' ? 'recipe' : 'usage');
         return true;
       }
     }

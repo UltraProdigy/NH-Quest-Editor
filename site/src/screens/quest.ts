@@ -4,7 +4,7 @@ import { Screen } from '../gui/screen.ts';
 import { CanvasEmpty, Rect, Transform, Align, quickAnchor, type GuiRect, type Panel } from '../gui/core.ts';
 import { tex, col, icon, line as themeLine, ImageTexture } from '../gui/theme.ts';
 import {
-  PanelButton, PanelTextBox, PanelGeneric, PanelLine, CanvasTextured, CanvasScrolling, PanelVScrollBar,
+  PanelButton, PanelTextBox, PanelGeneric, PanelLine, CanvasTextured, CanvasScrolling, PanelVScrollBar, itemTexture,
 } from '../gui/widgets.ts';
 import { PopContextMenu } from '../gui/popup.ts';
 import { tr } from '../gui/lang.ts';
@@ -21,6 +21,7 @@ import { QuestEditorScreen } from './editor/questEditor.ts';
 import { PanelFill } from './questCanvas.ts';
 import { reviewHooks, STATUS_COLOR, type QuestArea } from '../review/hooks.ts';
 import { addSideSwitch } from './sideSwitch.ts';
+import { questGuide } from '../books.ts';
 
 const mono = (s: string) => (forceMonochrome ? stripFormatting(s) : s);
 const IMG = /\[img height=([1-9]\d*)\] *(.*?:.*?) *\[\/img\]/g;
@@ -148,6 +149,20 @@ export class QuestScreen extends Screen {
       );
       btnOffset += 18;
     }
+    const pages = questGuide.pages(q.id);
+    if (pages.length) {
+      const b: PanelButton = bg.add(
+        new PanelButton(Transform.at(Align.TOP_LEFT, btnOffset, 10, 16, 16), {
+          icon: itemTexture({ id: 'minecraft:book', dmg: 0, n: 1 }),
+          iconPadding: 1,
+          tooltip: ['Read about it in the guide', ...pages.map((p) => `§7${p.title}`)],
+          onClick: () => (pages.length > 1
+            ? this.listPopup(b.transform, pages.map((p) => ({ text: p.title, open: () => p.open(this) })))
+            : pages[0].open(this)),
+        }),
+      );
+      btnOffset += 18;
+    }
     // Review mode: the description with its changes marked, or as it is.
     if (review && reviewHooks.descDiff(q.id) !== null) {
       bg.add(
@@ -236,13 +251,17 @@ export class QuestScreen extends Screen {
   }
 
   private depPopup(btn: GuiRect, list: Quest[]) {
-    const maxW = Math.max(...list.map((x) => stringWidth(x.name)));
+    this.listPopup(btn, list.map((x) => ({ text: x.name, open: () => this.navigateTo(x.id) })));
+  }
+
+  private listPopup(btn: GuiRect, list: { text: string; open: () => void }[]) {
+    const maxW = Math.max(...list.map((x) => stringWidth(x.text)));
     const popup = new PopContextMenu(
       new Rect(btn.x(), btn.y() + btn.h(), maxW + 12, Math.min(list.length * 16, 160)),
       true,
       () => this.closePopup(),
     );
-    for (const x of list) popup.addButton(mono(x.name), null, () => this.navigateTo(x.id));
+    for (const x of list) popup.addButton(mono(x.text), null, x.open);
     this.openPopup(popup);
   }
 

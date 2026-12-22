@@ -2,17 +2,21 @@
 // screens the list is a strip that opens over the page. Loaded when the guide is first opened (main.ts).
 
 import { Screen } from '../gui/screen.ts';
-import { BasePanel, CanvasEmpty, Rect, contains, type Gfx, type Tooltip } from '../gui/core.ts';
-import { CanvasScrolling, PanelVScrollBar } from '../gui/widgets.ts';
+import { BasePanel, CanvasEmpty, Rect, contains, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
+import { CanvasScrolling, PanelVScrollBar, itemLookup, textLinks } from '../gui/widgets.ts';
 import { ColorTexture } from '../gui/theme.ts';
 import { staticColor } from '../gui/color.ts';
-import { convertAmpersands, drawString, stringWidth } from '../gui/font.ts';
+import { convertAmpersands, drawString, stringWidth, stripFormatting } from '../gui/font.ts';
 import { drawItemKey } from '../gui/items.ts';
 import { image } from '../gui/assets.ts';
 import { invalidate } from '../gui/frame.ts';
+import { itemIndexOf, itemTooltipLines, questTab } from '../nei/data.ts';
+import { drawMultilineTip, hotkeyLines, LINESPACE } from '../nei/draw.ts';
+import { bookmarkHotkeys } from '../nei/itemPanel.ts';
 import { layoutPage, type Env, type Op, type PageLayout } from './layout.ts';
 import { ancestors, argsOf, guideRoute, idOf, titleOf, type GuideLink, type GuideNode, type GuidePage, type PageEntry } from './model.ts';
-import { guide, guideUrl, itemsReady, loadGuide, loadGuideItems, loadPage, neiKey, neiName, type Guide } from './data.ts';
+import { clickOf, listOf } from './lookup.ts';
+import { guide, guideUrl, itemPage, itemsReady, loadGuide, loadGuideItems, loadPage, neiKey, neiName, questPage, type Guide } from './data.ts';
 
 /** Narrower than this (GUI pixels), the list of pages opens over the page. */
 const WIDE = 420;
@@ -116,18 +120,20 @@ class DocPanel extends BasePanel {
   private layout: PageLayout;
   private view: () => { top: number; bottom: number };
   private open: (l: GuideLink) => void;
-  private pressed: { x: number; y: number; top: number } | null = null;
-  constructor(r: Rect, layout: PageLayout, view: () => { top: number; bottom: number }, open: (l: GuideLink) => void) {
+  private hover: (o: Op | null) => Tooltip;
+  private pressed: { x: number; y: number; b: number; top: number } | null = null;
+  constructor(r: Rect, layout: PageLayout, view: () => { top: number; bottom: number }, open: (l: GuideLink) => void, hover: (o: Op | null) => Tooltip) {
     super(r);
     this.layout = layout;
     this.view = view;
     this.open = open;
+    this.hover = hover;
   }
 
   private at(mx: number, my: number): Op | null {
     const x = mx - PAD, y = my - PAD;
     let hit: Op | null = null;
-    for (const o of this.layout.ops) if ((o.link || o.tip) && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) hit = o;
+    for (const o of this.layout.ops) if ((o.link || o.tip || o.item) && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) hit = o;
     return hit;
   }
 
@@ -172,20 +178,23 @@ class DocPanel extends BasePanel {
   }
 
   mouseDown(mx: number, my: number, b: number) {
-    this.pressed = b === 0 ? { x: mx, y: my, top: this.view().top } : null;
-    return false;
+    const usage = b === 1 && !!this.at(mx, my)?.item;
+    this.pressed = b === 0 || usage ? { x: mx, y: my, b, top: this.view().top } : null;
+    // A right click on nothing goes back; a left press can drag the page.
+    return usage;
   }
   mouseUp(mx: number, my: number, b: number) {
     const p = this.pressed;
     this.pressed = null;
     // A drag of the page moves it along with the mouse.
-    if (!p || b !== 0 || Math.abs(this.view().top - p.top) > 3 || Math.hypot(mx - p.x, my - p.y) > 4) return false;
-    const link = this.at(mx, my)?.link;
-    if (link) this.open(link);
-    return !!link;
+    if (!p || b !== p.b || Math.abs(this.view().top - p.top) > 3 || Math.hypot(mx - p.x, my - p.y) > 4) return false;
+    const c = clickOf(this.at(mx, my), b);
+    if (c && 'link' in c) this.open(c.link);
+    else if (c) itemLookup.open(neiKey(c.item), c.mode);
+    return !!c;
   }
   tooltip(mx: number, my: number): Tooltip {
-    return this.at(mx, my)?.tip?.filter(Boolean) ?? null;
+    return this.hover(this.at(mx, my));
   }
 }
 
@@ -332,6 +341,9 @@ function credits(g: Guide, page: GuidePage | null): GuideNode[] {
   ];
 }
 
+/** Opens a page of the guide over another screen. */
+export const openPage = (from: Screen, to: GuideLink) => from.host.show(new GuideScreen(from, argsOf(to.page!), to.anchor));
+
 export class GuideScreen extends Screen {
   useMargins = false;
   /** What follows /guide/ in the address; empty until the index says which page is first. */
@@ -344,6 +356,11 @@ export class GuideScreen extends Screen {
   private laid: { width: number; ready: boolean; page: GuidePage | null; state: string; out: PageLayout } | null = null;
   /** The list over the page, on narrow screens. */
   private overlay = false;
+  /** Set on a page that lists the pages about an item or a quest. */
+  private links: GuideLink[] | null = null;
+  /** What the mouse is over in the page: NEI's keys act on it. */
+  private over: Op | null = null;
+  private neiTip = false;
 
   constructor(parent: Screen | null, args: readonly string[] = [], anchor?: string) {
     super(parent);
@@ -366,9 +383,15 @@ export class GuideScreen extends Screen {
       void loadGuideItems().then(() => this.again());
       const id = this.id;
       if (id) for (const p of [id, ...ancestors(g, id)]) nav.expanded.add(p);
-      this.again();
-      this.page = id ? await loadPage(g, id) : null;
-      this.state = this.page ? 'ready' : 'missing';
+      const of = id ? listOf(id) : null;
+      if (of) {
+        this.links = of.item ? g.items.find(of.item) : (g.quests.get(of.quest!) ?? []);
+        this.state = this.links.length ? 'ready' : 'missing';
+      } else {
+        this.again();
+        this.page = id ? await loadPage(g, id) : null;
+        this.state = this.page ? 'ready' : 'missing';
+      }
     } catch (e) {
       console.warn('Guide:', e);
       this.state = (e as Error).message;
@@ -389,7 +412,12 @@ export class GuideScreen extends Screen {
   }
   title() {
     const p = this.id ? guide?.byId.get(this.id) : undefined;
-    return p ? titleOf(p) : 'GuideNH';
+    return p ? titleOf(p) : this.links ? this.subject() : 'GuideNH';
+  }
+  /** What a list of pages is about. */
+  private subject(): string {
+    const of = listOf(this.id ?? '');
+    return (of?.item ? neiName(of.item) : of?.quest ? stripFormatting(textLinks.questName(of.quest) ?? '') : '') || 'Guide pages';
   }
 
   /** On phones text gets larger than the GUI's scale, in whole pixels of the screen. */
@@ -403,6 +431,12 @@ export class GuideScreen extends Screen {
     const say = (s: string) => [tag('p', [text(s)])];
     if (this.state === 'loading') return say('Loading...');
     if (this.state === 'missing') return [tag('h1', [text('Page not found')]), ...say('The guide has no page at this address. Pick one from the list at the left.')];
+    if (this.state === 'ready' && g && this.links) {
+      return [
+        tag('h1', [text(this.subject())]), ...say('The guide has several pages about this:'),
+        tag('ul', this.links.map((l) => tag('li', [tag('a', [text(titleOf(g.byId.get(l.page!)!))], { href: l.page! + (l.anchor ? `#${l.anchor}` : '') })]))),
+      ];
+    }
     if (this.state !== 'ready' || !g || !this.page) return [tag('h1', [text('This page could not load')]), ...say(this.state.replace(/&/g, '\\&'))];
     const { error, source, tree } = this.page;
     if (error === undefined) return tree.children ?? [];
@@ -423,6 +457,11 @@ export class GuideScreen extends Screen {
       entry: (id) => g?.byId.get(id),
       children: (id) => g?.children.get(id) ?? [],
       itemName: neiName,
+      itemPage: (key) => (g ? itemPage(g, key) : null),
+      quest: (id) => {
+        const name = textLinks.questName(id);
+        return name === null ? null : { name: stripFormatting(name), tip: textLinks.tooltip({ start: 0, end: 0, quest: id }) ?? [] };
+      },
     };
     const footer = g ? credits(g, this.page) : [];
     let out: PageLayout;
@@ -465,7 +504,7 @@ export class GuideScreen extends Screen {
     this.root.add(bar);
     doc.setZoom(z);
     const view = (c: CanvasScrolling) => () => ({ top: c.window.ry, bottom: c.window.ry + c.window.rh });
-    doc.add(new DocPanel(new Rect(0, 0, cw, height), layout, view(doc), (l) => this.follow(l)));
+    doc.add(new DocPanel(new Rect(0, 0, cw, height), layout, view(doc), (l) => this.follow(l), (o) => this.hovering(o)));
     this.doc = doc;
     this.docHeight = height;
     // The same place in the page when the window's width changed its height.
@@ -541,12 +580,64 @@ export class GuideScreen extends Screen {
 
   private follow(l: GuideLink) {
     if (l.url) window.open(l.url, '_blank', 'noopener');
+    else if (l.quest) questTab.open(this, l.quest);
     else if (l.page && l.page !== this.id) this.host.show(new GuideScreen(this, argsOf(l.page), l.anchor));
     else if (l.anchor) this.toAnchor(l.anchor);
     invalidate();
   }
 
+  // ---------------------------------------------------------------- items
+
+  tooltip(mx: number, my: number): Tooltip {
+    this.over = null;
+    this.neiTip = false;
+    const tip = super.tooltip(mx, my);
+    // The open list covers the page.
+    if (this.overlay) this.over = null;
+    return tip;
+  }
+  /** The page G opens for what the mouse is over; null when it has none but this one. */
+  private guidePage(o: Op): GuideLink | null {
+    const to = !guide ? null : o.item ? itemPage(guide, o.item) : o.link?.quest ? questPage(guide, o.link.quest) : null;
+    return to && (to.page !== this.id || to.anchor) ? to : null;
+  }
+  private hovering(o: Op | null): Tooltip {
+    this.over = o;
+    const tip = o?.tip?.filter(Boolean);
+    if (!o || !tip?.length) return null;
+    const hint = !o.link?.page && this.guidePage(o) ? ['§8Press G to open its guide page'] : [];
+    const i = o.item && itemsReady ? itemIndexOf(neiKey(o.item)) : undefined;
+    if (i === undefined) return [...tip, ...hint];
+    this.neiTip = true;
+    const lines = itemTooltipLines(i);
+    lines.splice(1, 0, ...hint, ...hotkeyLines(false, bookmarkHotkeys()));
+    lines[0] += LINESPACE;
+    return lines;
+  }
+  drawTooltip(gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number) {
+    if (this.neiTip) drawMultilineTip(gfx, lines, mx + 12, my - 12, this.width, this.height);
+    else super.drawTooltip(gfx, lines, mx, my);
+  }
+
+  /** NEI's R, U and A, and GuideNH's G, over something in the page. */
+  private itemKey(e: KeyboardEvent): boolean {
+    const o = this.over;
+    if (!o || e.altKey) return false;
+    const k = e.key.toLowerCase();
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (k === 'a' && o.item) itemLookup.bookmark(neiKey(o.item), ctrl || e.shiftKey);
+    else if (ctrl) return false;
+    else if ((k === 'r' || k === 'u') && o.item) itemLookup.open(neiKey(o.item), k === 'r' ? 'recipe' : 'usage');
+    else if (k === 'g') {
+      const to = this.guidePage(o);
+      if (!to) return false;
+      this.follow(to);
+    } else return false;
+    return true;
+  }
+
   key(e: KeyboardEvent) {
+    if (this.itemKey(e)) return true;
     const doc = this.doc;
     if (doc && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const page = Math.max(20, doc.window.rh - 20);

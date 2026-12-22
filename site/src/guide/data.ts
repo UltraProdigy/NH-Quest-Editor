@@ -2,12 +2,16 @@
 
 import { dataUrl, fetchJson } from '../gui/assets.ts';
 import { itemCount, itemIndexOf, itemKeyAt, itemName, loadNei } from '../nei/data.ts';
-import { navTree, type GuideIndex, type GuidePage, type NavTree } from './model.ts';
+import { navTree, type GuideIndex, type GuideLink, type GuidePage, type NavTree } from './model.ts';
+import { ItemPages, questPages, targetOf } from './lookup.ts';
 
+export { titleOf } from './model.ts';
 export const guideUrl = (path: string) => dataUrl(`books/guide/${path}`);
 
 export interface Guide extends NavTree {
   index: GuideIndex;
+  items: ItemPages;
+  quests: Map<string, GuideLink[]>;
 }
 /** The guide once it has loaded. */
 export let guide: Guide | null = null;
@@ -15,7 +19,7 @@ let loading: Promise<Guide> | null = null;
 
 export function loadGuide(): Promise<Guide> {
   loading ??= fetchJson<GuideIndex>(guideUrl('index.json')).then(
-    (index) => (guide = { index, ...navTree(index) }),
+    (index) => (guide = { index, ...navTree(index), items: new ItemPages(index.pages), quests: questPages(index.pages) }),
     (e) => {
       loading = null;
       throw e;
@@ -23,6 +27,10 @@ export function loadGuide(): Promise<Guide> {
   );
   return loading;
 }
+
+/** The page about an item, or the list of them when there are several. */
+export const itemPage = (g: Guide, key: string) => targetOf(g.items.find(key), 'item', key);
+export const questPage = (g: Guide, id: string) => targetOf(g.quests.get(id) ?? [], 'quest', id);
 
 const chunks = new Map<number, Promise<Record<string, GuidePage>>>();
 

@@ -30,6 +30,10 @@ export interface PageEntry {
   position?: number;
   icon?: string;
   nav?: boolean;
+  /** The items the page is about: as it names them, and as keys. */
+  ids?: string[];
+  item_ids?: string[];
+  bindings?: { type?: string; id?: string }[];
 }
 
 export interface GuideIndex {
@@ -78,6 +82,7 @@ export interface GuideLink {
   page?: string;
   anchor?: string;
   url?: string;
+  quest?: string;
 }
 
 /** Where a link of `page` leads; null when it's nowhere the site can go. */

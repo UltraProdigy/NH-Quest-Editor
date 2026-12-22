@@ -94,6 +94,13 @@ export function eachFileNode(node: unknown, fn: (n: Node) => void) {
   for (const v of Object.values(n)) if (v && typeof v === 'object') eachFileNode(v, fn);
 }
 
+/** The items and fluids a page says it is about, as it writes them: GuideNH reads them as patterns. */
+function idsOf(frontmatter: unknown): string[] {
+  const { item_ids, fluid_ids } = (frontmatter ?? {}) as Node;
+  const list = (v: unknown) => (Array.isArray(v) ? v : [v]).filter((s): s is string => typeof s === 'string');
+  return [...list(item_ids), ...list(fluid_ids).map((f) => `fluid:${f}`)];
+}
+
 const sha1 = (b: Buffer | string) => createHash('sha1').update(b).digest('hex');
 
 export interface Stats {
@@ -198,7 +205,7 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
     licenseUrl: LICENSE_URL,
     guides: guide.guides.map((g) => ({ id: g.id, namespace: g.namespace, pages: g.pages })),
     chunks: chunkNames,
-    pages: sorted.map((e) => {
+    pages: bodies.map(({ entry: e, body }) => {
       const p: Node = { id: e.id, guide: e.guide, chunk: chunkOf.get(e.id) };
       if (e.title) p.title = e.title;
       const nav = e.navigation;
@@ -210,6 +217,8 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
       }
       const ids = (e.itemKeys ?? []).map((k) => k.item ?? k.fluid).filter(Boolean);
       if (ids.length) p.item_ids = ids;
+      const raw = idsOf(body.frontmatter);
+      if (raw.length) p.ids = raw;
       if (e.bindings?.length) p.bindings = e.bindings;
       if (e.items?.length) p.mentions = e.items;
       return p;

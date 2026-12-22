@@ -10,6 +10,7 @@ import { textLinks, itemLookup } from './gui/widgets.ts';
 import { PopItemList } from './gui/popup.ts';
 import { openLookup, RecipeScreen, type RecipeMode } from './nei/recipeScreen.ts';
 import { NeiInventoryScreen, openNeiInventory } from './nei/inventoryScreen.ts';
+import { neiItemUnder } from './neiHover.ts';
 import { splitString, plainText, setForceMonochrome } from './gui/text.ts';
 import { loadQuestbook, loadVending, quest as getQuest, fullId, linesContaining, view, questNbtFluid, questNbtSpecies, type QuestState } from './store.ts';
 import { nbtFluidOf, nbtSpeciesOf, questTab, loadNei, itemIndexOf, itemKeyAt } from './nei/data.ts';
@@ -33,7 +34,7 @@ import { installTouchBar } from './touchbar.ts';
 import { currentRoute, addressFor, showsRoute, normRoute, routeParts, previewMode } from './address.ts';
 import { neiPageUnder, type HistoryState } from './tabs.ts';
 import type { Page } from './routes.ts';
-import { installBooks, bookOf, eKey, shownBooks, tabMemory } from './books.ts';
+import { installBooks, bookOf, eKey, questGuide, shownBooks, tabMemory, typing } from './books.ts';
 import { NeiOptions } from './screens/neiOptions.ts';
 import { installTabBar } from './tabBar.ts';
 import { watchLoading, installPreview, PREVIEW_SCALE } from './preview.ts';
@@ -218,12 +219,50 @@ async function start() {
         () => location.assign(addressFor('#/guide')),
       ),
   });
+  // GuideNH's G key, and its pages bound to quests. The guide's index loads the first time one needs it.
+  itemLookup.guide = (key) => {
+    const from = host.screen;
+    if (!from || !shownBooks().includes('guide')) return;
+    void Promise.all([guideReader(), import('./guide/data.ts')]).then(async ([{ openPage }, { loadGuide, itemPage }]) => {
+      const to = itemPage(await loadGuide(), key);
+      if (to && host.screen === from) openPage(from, to);
+    }).catch((e) => console.warn('Guide:', e));
+  };
+  let bound: typeof questGuide.pages | null = null;
+  let asked = false;
+  questGuide.pages = (questId) => {
+    if (bound) return bound(questId);
+    if (asked || previewMode || !shownBooks().includes('guide')) return [];
+    asked = true;
+    void import('./guide/data.ts').then(async ({ loadGuide, titleOf }) => {
+      const g = await loadGuide();
+      bound = (id) => (g.quests.get(id) ?? []).map((to) => ({
+        title: titleOf(g.byId.get(to.page!)!),
+        open: (from) => void guideReader().then(({ openPage }) => openPage(from, to), (e) => console.warn('Guide:', e)),
+      }));
+      const s = host.screen;
+      if (s instanceof QuestScreen && !s.popup && bound(s.questId).length) host.refresh();
+    }).catch((e) => {
+      asked = false;
+      console.warn('Guide:', e);
+    });
+    return [];
+  };
+
   if (!previewMode) {
     host.overlay = new NeiOptions(host);
     installTabBar(host);
   }
-  host.keyHook = (e, next) =>
-    host.screen && e.key.toLowerCase() === 'e' && !e.ctrlKey && !e.metaKey && !e.altKey ? eKey(host.screen, next) : next();
+  host.keyHook = (e, next) => {
+    const s = host.screen;
+    if (!s || e.ctrlKey || e.metaKey || e.altKey) return next();
+    const k = e.key.toLowerCase();
+    if (k === 'e') return eKey(s, next);
+    const item = k === 'g' && !typing(s) ? neiItemUnder(s) : null;
+    if (!item) return next();
+    itemLookup.guide(item);
+    return true;
+  };
 
   /** The quest map, to open another screen over. */
   const map = (lineId?: string) => {

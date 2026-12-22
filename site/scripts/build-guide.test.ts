@@ -31,7 +31,7 @@ test('pictures: wide ones are scaled to the cap, small ones stay lossless', asyn
 
 function fixture(root: string, big: Buffer, small: Buffer) {
   const src = join(root, 'guide');
-  const page = (id: string, tree: unknown, extra: Record<string, unknown> = {}) => ({ id, guide: 'gregtech:guidenh', language: 'en_us', frontmatter: { item_ids: ['x'] }, tree, ...extra });
+  const page = (id: string, tree: unknown, extra: Record<string, unknown> = {}) => ({ id, guide: 'gregtech:guidenh', language: 'en_us', frontmatter: { item_ids: ['x:y:0', 'x:z 1-3'], fluid_ids: 'water' }, tree, ...extra });
   const files: Record<string, unknown> = {
     'pages/gregtech/b.md.json': page('gregtech:b.md', { type: 'root', children: [
       { type: 'mdxJsxFlowElement', name: 'FloatingImage', asset: 'assets/big.png', children: [] },
@@ -85,6 +85,7 @@ test('build: index, chunks, pictures by content, LaTeX kept, scenes and unused f
     { title: b.title, parent: b.parent, position: b.position, icon: b.icon, item_ids: b.item_ids, mentions: b.mentions, nav: b.nav },
     { title: 'B', parent: 'gregtech:a.md', position: 2, icon: 'minecraft:stone', item_ids: ['gregtech:gt.metaitem.01@32600'], mentions: ['minecraft:stone'], nav: true },
   );
+  assert.deepEqual(b.ids, ['x:y:0', 'x:z 1-3', 'fluid:water']);
   assert.equal(index.pages[0].nav, undefined);
   assert.equal(index.chunks.length, 1);
   const chunk = JSON.parse(readFileSync(join(out, index.chunks[index.pages[1].chunk]), 'utf8'));
