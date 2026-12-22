@@ -5,9 +5,10 @@ import { loadLang, tr } from './gui/lang.ts';
 import { registerThemes, setTheme, setShowDependencyArrows, type ThemeJson } from './gui/theme.ts';
 import { loadItems } from './gui/items.ts';
 import { fetchJson, resourceUrl, dataUrl } from './gui/assets.ts';
+import { boundPages, withReader } from './guideEntry.ts';
 import { loadVersions, isSnapshot, canChange, versionLabel } from './version.ts';
 import { textLinks, itemLookup } from './gui/widgets.ts';
-import { PopItemList } from './gui/popup.ts';
+import { PopItemList, PopMessage } from './gui/popup.ts';
 import { openLookup, RecipeScreen, type RecipeMode } from './nei/recipeScreen.ts';
 import { NeiInventoryScreen, openNeiInventory } from './nei/inventoryScreen.ts';
 import { neiItemUnder } from './neiHover.ts';
@@ -219,7 +220,7 @@ async function start() {
         () => location.assign(addressFor('#/guide')),
       ),
   });
-  // GuideNH's G key, and its pages bound to quests. The guide's index loads the first time one needs it.
+  // GuideNH's G key, which loads the guide's index, and its pages bound to quests, which don't.
   itemLookup.guide = (key) => {
     const from = host.screen;
     if (!from || !shownBooks().includes('guide')) return;
@@ -228,25 +229,15 @@ async function start() {
       if (to && host.screen === from) openPage(from, to);
     }).catch((e) => console.warn('Guide:', e));
   };
-  let bound: typeof questGuide.pages | null = null;
-  let asked = false;
   questGuide.pages = (questId) => {
-    if (bound) return bound(questId);
-    if (asked || previewMode || !shownBooks().includes('guide')) return [];
-    asked = true;
-    void import('./guide/data.ts').then(async ({ loadGuide, titleOf }) => {
-      const g = await loadGuide();
-      bound = (id) => (g.quests.get(id) ?? []).map((to) => ({
-        title: titleOf(g.byId.get(to.page!)!),
-        open: (from) => void guideReader().then(({ openPage }) => openPage(from, to), (e) => console.warn('Guide:', e)),
-      }));
+    if (previewMode || !shownBooks().includes('guide')) return [];
+    return boundPages(questId, (has) => {
       const s = host.screen;
-      if (s instanceof QuestScreen && !s.popup && bound(s.questId).length) host.refresh();
-    }).catch((e) => {
-      asked = false;
-      console.warn('Guide:', e);
-    });
-    return [];
+      if (s instanceof QuestScreen && !s.popup && has(s.questId)) host.refresh();
+    }).map(([page, title]) => ({
+      title,
+      open: (from) => void guideReader().then(({ openPage }) => openPage(from, { page }), (e) => console.warn('Guide:', e)),
+    }));
   };
 
   if (!previewMode) {
@@ -282,6 +273,8 @@ async function start() {
     if (cur instanceof RecipeScreen && normRoute(cur.route()) === currentRoute()) return true;
     return openLookup(map(), item, mode, { handler, page: Number(page) || undefined }, false);
   };
+  /** Why the quest map shows instead of the page asked for. */
+  let sorry = '';
   // What each page of routes.ts opens. false: nothing by that name, so the quest map shows.
   const pages: Record<Page, (args: string[]) => boolean | Promise<boolean>> = {
     recipe: lookup('recipe'),
@@ -324,12 +317,9 @@ async function start() {
       } else host.show(new ReviewPickerScreen(map()), false);
       return true;
     },
-    guide: async (args) => {
-      if (!shownBooks().includes('guide')) return false;
-      const { GuideScreen } = await guideReader();
+    guide: async (args) => shownBooks().includes('guide') && withReader(guideReader, ({ GuideScreen }) => {
       if (!(host.screen instanceof GuideScreen && normRoute(host.screen.route()) === currentRoute())) host.show(new GuideScreen(map(), args), false);
-      return true;
-    },
+    }, () => (sorry = 'The guide could not load. Try its tab again in a moment.')),
     compare: ([arg]) => {
       if (host.screen instanceof CompareScreen) return true;
       if (arg === 'recipes' || arg === 'changelog') compareUi.tab = arg;
@@ -352,7 +342,10 @@ async function start() {
   const openRoute = async () => {
     const { page, args } = routeParts(currentRoute());
     if (Object.hasOwn(pages, page) && (await pages[page as Page](args))) return;
-    host.show(map(), false);
+    const lines = map();
+    host.show(lines, false);
+    if (sorry) lines.openPopup(new PopMessage(sorry, () => lines.closePopup()));
+    sorry = '';
   };
   window.addEventListener('popstate', () => {
     if (ownBack) {

@@ -3,41 +3,23 @@
 // Usage: node scripts/guide-recipes.ts <data/latest dir> [--summary]
 
 import { appendFileSync, readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { transformSync } from 'rolldown/utils';
+import { siteModules } from './site-modules.ts';
 
 const args = process.argv.slice(2);
 const dir = resolve(args.find((a) => !a.startsWith('--')) ?? 'public/data/latest');
 
-// The site's modules expect a bundler and a browser; the data comes from disk.
-registerHooks({
-  load(url, ctx, next) {
-    if (!url.includes('/src/')) return next(url, ctx);
-    const src = readFileSync(fileURLToPath(url), 'utf8');
-    if (url.endsWith('.json')) return { format: 'module', source: `export default ${src}`, shortCircuit: true };
-    const code = src.replaceAll('import.meta.env', '({ BASE_URL: "/", DEV: false })');
-    return { format: 'module', source: transformSync('x.ts', code, { typescript: { onlyRemoveTypeImports: true } }).code, shortCircuit: true };
-  },
-});
 const read = new Map<string, number>();
-Object.assign(globalThis, {
-  location: new URL('http://localhost/'), window: globalThis, addEventListener() {},
-  document: { createElement: () => ({ getContext: () => null, style: {} }), addEventListener() {}, documentElement: { style: {} } },
-  localStorage: { getItem: () => null, setItem() {} }, Image: class {},
-  fetch: async (url: string) => {
-    const path = url.replace(/^.*\/data\/latest\//, '');
-    try {
-      const body = readFileSync(join(dir, path));
-      read.set(path, body.length);
-      return new Response(body);
-    } catch {
-      return new Response('', { status: 404 });
-    }
-  },
+const src = siteModules(async (url) => {
+  const path = url.replace(/^.*\/data\/latest\//, '');
+  try {
+    const body = readFileSync(join(dir, path));
+    read.set(path, body.length);
+    return new Response(body);
+  } catch {
+    return new Response('', { status: 404 });
+  }
 });
-const src = <T>(file: string) => import(new URL(`../src/${file}`, import.meta.url).href) as Promise<T>;
 const { attr, categoryPages, navTree } = await src<typeof import('../src/guide/model.ts')>('guide/model.ts');
 const { layoutPage } = await src<typeof import('../src/guide/layout.ts')>('guide/layout.ts');
 const { lookUp, recipesOf } = await src<typeof import('../src/guide/recipeData.ts')>('guide/recipeData.ts');

@@ -51,7 +51,7 @@ export function openBook(from: Screen, id: BookId) {
 /** The E key's tab switch: NEI from a book, the last book from NEI. */
 export const eTarget = (s: Screen) => tabMemory.eTarget(bookOf(s), shownBooks());
 
-/** The guide's pages bound to a quest: none until the guide's index has loaded. Installed by main.ts. */
+/** The guide's pages bound to a quest: none until their list has loaded. Installed by main.ts. */
 export const questGuide = {
   pages: (_questId: string): { title: string; open: (from: Screen) => void }[] => [],
 };

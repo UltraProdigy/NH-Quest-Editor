@@ -17,34 +17,56 @@ export interface Guide extends NavTree {
 export let guide: Guide | null = null;
 let loading: Promise<Guide> | null = null;
 
+const readIndex = async (init?: RequestInit): Promise<Guide> => {
+  const index = await fetchJson<GuideIndex>(guideUrl('index.json'), init);
+  return (guide = { index, ...navTree(index), items: new ItemPages(index.pages), quests: questPages(index.pages) });
+};
+
 export function loadGuide(): Promise<Guide> {
-  loading ??= fetchJson<GuideIndex>(guideUrl('index.json')).then(
-    (index) => (guide = { index, ...navTree(index), items: new ItemPages(index.pages), quests: questPages(index.pages) }),
-    (e) => {
-      loading = null;
-      throw e;
-    },
-  );
+  loading ??= readIndex().catch((e) => {
+    loading = null;
+    throw e;
+  });
   return loading;
+}
+
+let renewing: Promise<Guide> | null = null;
+/** The guide after `old`, whose files are gone: the site was updated since its index was read. */
+function newer(old: Guide): Promise<Guide> {
+  if (guide && guide !== old) return Promise.resolve(guide);
+  renewing ??= readIndex({ cache: 'reload' }).finally(() => (renewing = null));
+  return renewing;
 }
 
 /** The page about an item, or the list of them when there are several. */
 export const itemPage = (g: Guide, key: string) => targetOf(g.items.find(key), 'item', key);
 export const questPage = (g: Guide, id: string) => targetOf(g.quests.get(id) ?? [], 'quest', id);
 
-const chunks = new Map<number, Promise<Record<string, GuidePage>>>();
+const chunks = new Map<string, Promise<Record<string, GuidePage>>>();
+const chunkOf = (g: Guide, id: string): string | undefined => g.index.chunks[g.byId.get(id)?.chunk ?? -1];
+
+function loadChunk(name: string): Promise<Record<string, GuidePage>> {
+  let c = chunks.get(name);
+  if (!c) {
+    c = fetchJson<{ pages: Record<string, GuidePage> }>(guideUrl(name)).then((j) => j.pages);
+    chunks.set(name, c);
+    c.catch(() => chunks.delete(name));
+  }
+  return c;
+}
 
 /** A page of the index, with the pages stored beside it; one that failed to load is asked for again next time. */
 export async function loadPage(g: Guide, id: string): Promise<GuidePage | null> {
-  const n = g.byId.get(id)?.chunk;
-  if (n === undefined) return null;
-  let c = chunks.get(n);
-  if (!c) {
-    c = fetchJson<{ pages: Record<string, GuidePage> }>(guideUrl(g.index.chunks[n])).then((j) => j.pages);
-    chunks.set(n, c);
-    c.catch(() => chunks.delete(n));
+  const name = chunkOf(g, id);
+  if (!name) return null;
+  try {
+    return (await loadChunk(name))[id] ?? null;
+  } catch (e) {
+    if ((e as { status?: number }).status !== 404) throw e;
+    const now = chunkOf(await newer(g), id);
+    if (now === name) throw e;
+    return now ? ((await loadChunk(now))[id] ?? null) : null;
   }
-  return (await c)[id] ?? null;
 }
 
 // ---------------------------------------------------------------- items

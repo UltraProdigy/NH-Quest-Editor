@@ -91,6 +91,23 @@ export class PopContextMenu extends CanvasEmpty {
   }
 }
 
+/** A dimmed screen with a short message and a Close button. */
+export class PopMessage extends CanvasEmpty {
+  constructor(private message: string, private close: () => void) {
+    super(new Transform(Align.FULL_BOX, [0, 0, 0, 0]));
+  }
+
+  init() {
+    this.children = [];
+    const W = this.transform.w(), H = this.transform.h();
+    const w = Math.min(240, W - 16), h = 72;
+    this.add(new PanelGeneric(new Transform(Align.FULL_BOX, [0, 0, 0, 0], 1), new ColorTexture(staticColor(0x80000000))));
+    const box = this.add(new CanvasTextured(new Rect(Math.trunc((W - w) / 2), Math.trunc((H - h) / 2), w, h), tex('panel_main')));
+    box.add(new PanelTextBox(new Transform(Align.FULL_BOX, [8, 10, 8, 26]), this.message).setAlignment(1).setColor(col('text_main')));
+    box.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -40, -22, 80, 16), { text: 'Close', onClick: () => this.close() }));
+  }
+}
+
 /**
  * PopItemList: a dimmed screen with a panel of 32 px item slots (as many across as fit in half
  * the screen, scrolling past five and a half rows), a title and a Close button below.
