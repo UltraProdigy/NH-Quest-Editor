@@ -140,6 +140,12 @@ jobs:
           path: site/public/data/latest/nei
           key: ${{ steps.nei.outputs.cache-primary-key }}
 
+      - name: Count the guide's recipes
+        # A report only: a tag without a recipe shows a note.
+        if: steps.gamedata.outputs.found == 'true' && hashFiles('site/public/data/latest/books/guide/index.json') != ''
+        continue-on-error: true
+        run: node scripts/guide-recipes.ts public/data/latest --summary
+
       - name: Find saved versions
         id: saved
         env:

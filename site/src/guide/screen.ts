@@ -2,7 +2,7 @@
 // screens the list is a strip that opens over the page. Loaded when the guide is first opened (main.ts).
 
 import { Screen } from '../gui/screen.ts';
-import { BasePanel, CanvasEmpty, Rect, contains, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
+import { BasePanel, CanvasEmpty, Rect, contains, keys, mouseButtons, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
 import { CanvasScrolling, PanelVScrollBar, itemLookup, textLinks } from '../gui/widgets.ts';
 import { ColorTexture } from '../gui/theme.ts';
 import { staticColor } from '../gui/color.ts';
@@ -10,12 +10,15 @@ import { convertAmpersands, drawString, stringWidth, stripFormatting } from '../
 import { drawItemKey } from '../gui/items.ts';
 import { image } from '../gui/assets.ts';
 import { invalidate } from '../gui/frame.ts';
-import { itemIndexOf, itemTooltipLines, questTab } from '../nei/data.ts';
+import { handlerList, itemIndexOf, itemTooltipLines, questTab, shiftSlot } from '../nei/data.ts';
 import { drawMultilineTip, hotkeyLines, LINESPACE } from '../nei/draw.ts';
 import { bookmarkHotkeys } from '../nei/itemPanel.ts';
-import { layoutPage, type Env, type Op, type PageLayout } from './layout.ts';
+import { openLookup } from '../nei/recipeScreen.ts';
+import { keepPlace, layoutPage, type Env, type PageLayout } from './layout.ts';
 import { ancestors, argsOf, guideRoute, idOf, titleOf, type GuideLink, type GuideNode, type GuidePage, type PageEntry } from './model.ts';
 import { clickOf, listOf } from './lookup.ts';
+import { lookUp, recipesOf } from './recipeData.ts';
+import { cycles, drawRecipeBox, inRecipe, stackTip, type Over } from './recipeBox.ts';
 import { guide, guideUrl, itemPage, itemsReady, loadGuide, loadGuideItems, loadPage, neiKey, neiName, questPage, type Guide } from './data.ts';
 
 /** Narrower than this (GUI pixels), the list of pages opens over the page. */
@@ -105,6 +108,9 @@ class Bar extends PanelVScrollBar {
     const thumb = (c: number) => new ColorTexture(staticColor(c));
     this.bg = thumb(0x35101010);
     this.handle = [null, thumb(0xa0d8d8d8), thumb(0xffffffff)];
+    this.fit(view, content);
+  }
+  fit(view: number, content: number) {
     this.handleSize = Math.max(16, Math.min(view, Math.round((view * view) / Math.max(1, content))));
     this.speed = 36 / Math.max(1, content - view);
     this.enabled = content > view;
@@ -117,28 +123,45 @@ class Bar extends PanelVScrollBar {
 
 /** The page's things, drawn where the layout put them. */
 class DocPanel extends BasePanel {
-  private layout: PageLayout;
+  layout: PageLayout;
   private view: () => { top: number; bottom: number };
-  private open: (l: GuideLink) => void;
-  private hover: (o: Op | null) => Tooltip;
+  private open: (o: Over, b: number) => boolean;
+  private hover: (o: Over | null) => Tooltip;
+  private changed: () => void;
+  /** Recipes have loaded that aren't laid out yet. */
+  private stale = false;
   private pressed: { x: number; y: number; b: number; top: number } | null = null;
-  constructor(r: Rect, layout: PageLayout, view: () => { top: number; bottom: number }, open: (l: GuideLink) => void, hover: (o: Op | null) => Tooltip) {
+  constructor(
+    r: Rect, layout: PageLayout, view: () => { top: number; bottom: number }, open: (o: Over, b: number) => boolean, hover: (o: Over | null) => Tooltip, changed: () => void,
+  ) {
     super(r);
     this.layout = layout;
     this.view = view;
     this.open = open;
     this.hover = hover;
+    this.changed = changed;
   }
 
-  private at(mx: number, my: number): Op | null {
+  private at(mx: number, my: number): Over | null {
     const x = mx - PAD, y = my - PAD;
-    let hit: Op | null = null;
-    for (const o of this.layout.ops) if ((o.link || o.tip || o.item) && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) hit = o;
-    return hit;
+    let hit: Over | null = null;
+    for (const o of this.layout.ops) if ((o.link || o.tip || o.item || o.kind === 'recipe') && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) hit = o;
+    return hit?.kind === 'recipe' ? inRecipe(hit, x, y) : hit;
+  }
+
+  /** Looks up the recipes near the view, and has them laid out unless something is being dragged. */
+  private load(top: number, bottom: number) {
+    if (!itemsReady) return;
+    const near = bottom - top;
+    for (const o of this.layout.ops) if (o.kind === 'wait' && o.y + o.h > top - near && o.y < bottom + near && lookUp(o.tag)) this.stale = true;
+    if (!this.stale || mouseButtons[0] || mouseButtons[2]) return;
+    this.stale = false;
+    queueMicrotask(this.changed);
   }
 
   draw(gfx: Gfx, mx: number, my: number) {
     const { top, bottom } = this.view();
+    this.load(top, bottom);
     const over = this.at(mx, my)?.link;
     gfx.push();
     gfx.translate(PAD, PAD);
@@ -155,11 +178,12 @@ class DocPanel extends BasePanel {
       else if (o.kind === 'item') {
         drawItem(gfx, o.key, o.x, o.y, o.w);
       } else if (o.kind === 'pic') this.picture(gfx, o);
+      else if (o.kind === 'recipe') drawRecipeBox(gfx, o, mx - PAD, my - PAD);
     }
     gfx.pop();
   }
 
-  private picture(gfx: Gfx, o: Op & { kind: 'pic' }) {
+  private picture(gfx: Gfx, o: Over & { kind: 'pic' }) {
     const img = o.src ? image(guideUrl(o.src)) : null;
     if (!img) {
       gfx.fill(o.x, o.y, o.w, o.h, 0x20ffffff);
@@ -188,10 +212,15 @@ class DocPanel extends BasePanel {
     this.pressed = null;
     // A drag of the page moves it along with the mouse.
     if (!p || b !== p.b || Math.abs(this.view().top - p.top) > 3 || Math.hypot(mx - p.x, my - p.y) > 4) return false;
-    const c = clickOf(this.at(mx, my), b);
-    if (c && 'link' in c) this.open(c.link);
-    else if (c) itemLookup.open(neiKey(c.item), c.mode);
-    return !!c;
+    const o = this.at(mx, my);
+    return !!o && this.open(o, b);
+  }
+  /** NEI's Shift + scroll: the next item a stack can be. */
+  scroll(mx: number, my: number, d: number) {
+    const ps = keys.shift ? this.at(mx, my)?.stack?.ps : undefined;
+    if (!ps || !cycles(ps)) return false;
+    shiftSlot(ps.slot, d > 0 ? 1 : -1);
+    return true;
   }
   tooltip(mx: number, my: number): Tooltip {
     return this.hover(this.at(mx, my));
@@ -352,6 +381,8 @@ export class GuideScreen extends Screen {
   private page: GuidePage | null = null;
   private state: 'loading' | 'missing' | 'ready' | string = 'loading';
   private doc: CanvasScrolling | null = null;
+  private panel: DocPanel | null = null;
+  private bar: Bar | null = null;
   private docHeight = 0;
   private laid: { width: number; ready: boolean; page: GuidePage | null; state: string; out: PageLayout } | null = null;
   /** The list over the page, on narrow screens. */
@@ -359,7 +390,7 @@ export class GuideScreen extends Screen {
   /** Set on a page that lists the pages about an item or a quest. */
   private links: GuideLink[] | null = null;
   /** What the mouse is over in the page: NEI's keys act on it. */
-  private over: Op | null = null;
+  private over: Over | null = null;
   private neiTip = false;
 
   constructor(parent: Screen | null, args: readonly string[] = [], anchor?: string) {
@@ -462,6 +493,7 @@ export class GuideScreen extends Screen {
         const name = textLinks.questName(id);
         return name === null ? null : { name: stripFormatting(name), tip: textLinks.tooltip({ start: 0, end: 0, quest: id }) ?? [] };
       },
+      recipes: recipesOf,
     };
     const footer = g ? credits(g, this.page) : [];
     let out: PageLayout;
@@ -504,8 +536,9 @@ export class GuideScreen extends Screen {
     this.root.add(bar);
     doc.setZoom(z);
     const view = (c: CanvasScrolling) => () => ({ top: c.window.ry, bottom: c.window.ry + c.window.rh });
-    doc.add(new DocPanel(new Rect(0, 0, cw, height), layout, view(doc), (l) => this.follow(l), (o) => this.hovering(o)));
+    this.panel = doc.add(new DocPanel(new Rect(0, 0, cw, height), layout, view(doc), (o, b) => this.click(o, b), (o) => this.hovering(o), () => this.recipesCame()));
     this.doc = doc;
+    this.bar = bar;
     this.docHeight = height;
     // The same place in the page when the window's width changed its height.
     if (old && old.y > 0) this.scrollTo(old.height === height ? old.y : (old.y / old.height) * height);
@@ -563,6 +596,22 @@ export class GuideScreen extends Screen {
   }
   private shownIn: string | null = null;
 
+  /** Lays the page out again with the recipes that loaded, in place: a flick goes on, and what is in view stays there. */
+  private recipesCame() {
+    const { doc, panel, bar, laid } = this;
+    if (!doc || !panel || !bar || !laid || this.host?.screen !== this) return;
+    this.laid = null;
+    const out = this.layoutAt(laid.width);
+    const top = doc.getScrollY();
+    const y = top > 0 ? keepPlace(laid.out, out, top - PAD) + PAD : 0;
+    panel.layout = out;
+    this.docHeight = (panel.transform as Rect).rh = out.height + PAD * 2;
+    bar.fit(doc.transform.h(), this.docHeight * doc.zoom.read());
+    doc.refreshScrollBounds();
+    this.scrollTo(y);
+    invalidate();
+  }
+
   private scrollTo(y: number) {
     this.doc?.setScrollY(Math.max(0, y));
   }
@@ -586,6 +635,18 @@ export class GuideScreen extends Screen {
     invalidate();
   }
 
+  private click(o: Over, b: number): boolean {
+    if (o.toNei && o.kind === 'recipe') {
+      const { handler, recipe, usage } = o.of;
+      if (b === 0) void openLookup(this, neiKey(o.about), usage ? 'usage' : 'recipe', { handler: handlerList()[handler].id, recipe });
+      return b === 0;
+    }
+    const c = clickOf(o, b);
+    if (c && 'link' in c) this.follow(c.link);
+    else if (c) itemLookup.open(neiKey(c.item), c.mode);
+    return !!c;
+  }
+
   // ---------------------------------------------------------------- items
 
   tooltip(mx: number, my: number): Tooltip {
@@ -597,15 +658,19 @@ export class GuideScreen extends Screen {
     return tip;
   }
   /** The page G opens for what the mouse is over; null when it has none but this one. */
-  private guidePage(o: Op): GuideLink | null {
+  private guidePage(o: Over): GuideLink | null {
     const to = !guide ? null : o.item ? itemPage(guide, o.item) : o.link?.quest ? questPage(guide, o.link.quest) : null;
     return to && (to.page !== this.id || to.anchor) ? to : null;
   }
-  private hovering(o: Op | null): Tooltip {
+  private hovering(o: Over | null): Tooltip {
     this.over = o;
     const tip = o?.tip?.filter(Boolean);
     if (!o || !tip?.length) return null;
     const hint = !o.link?.page && this.guidePage(o) ? ['§8Press G to open its guide page'] : [];
+    if (o.stack) {
+      this.neiTip = true;
+      return stackTip(o.stack, hint);
+    }
     const i = o.item && itemsReady ? itemIndexOf(neiKey(o.item)) : undefined;
     if (i === undefined) return [...tip, ...hint];
     this.neiTip = true;

@@ -1,11 +1,20 @@
 // Lays a guide page out at a width, as GuideNH does in game (its spacings, colours and text sizes), into a
 // flat list of things to draw. Free of the browser: the font comes in through `Env`.
-// What the site can't draw yet (scenes, recipes, charts) is a framed note; unknown tags show their text.
+// What the site can't draw yet (scenes, charts) is a framed note; unknown tags show their text.
 
 import {
   attr, num, plain, parseTags, resolveLink, slug, titleOf, itemKeyOf, type GuideNode, type GuideLink, type PageEntry,
 } from './model.ts';
 import { questIdOf } from './lookup.ts';
+import { isUsage, RECIPES, type Shown } from './recipes.ts';
+
+/** The recipes of a tag with the size of each one's box, or what to say when there are none. */
+export interface Recipes {
+  boxes: (Shown & { w: number; h: number })[];
+  /** The item has more than these. */
+  more: boolean;
+  fallback?: string;
+}
 
 export interface Env {
   /** Width of a line of text with § codes. */
@@ -20,16 +29,22 @@ export interface Env {
   /** The page that is about an item, or the list of them when there are several. */
   itemPage(key: string): GuideLink | null;
   quest(id: string): { name: string; tip: string[] } | null;
+  /** null: not looked up yet. */
+  recipes(tag: GuideNode): Recipes | null;
 }
 
-/** item: the item it stands for, whose recipes and usages it opens. */
-export type Op = { x: number; y: number; w: number; h: number; link?: GuideLink; tip?: string[]; item?: string } & (
+/** item: the item it stands for, whose recipes and usages it opens. late: part of a recipe tag, which changes once its recipes load. */
+export type Op = { x: number; y: number; w: number; h: number; link?: GuideLink; tip?: string[]; item?: string; late?: boolean } & (
   | { kind: 'text'; text: string; scale: number; color: number }
   | { kind: 'rect'; color: number }
   /** crop: in the original picture's pixels, whose width is `natural`. */
   | { kind: 'pic'; src: string; crop: [number, number, number, number]; natural: number }
   | { kind: 'item'; key: string }
   | { kind: 'anchor'; name: string }
+  /** about: the tag's item, which NEI lists the recipe under. */
+  | { kind: 'recipe'; of: Shown; scale: number; about: string }
+  /** Stands in for a tag whose recipes aren't known. */
+  | { kind: 'wait'; tag: GuideNode }
 );
 
 const GAP = 5;
@@ -40,6 +55,9 @@ const MIN_BESIDE = 90;
 const LINK = 0xff00d5ff;
 const BODY = 0xffd2d2d2;
 const NOTE = 0xff9a9a9a;
+/** Between recipes side by side, at most this many. */
+const RECIPE_GAP = 4;
+const RECIPE_COLS = 4;
 /** Items without a page of their own. */
 const GRAY = 0xffaaaaaa;
 const RED = 0xffff5555;
@@ -70,7 +88,6 @@ const INLINE = new Set([
   'FluidLink', 'FluidImage', 'ItemIcon', 'FluidIcon', 'FloatingImage', 'KeyBind', 'PlayerName', 'QuestLink',
 ]);
 const SKIPPED = /^(IncludeOnly|summary|\w*Annotation|SoundArea)$/;
-const RECIPES = /^(Recipe|RecipeFor|RecipesFor|RecipeUsage|RecipesUsage|NeiRecipeLink)$/;
 const CHARTS = /^(FunctionGraph|\w+Chart|Mermaid)$/;
 const SCENES = /^(GameScene|StructureView|Scene)$/;
 
@@ -207,6 +224,7 @@ class Layout {
     const id = attr(n, 'id')?.trim();
     if (n.ref?.item) return n.ref.item;
     if (n.ref?.fluid) return `fluid:${n.ref.fluid}`;
+    if (!id && attr(n, 'fluid')) return `fluid:${attr(n, 'fluid')!.trim().toLowerCase()}`;
     if (!id || id.includes('<Param')) return undefined;
     return n.name?.startsWith('Fluid') ? `fluid:${id.toLowerCase()}` : itemKeyOf(id);
   }
@@ -233,6 +251,7 @@ class Layout {
     const id = attr(n, 'id') ?? '';
     // A template's own page names no item yet.
     if (id.includes('<Param')) return 'an item';
+    if (!id && attr(n, 'fluid')) return this.env.itemName(`fluid:${attr(n, 'fluid')!.toLowerCase()}`) ?? attr(n, 'fluid')!;
     return n.ref?.name ?? this.env.itemName(itemKeyOf(id)) ?? id;
   }
 
@@ -345,8 +364,10 @@ class Layout {
           break;
         }
         default:
-          if (RECIPES.test(name)) this.words(`[Recipes: ${this.nameOf(n)}]`, { ...st, ...this.about(n), color: NOTE }, out);
-          else go({});
+          if (RECIPES.test(name)) {
+            const box = this.recipes(n, w);
+            out.push({ k: 'box', w: box.w, box });
+          } else go({});
       }
     }
     return out;
@@ -551,6 +572,36 @@ class Layout {
     return { y: y + bh, used: bw };
   }
 
+  /** A tag's recipes, as many side by side as fit; one wider than the page is scaled down to it. */
+  private recipes(n: GuideNode, w: number): Box {
+    // A link to NEI, not recipes.
+    const got = n.name === 'NeiRecipeLink' ? { boxes: [], more: false } : this.env.recipes(n);
+    const note = (s: string) => (y: number) => this.note(s, 0, y, w, n);
+    const name = `${isUsage(n.name ?? '') ? 'Uses' : 'Recipes'}: ${this.nameOf(n)}`;
+    const box = this.apart(() => {
+      if (got?.fallback && !got.boxes.length) return this.flow(this.wordsOf(got.fallback, { ...BASE, color: RED }), 0, 0, w, 0, new Floats());
+      if (!got?.boxes.length) return note(got ? name : `${name} (loading)`)(0);
+      const bw = Math.max(...got.boxes.map((b) => b.w));
+      const cols = Math.max(1, Math.min(RECIPE_COLS, got.boxes.length, Math.floor((w + RECIPE_GAP) / (bw + RECIPE_GAP))));
+      const scale = Math.min(1, w / bw);
+      const ends: number[] = Array(cols).fill(0);
+      for (const { w: rw, h: rh, ...of } of got.boxes) {
+        // The next one goes where the most room is left.
+        const c = ends.indexOf(Math.min(...ends));
+        this.ops.push({ kind: 'recipe', of, scale, about: this.keyOf(n) ?? '', x: c * (bw + RECIPE_GAP), y: ends[c], w: rw * scale, h: rh * scale });
+        ends[c] += Math.ceil(rh * scale) + RECIPE_GAP;
+      }
+      const y = Math.max(...ends);
+      const used = cols * bw * scale + (cols - 1) * RECIPE_GAP;
+      if (!got.more) return { y: y - RECIPE_GAP, used };
+      const more = note(`More ${name.toLowerCase().replace(/:.*/, '')} of ${this.nameOf(n)}`)(y);
+      return { y: more.y, used: Math.max(used, more.used) };
+    });
+    if (!got) box.ops.push({ kind: 'wait', tag: n, x: 0, y: 0, w: box.w, h: box.h });
+    for (const o of box.ops) o.late = true;
+    return box;
+  }
+
   private box(b: Box, x: number, y: number) {
     this.ops.push(...move(b.ops, x, y));
     return { y: y + b.h, used: b.w };
@@ -599,11 +650,26 @@ class Layout {
       case 'Special': case 'Category': return this.note('This list of pages is only in the game for now.', x, y, w);
       case 'Template': return this.note(`Part of this page (${attr(n, 'name') ?? 'template'}) isn't on the site yet.`, x, y, w);
     }
-    if (SCENES.test(name) || CHARTS.test(name) || RECIPES.test(name)) {
+    if (RECIPES.test(name)) {
+      const align = attr(n, 'align') ?? attr(n, 'float');
+      if (attr(n, 'wrap') === 'square') {
+        const box = this.recipes(n, w);
+        if (w - box.w >= MIN_BESIDE) {
+          const [fx, fy] = fl.place(align === 'right' ? 1 : 0, box.w, box.h, y, x, x + w);
+          this.box(box, fx, fy);
+          return { y, used: w };
+        }
+      }
+      const [bx, by, bw] = this.beside(y, x, w, 180, fl);
+      const box = this.recipes(n, bw);
+      const free = Math.max(0, bw - box.w);
+      const dx = align === 'right' ? free : align === 'center' ? free >> 1 : 0;
+      return { y: this.box(box, bx + dx, by).y, used: bx - x + dx + box.w };
+    }
+    if (SCENES.test(name) || CHARTS.test(name)) {
       const [bx, by, bw] = this.beside(y, x, w, 120, fl);
       if (SCENES.test(name)) return this.note('3D preview: not on the site yet', bx, by, bw);
-      if (CHARTS.test(name)) return this.note(`Chart${attr(n, 'title') ? `: ${attr(n, 'title')}` : ''} (not on the site yet)`, bx, by, bw);
-      return this.note(`${/Usage/.test(name) ? 'Uses' : 'Recipes'}: ${this.nameOf(n)} (not on this page yet)`, bx, by, bw, n);
+      return this.note(`Chart${attr(n, 'title') ? `: ${attr(n, 'title')}` : ''} (not on the site yet)`, bx, by, bw);
     }
     return this.blocks(this.unfold(kids), x, y, w, st, fl);
   }
@@ -731,7 +797,7 @@ class Layout {
     const boxes = kids.map((k) =>
       this.apart(() => {
         const own = new Floats();
-        const cw = Math.min(bw, num(k, 'width') && k.name === 'Column' ? num(k, 'width')! : share);
+        const cw = Math.min(bw, num(k, 'width') && k.name === 'Column' ? num(k, 'width')! : RECIPES.test(k.name ?? '') ? bw : share);
         const r = this.blocks([k], 0, 0, cw, st, own);
         return { y: own.bottom(r.y), used: r.used };
       }),
@@ -887,4 +953,13 @@ export function layoutPage(tree: GuideNode[], footer: GuideNode[], width: number
   const body = l.blocks(tree, 0, 0, width, BASE, fl);
   const end = l.blocks(footer, 0, fl.bottom(body.y) + GAP * 2, width, { ...BASE, color: NOTE }, new Floats(), 2);
   return { ops: l.finish(), height: Math.ceil(end.y) };
+}
+
+/** Where the page has to be scrolled to for what was at `top` to stay there, once recipes have loaded. */
+export function keepPlace(was: PageLayout, now: PageLayout, top: number): number {
+  const a = was.ops.filter((o) => !o.late), b = now.ops.filter((o) => !o.late);
+  if (a.length !== b.length) return (top * now.height) / Math.max(1, was.height);
+  let best = -1;
+  for (let i = 0; i < a.length; i++) if (best < 0 || Math.abs(a[i].y - top) < Math.abs(a[best].y - top)) best = i;
+  return best < 0 ? top : top + b[best].y - a[best].y;
 }
