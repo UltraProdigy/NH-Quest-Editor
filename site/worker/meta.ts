@@ -131,7 +131,7 @@ export function withPreviewTags(
     `<meta name="twitter:card" content="${t.image && !t.small ? 'summary_large_image' : 'summary'}" />`,
   ].join('\n    ');
   return html
-    .replace(/<title>[^<]*<\/title>/, `<title>${title} · GTNH Questbook</title>`)
+    .replace(/<title>[^<]*<\/title>/, () => `<title>${title} · GTNH Questbook</title>`)
     .replace(/\s*<meta name="description"[^>]*>/, '')
     .replace('</head>', () => `    ${tags}\n  </head>`);
 }

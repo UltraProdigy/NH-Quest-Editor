@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchPath, pathOf, hostRedirect, booksWithData, ROUTES, type RouteTable } from '../src/routes.ts';
-import { previewParams, pagePath } from '../worker/meta.ts';
+import { previewParams, pagePath, withPreviewTags } from '../worker/meta.ts';
 
 // address.ts reads the browser's location; pages it names are checked against what the Worker serves.
 const at = (path: string) => void Object.assign(globalThis, { location: new URL(path, 'https://questbook.gtnh.app') });
@@ -130,6 +130,14 @@ test('guide pages get tags for link-preview apps only, from the site\'s own file
   assert.ok(first.includes('og:title" content="Guide"') && !first.includes('og:image'));
   for (const path of ['/guide/gregtech/nope', '/guide/constructor', '/guide/gregtech/multiblocks/ebf?v=2.9.3']) assert.ok(!(await get(path)).includes('og:'), path);
   assert.ok(!asked.includes('/data/latest/books/guide/previews.json'));
+});
+
+test('a title or text with a $ in it stays as written', () => {
+  const said = "Costs $& and $' and $$5 $1";
+  const html = withPreviewTags('<html><head><title>x</title></head><body>B</body></html>', { site: 's', title: said, description: said, url: 'https://x/' });
+  const safe = said.replaceAll('&', '&amp;');
+  for (const s of [`<title>${safe} · GTNH Questbook</title>`, `og:title" content="${safe}"`, `og:description" content="${safe}"`]) assert.ok(html.includes(s), html);
+  assert.equal(html.split('<body>').length, 2);
 });
 
 test('moving pages is a change to the table', () => {
