@@ -38,7 +38,7 @@ Object.assign(globalThis, {
   },
 });
 const src = <T>(file: string) => import(new URL(`../src/${file}`, import.meta.url).href) as Promise<T>;
-const { attr, navTree } = await src<typeof import('../src/guide/model.ts')>('guide/model.ts');
+const { attr, categoryPages, navTree } = await src<typeof import('../src/guide/model.ts')>('guide/model.ts');
 const { layoutPage } = await src<typeof import('../src/guide/layout.ts')>('guide/layout.ts');
 const { lookUp, recipesOf } = await src<typeof import('../src/guide/recipeData.ts')>('guide/recipeData.ts');
 const { loadGuideItems, neiName } = await src<typeof import('../src/guide/data.ts')>('guide/data.ts');
@@ -54,13 +54,16 @@ await loadGuideItems();
 const idle = () => new Promise((r) => setTimeout(r));
 const count = { tags: 0, pages: 0, found: 0, none: 0, open: 0, recipes: 0, more: 0, unloaded: 0 };
 const none: string[] = [], broken: string[] = [];
+/** The tags that show as a note, by the note's first words. */
+const notes = new Map<string, Set<string>>();
 let first = '';
 /** The recipe tags of a page as the layout meets them. */
 const asked = new Set<GuideNode>();
 const laid = (id: string, w: number) => {
   asked.clear();
   const env: Env = {
-    width: (s) => s.replace(/§./g, '').length * 6, convert: (s) => s, page: id, entry: (p) => nav.byId.get(p), children: (p) => nav.children.get(p) ?? [],
+    width: (s) => s.replace(/§./g, '').length * 6, convert: (s) => s, page: id, entry: (p) => nav.byId.get(p), children: (p) => (p === undefined ? nav.roots : nav.children.get(p)) ?? [],
+    category: (name) => categoryPages(index.pages, name), all: true,
     itemName: neiName, itemPage: () => null, quest: () => null,
     recipes: (tag) => {
       asked.add(tag);
@@ -105,6 +108,8 @@ for (const { id, tags } of order) {
     }
     for (const w of [200, 420, 640]) {
       for (const o of laid(id, w)) {
+        const note = o.kind === 'text' ? /not on the site|only in the game|can't draw|Unknown template/.exec(o.text) : null;
+        if (note && w === 640) notes.set(note[0], (notes.get(note[0]) ?? new Set()).add(id));
         if (![o.x, o.y, o.w, o.h].every(Number.isFinite)) throw new Error(`${o.kind} without a place`);
         if (o.kind === 'wait') throw new Error('a tag still waits');
         if (o.kind === 'recipe' && (o.x < 0 || o.x + o.w > w + 1)) throw new Error(`a recipe past the edge at ${w}`);
@@ -118,6 +123,7 @@ const text = [
   `**Guide recipes**: ${count.tags} tags on ${count.pages} pages, ${count.found} with recipes (${count.recipes} shown, ${count.more} cut short), ${count.none} without${count.unloaded ? `, ${count.unloaded} never loaded` : ''}. ` +
     `${first}.`,
   ...none.map((s) => `- No recipe: \`${s}\``),
+  ...[...notes].map(([s, ids]) => `- Pages with "${s}": ${ids.size} (${[...ids].slice(0, 5).join(', ')}${ids.size > 5 ? ', ...' : ''})`),
   ...broken.map((s) => `- Broken: ${s}`),
 ].join('\n');
 console.log(text);

@@ -11,8 +11,11 @@ export interface GuideNode {
   /** A picture's file, and the size it is laid out at. */
   asset?: string;
   assetSize?: [number, number];
-  latex?: { src?: string; width: number; height: number; depth?: number; referenceHeight?: number };
+  latex?: Formula;
+  /** The formulas in a chart's labels. */
+  formulas?: Record<string, { latex: Formula }>;
 }
+export interface Formula { src?: string; width: number; height: number; depth?: number; referenceHeight?: number }
 
 export interface GuidePage {
   frontmatter: Record<string, unknown>;
@@ -34,6 +37,8 @@ export interface PageEntry {
   ids?: string[];
   item_ids?: string[];
   bindings?: { type?: string; id?: string }[];
+  /** The lists it is in: "name" or "name|what to sort it by". */
+  categories?: string[];
 }
 
 export interface GuideIndex {
@@ -57,6 +62,16 @@ export function attr(n: GuideNode, name: string): string | undefined {
 export function num(n: GuideNode, name: string): number | undefined {
   const v = parseFloat(attr(n, name) ?? '');
   return Number.isFinite(v) ? v : undefined;
+}
+
+/** #rgb, #rrggbb or #aarrggbb, with or without the #, as ARGB. */
+export function hexColor(s: string | undefined, was: number): number {
+  const t = (s ?? '').trim();
+  if (/^transparent$/i.test(t)) return 0;
+  const m = /^(?:#|0x)?([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(t);
+  if (!m) return was;
+  const h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1];
+  return parseInt(h.length === 6 ? `ff${h}` : h, 16);
 }
 
 /** All the text under a node. */
@@ -142,6 +157,18 @@ export function navTree(index: GuideIndex): NavTree {
   return { roots, children, byId };
 }
 
+/** The pages in a category, in the order GuideNH lists them; `by` is what each is filed under. */
+export function categoryPages(pages: readonly PageEntry[], name: string): { page: PageEntry; by: string }[] {
+  const want = name.trim().toLowerCase();
+  const out: { page: PageEntry; by: string }[] = [];
+  for (const page of pages) {
+    const c = page.categories?.map((s) => s.split('|')).find(([n]) => n.trim().toLowerCase() === want);
+    if (c) out.push({ page, by: (c[1]?.trim() || titleOf(page)).toLowerCase() });
+  }
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return out.sort((a, b) => cmp(a.by, b.by) || cmp(titleOf(a.page).toLowerCase(), titleOf(b.page).toLowerCase()) || cmp(a.page.id, b.page.id));
+}
+
 /** Pages without a title go by their file's name. */
 export const titleOf = (p: PageEntry) => p.title ?? p.id.replace(/^.*[:/]/, '').replace(/(--[0-9a-f]+)?\.md$/, '').replace(/[_-]+/g, ' ');
 
@@ -158,8 +185,25 @@ export function ancestors(t: NavTree, id: string): string[] {
  * Tags indented inside a row, column or tab reach the data as a code block of their source; this reads
  * them back into nodes. Null when it isn't made of tags.
  */
-export function parseTags(src: string): GuideNode[] | null {
-  if (!src.trimStart().startsWith('<')) return null;
+export const parseTags = (src: string): GuideNode[] | null => (src.trimStart().startsWith('<') ? parseMixed(src) : null);
+
+/** The same for a table written with pipes, whose cells may hold tags. */
+export function parseTable(src: string): GuideNode[] | null {
+  const lines = src.trim().split('\n').map((l) => l.trim());
+  if (lines.length < 2 || !lines.every((l) => /^\|.*\|$/.test(l)) || !/^\|(\s*:?-+:?\s*\|)+$/.test(lines[1])) return null;
+  const row = (line: string): GuideNode => ({
+    type: 'mdxJsxFlowElement', name: 'tr',
+    children: line.slice(1, -1).split(/(?<!\\)\|/).map((s) => {
+      const cell = s.trim().replace(/\\\|/g, '|');
+      const got = parseMixed(cell) ?? [{ type: 'text', value: cell }];
+      return { type: 'mdxJsxFlowElement', name: 'td', children: got.map((n) => (n.name ? { ...n, type: 'mdxJsxTextElement' } : n)) };
+    }),
+  });
+  return [{ type: 'mdxJsxFlowElement', name: 'table', children: lines.filter((_, i) => i !== 1).map(row) }];
+}
+
+/** Text with tags in it. */
+function parseMixed(src: string): GuideNode[] | null {
   let i = 0;
   const ws = () => {
     while (/\s/.test(src[i] ?? '')) i++;

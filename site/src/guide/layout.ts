@@ -1,10 +1,11 @@
 // Lays a guide page out at a width, as GuideNH does in game (its spacings, colours and text sizes), into a
 // flat list of things to draw. Free of the browser: the font comes in through `Env`.
-// What the site can't draw yet (scenes, charts) is a framed note; unknown tags show their text.
+// What the site can't draw yet (scenes) is a framed note; unknown tags show their text.
 
 import {
-  attr, num, plain, parseTags, resolveLink, slug, titleOf, itemKeyOf, type GuideNode, type GuideLink, type PageEntry,
+  attr, hexColor, num, plain, resolveLink, slug, titleOf, itemKeyOf, type GuideNode, type GuideLink, type PageEntry,
 } from './model.ts';
+import { canDraw, chartOf, type Chart } from './charts.ts';
 import { questIdOf } from './lookup.ts';
 import { isUsage, RECIPES, type Shown } from './recipes.ts';
 
@@ -24,33 +25,52 @@ export interface Env {
   /** The page's id, and the pages links and lists can lead to. */
   page: string;
   entry(id: string): PageEntry | undefined;
-  children(id: string): PageEntry[];
+  /** Those under a page, or the first ones without an id. */
+  children(id?: string): PageEntry[];
+  /** The pages in a category, in order, and what each is filed under. */
+  category(name: string): { page: PageEntry; by: string }[];
   itemName(key: string): string | undefined;
   /** The page that is about an item, or the list of them when there are several. */
   itemPage(key: string): GuideLink | null;
   quest(id: string): { name: string; tip: string[] } | null;
   /** null: not looked up yet. */
   recipes(tag: GuideNode): Recipes | null;
+  /** The tab picked in a ContentTabs, or 1 or 0 for details opened or closed; undefined: as the page says. */
+  shown?(tag: GuideNode): number | undefined;
+  /** Lays out what is in every tab and all details. */
+  all?: boolean;
 }
 
-/** item: the item it stands for, whose recipes and usages it opens. late: part of a recipe tag, which changes once its recipes load. */
-export type Op = { x: number; y: number; w: number; h: number; link?: GuideLink; tip?: string[]; item?: string; late?: boolean } & (
+/**
+ * item: the item it stands for, whose recipes and usages it opens. late: part of a recipe tag, which changes once
+ * its recipes load. card: a tooltip that is more than text.
+ */
+export type Op = { x: number; y: number; w: number; h: number; link?: GuideLink; tip?: string[]; card?: Box; item?: string; late?: boolean } & (
   | { kind: 'text'; text: string; scale: number; color: number }
   | { kind: 'rect'; color: number }
   /** crop: in the original picture's pixels, whose width is `natural`. */
-  | { kind: 'pic'; src: string; crop: [number, number, number, number]; natural: number }
+  | { kind: 'pic'; src: string; crop: [number, number, number, number]; natural: number; tint?: number }
   | { kind: 'item'; key: string }
   | { kind: 'anchor'; name: string }
   /** about: the tag's item, which NEI lists the recipe under. */
   | { kind: 'recipe'; of: Shown; scale: number; about: string }
   /** Stands in for a tag whose recipes aren't known. */
   | { kind: 'wait'; tag: GuideNode }
+  /** A tab, or the line that opens and closes details: a click has `of` show `to`. */
+  | { kind: 'button'; of: GuideNode; to: number }
+  /** Shows nothing itself: what the mouse over a chart shows comes from it. */
+  | { kind: 'chart'; chart: Chart }
+  /** pts: x and y in turn, from the op's corner. */
+  | { kind: 'line'; pts: number[]; thick: number; color: number }
+  | { kind: 'dot'; color: number }
 );
 
 const GAP = 5;
 const LINE = 10;
 /** Narrowest text beside a float; under it the float gets lines of its own. */
 const MIN_BESIDE = 90;
+/** Widest tooltip made of tags. */
+const CARD = 220;
 
 const LINK = 0xff00d5ff;
 const BODY = 0xffd2d2d2;
@@ -87,8 +107,10 @@ const INLINE = new Set([
   'a', 'strong', 'b', 'em', 'i', 'u', 'del', 's', 'code', 'kbd', 'sup', 'sub', 'br', 'img', 'Color', 'Tooltip', 'ItemLink', 'ItemImage', 'BlockImage',
   'FluidLink', 'FluidImage', 'ItemIcon', 'FluidIcon', 'FloatingImage', 'KeyBind', 'PlayerName', 'QuestLink',
 ]);
+/** Keys as NEI and the game have them at first. */
+const KEYS: Record<string, string> = { 'nei.options.keys.recipe.recipe': 'R', 'nei.options.keys.recipe.usage': 'U', 'key.pickItem': 'Middle button' };
 const SKIPPED = /^(IncludeOnly|summary|\w*Annotation|SoundArea)$/;
-const CHARTS = /^(FunctionGraph|\w+Chart|Mermaid)$/;
+const CHARTS = /^(FunctionGraph|\w+Chart)$/;
 const SCENES = /^(GameScene|StructureView|Scene)$/;
 
 interface Style {
@@ -100,16 +122,17 @@ interface Style {
   code?: boolean;
   link?: GuideLink;
   tip?: string[];
+  card?: Box;
   item?: string;
 }
 const BASE: Style = { scale: 1, color: BODY, codes: '', align: 0 };
 
-type Box = { w: number; h: number; ops: Op[] };
+export type Box = { w: number; h: number; ops: Op[] };
 type Tok =
   | { k: 'word'; s: string; fmt: string; st: Style; w: number }
   | { k: 'space'; fmt: string; st: Style; w: number }
-  /** glued: on one line with the word after it. */
-  | { k: 'box'; w: number; box: Box; glued?: boolean }
+  /** glued: on one line with the word after it. depth: how far it goes below the line the text stands on; without it, it is centred. */
+  | { k: 'box'; w: number; box: Box; glued?: boolean; depth?: number }
   | { k: 'float'; side: 0 | 1; box: Box }
   | { k: 'br'; clear: boolean };
 
@@ -164,6 +187,14 @@ function parseColor(n: GuideNode, was: number): number {
   if (!m) return was;
   const v = parseInt(m[1], 16);
   return (m[1].length === 6 ? 0xff000000 | v : v) >>> 0;
+}
+
+/** A ContentTabs' tabs, and the one it shows at first. */
+const tabsOf = (n: GuideNode) => (n.children ?? []).filter((c) => c.name === 'Tab');
+function firstTab(n: GuideNode, tabs: GuideNode[]): number {
+  const i = num(n, 'defaultIndex');
+  if (i !== undefined && tabs[i]) return i;
+  return Math.max(0, tabs.findIndex((t) => attr(t, 'title') === attr(n, 'default')));
 }
 
 class Layout {
@@ -279,6 +310,25 @@ class Layout {
     return { k: 'float', side: attr(n, 'align') === 'right' ? 1 : 0, box };
   }
 
+  /** A tooltip with these in it: plain text where that says it all. */
+  private tipOf(kids: GuideNode[]): Pick<Style, 'tip' | 'card'> {
+    const flat = kids.length === 1 && kids[0].name === 'p' ? (kids[0].children ?? []) : kids;
+    if (flat.every((k) => k.value !== undefined)) {
+      const tip = flat.map(plain).join('').trim();
+      return { tip: tip ? [tip] : undefined };
+    }
+    const backs = this.codeBacks;
+    this.codeBacks = [];
+    const outer = this.ops;
+    this.ops = [];
+    const own = new Floats();
+    const r = this.blocks(kids, 0, 0, CARD, BASE, own);
+    const card = { w: Math.ceil(Math.min(CARD, r.used)), h: Math.ceil(own.bottom(r.y)), ops: this.finish() };
+    this.ops = outer;
+    this.codeBacks = backs;
+    return { tip: undefined, card };
+  }
+
   private inline(nodes: GuideNode[], st: Style, w: number, out: Tok[] = []): Tok[] {
     for (const n of nodes) {
       if (n.value !== undefined) {
@@ -310,7 +360,7 @@ class Layout {
         }
         case 'Tooltip': {
           const tip = plain(n).trim();
-          this.words(attr(n, 'label') ?? tip, { ...st, codes: st.codes + '§n', tip: tip ? [tip] : undefined }, out);
+          this.words(attr(n, 'label') ?? tip, { ...st, codes: st.codes + '§n', ...this.tipOf(kids) }, out);
           break;
         }
         case 'ItemLink': case 'FluidLink': {
@@ -342,19 +392,23 @@ class Layout {
         }
         case 'Latex': {
           const l = n.latex;
+          const more = kids.length ? this.tipOf(kids) : { tip: attr(n, 'tooltip') ? [attr(n, 'tooltip')!] : attr(n, 'showTooltip') === 'true' ? [attr(n, 'formula') ?? ''] : undefined };
           if (l?.src) {
             // Its text is as tall as a line at scale 1.
-            const k = Math.min((LINE / (l.referenceHeight || 28)) * (num(n, 'scale') ?? 1), w / l.width);
+            const k = Math.min((LINE / (l.referenceHeight || 28)) * (num(n, 'scale') ?? 1) * st.scale, w / l.width);
             const bw = Math.max(1, Math.round(l.width * k)), bh = Math.max(1, Math.round(l.height * k));
-            const tip = attr(n, 'tooltip');
-            out.push({ k: 'box', w: bw, box: { w: bw, h: bh, ops: [{ kind: 'pic', src: l.src, crop: [0, 0, l.width, l.height], natural: l.width, x: 0, y: 0, w: bw, h: bh, tip: tip ? [tip] : undefined }] } });
-          } else this.words(attr(n, 'formula') ?? '', { ...st, codes: st.codes + '§o' }, out);
-          if (kids.length) go({});
+            const tint = hexColor(attr(n, 'color'), 0xffffffff);
+            const op: Op = { kind: 'pic', src: l.src, crop: [0, 0, l.width, l.height], natural: l.width, tint, x: 0, y: 0, w: bw, h: bh, link: st.link, ...more };
+            out.push({ k: 'box', w: bw, depth: (l.depth ?? 0) * k, box: { w: bw, h: bh, ops: [op] } });
+          } else this.words(attr(n, 'formula') ?? '', { ...st, ...more, codes: st.codes + '§o' }, out);
           break;
         }
-        case 'KeyBind':
-          this.words(`[${(attr(n, 'id') ?? attr(n, 'action') ?? '').replace(/^key\.|\.desc$/g, '').replace(/[._]/g, ' ')}]`, { ...st, codes: st.codes + '§l' }, out);
+        case 'KeyBind': {
+          const id = attr(n, 'id') ?? attr(n, 'action') ?? '';
+          const action = id.replace(/^(nei\.options\.keys|key)\.|\.desc$/g, '').replace(/[._]/g, ' ');
+          this.words(`[${KEYS[id] ?? action}]`, { ...st, codes: st.codes + '§l', tip: KEYS[id] ? [action.replace(/^\w/, (c) => c.toUpperCase())] : st.tip }, out);
           break;
+        }
         case 'PlayerName': this.words('Player', st, out); break;
         case 'QuestLink': {
           const id = questIdOf(attr(n, 'id') ?? '');
@@ -388,14 +442,22 @@ class Layout {
     const flush = () => {
       let h = LINE;
       for (const t of line) h = Math.max(h, t.k === 'word' || t.k === 'space' ? LINE * t.st.scale : t.k === 'box' ? t.box.h + 1 : 0);
-      h = Math.ceil(h);
+      // A formula stands on the line the text stands on, 8 below its top.
+      let up = 0, below = 0;
+      const deep = line.some((t) => t.k === 'box' && t.depth !== undefined);
+      for (const t of deep ? line : []) {
+        if (t.k === 'word') [up, below] = [Math.max(up, 8 * t.st.scale), Math.max(below, 2 * t.st.scale)];
+        else if (t.k === 'box' && t.depth !== undefined) [up, below] = [Math.max(up, t.box.h - t.depth), Math.max(below, t.depth)];
+      }
+      h = Math.ceil(Math.max(h, up + below));
+      const stand = Math.round(y + Math.floor((h - up - below) / 2) + up);
       const x0 = range[0] + (align ? Math.max(0, Math.floor((room() - lw) / (align === 1 ? 2 : 1))) : 0);
       let cx = x0;
       let run: { op: Op & { kind: 'text' }; st: Style; fmt: string } | null = null;
       for (const t of line) {
         if (t.k === 'box') {
           run = null;
-          this.ops.push(...move(t.box.ops, Math.round(cx), Math.round(y + (h - t.box.h) / 2)));
+          this.ops.push(...move(t.box.ops, Math.round(cx), Math.round(t.depth !== undefined ? stand - t.box.h + t.depth : y + (h - t.box.h) / 2)));
           cx += t.w;
           continue;
         }
@@ -407,7 +469,8 @@ class Layout {
         } else {
           const th = LINE * t.st.scale;
           const op: Op & { kind: 'text' } = {
-            kind: 'text', text: t.st.codes + t.fmt + s, scale: t.st.scale, color: t.st.color, x: cx, y: y + (h - th) / 2, w: t.w, h: th, link: t.st.link, tip: t.st.tip, item: t.st.item,
+            kind: 'text', text: t.st.codes + t.fmt + s, scale: t.st.scale, color: t.st.color, x: cx, y: deep ? stand - 8 * t.st.scale : y + (h - th) / 2, w: t.w, h: th,
+            link: t.st.link, tip: t.st.tip, card: t.st.card, item: t.st.item,
           };
           run = { op, st: t.st, fmt: t.fmt };
           if (t.st.code) this.codeBacks.push(op);
@@ -621,7 +684,11 @@ class Layout {
       return { y: r.y + 1, used: w };
     }
     switch (name) {
-      case 'p': return this.flow(this.inline(kids, st, w), x, y, w, st.align, fl);
+      case 'p': {
+        const only = kids.filter((k) => k.value === undefined || k.value.trim());
+        if (only.length === 1 && only[0].name === 'Latex') return this.formula(only[0], x, y, w, st, fl);
+        return this.flow(this.inline(kids, st, w), x, y, w, st.align, fl);
+      }
       case 'ul': case 'ol': return this.list(n, x, y, w, st, fl);
       case 'table': return this.table(n, x, y, w, st, fl);
       case 'blockquote': return this.quote(n, x, y, w, st, fl);
@@ -632,46 +699,183 @@ class Layout {
         return { y: y + 5, used: w };
       }
       case 'Row': return this.row(n, x, y, w, st, fl);
-      case 'ItemGrid': return this.flow(this.inline(this.unfold(kids).filter((k) => k.name), st, w), x, y, w, st.align, fl);
-      case 'Column': case 'ContentTabs': case 'Tab': case 'details': return this.column(n, x, y, w, st, fl);
-      case 'Latex': {
-        const r = this.flow(this.inline([{ ...n, children: [] }], st, w), x, y, w, st.align, fl);
-        if (!kids.length) return r;
-        const c = this.blocks(kids, x, r.y + GAP, w, st, fl);
-        return { y: c.y, used: Math.max(r.used, c.used) };
-      }
+      case 'ItemGrid': return this.flow(this.inline(kids.filter((k) => k.name), st, w), x, y, w, st.align, fl);
+      case 'Column': case 'Tab': return this.column(n, x, y, w, st, fl);
+      case 'ContentTabs': return this.tabs(n, x, y, w, st, fl);
+      case 'details': return this.details(n, x, y, w, st, fl);
+      case 'Latex': return this.formula(n, x, y, w, st, fl);
       case 'SubPages': {
         const id = attr(n, 'id');
         const of = id ? resolveLink(id, this.env.page, (p) => !!this.env.entry(p))?.page : this.env.page;
-        const pages = of ? this.env.children(of) : [];
+        let pages = !of ? [] : id || this.env.entry(of)?.nav ? this.env.children(of) : this.env.children();
+        if (attr(n, 'alphabetical') !== undefined && attr(n, 'alphabetical') !== 'false') pages = [...pages].sort((p, q) => titleOf(p).localeCompare(titleOf(q)));
+        if (!pages.length) return this.note('There are no pages under this one.', x, y, w);
         const items = pages.map((p): GuideNode => ({ name: 'li', children: [{ name: 'a', type: 'mdxJsxTextElement', attributes: [{ name: 'href', value: p.id }], children: [{ value: titleOf(p) }] }] }));
         return this.list({ name: 'ul', children: items }, x, y, w, st, fl);
       }
-      case 'Special': case 'Category': return this.note('This list of pages is only in the game for now.', x, y, w);
-      case 'Template': return this.note(`Part of this page (${attr(n, 'name') ?? 'template'}) isn't on the site yet.`, x, y, w);
+      case 'Category': return this.category(n, x, y, w, fl);
+      case 'Special': return this.note('This list of pages is only in the game.', x, y, w);
+      case 'Mermaid': {
+        const src = (n as { mermaid?: { source?: string } }).mermaid?.source ?? plain(n);
+        const r = this.note(src.trim() ? 'A diagram the site can\'t draw, so here is its source:' : 'A diagram the site can\'t draw.', x, y, w);
+        return src.trim() ? this.code(src.replace(/^\s*\n/, ''), x, r.y + 2, w, fl) : r;
+      }
     }
     if (RECIPES.test(name)) {
       const align = attr(n, 'align') ?? attr(n, 'float');
-      if (attr(n, 'wrap') === 'square') {
-        const box = this.recipes(n, w);
-        if (w - box.w >= MIN_BESIDE) {
-          const [fx, fy] = fl.place(align === 'right' ? 1 : 0, box.w, box.h, y, x, x + w);
-          this.box(box, fx, fy);
-          return { y, used: w };
-        }
-      }
-      const [bx, by, bw] = this.beside(y, x, w, 180, fl);
-      const box = this.recipes(n, bw);
-      const free = Math.max(0, bw - box.w);
-      const dx = align === 'right' ? free : align === 'center' ? free >> 1 : 0;
-      return { y: this.box(box, bx + dx, by).y, used: bx - x + dx + box.w };
+      return this.apartOrBeside(n, align, (bw) => this.recipes(n, bw), 180, x, y, w, fl);
     }
+    if (canDraw(name)) return this.apartOrBeside(n, attr(n, 'align') ?? attr(n, 'float'), (bw) => this.chart(n, bw), Math.min(320, num(n, 'width') ?? 320), x, y, w, fl);
     if (SCENES.test(name) || CHARTS.test(name)) {
       const [bx, by, bw] = this.beside(y, x, w, 120, fl);
       if (SCENES.test(name)) return this.note('3D preview: not on the site yet', bx, by, bw);
-      return this.note(`Chart${attr(n, 'title') ? `: ${attr(n, 'title')}` : ''} (not on the site yet)`, bx, by, bw);
+      return this.note(`Chart${attr(n, 'title') ? `: ${attr(n, 'title')}` : ''} (the site can't draw this kind)`, bx, by, bw);
     }
-    return this.blocks(this.unfold(kids), x, y, w, st, fl);
+    return this.blocks(kids, x, y, w, st, fl);
+  }
+
+  /** Something with a size of its own: text runs beside it when its tag says so. */
+  private apartOrBeside(n: GuideNode, align: string | undefined, make: (w: number) => Box, want: number, x: number, y: number, w: number, fl: Floats) {
+    if (attr(n, 'wrap') === 'square') {
+      const box = make(w);
+      if (w - box.w >= MIN_BESIDE) {
+        const [fx, fy] = fl.place(align === 'right' ? 1 : 0, box.w, box.h, y, x, x + w);
+        this.box(box, fx, fy);
+        return { y, used: w };
+      }
+    }
+    const [bx, by, bw] = this.beside(y, x, w, want, fl);
+    const box = make(bw);
+    const free = Math.max(0, bw - box.w);
+    const dx = align === 'right' ? free : align === 'center' ? free >> 1 : 0;
+    return { y: this.box(box, bx + dx, by).y, used: bx - x + dx + box.w };
+  }
+
+  /** A formula on a line of its own is in the middle. */
+  private formula(n: GuideNode, x: number, y: number, w: number, st: Style, fl: Floats) {
+    const r = this.flow(this.inline([n], st, w), x, y + 4, w, 1, fl);
+    return { y: r.y + 4, used: r.used };
+  }
+
+  private chart(n: GuideNode, w: number): Box {
+    const c = chartOf(n, w, this.env);
+    return { w: c.w, h: c.h, ops: [{ kind: 'chart', chart: c, x: 0, y: 0, w: c.w, h: c.h }, ...c.ops] };
+  }
+
+  /** Tabs over the one that is shown (LytContentTabs). */
+  private tabs(n: GuideNode, x: number, y: number, w: number, st: Style, fl: Floats): { y: number; used: number } {
+    const tabs = tabsOf(n);
+    if (!tabs.length) return { y, used: 0 };
+    const [bx, by, bw] = this.beside(y, x, w, 140, fl);
+    const accent = hexColor(attr(n, 'color'), 0xff7c8795);
+    const back = this.rect(bx, by, bw, 0, hexColor(attr(n, 'background'), 0x40ffffff));
+    const side = this.rect(bx, by, 3, 0, accent);
+    const ix = bx + 10, iw = bw - 20;
+    let cy = by + 6;
+    if (attr(n, 'title')) cy = this.flow(this.wordsOf(attr(n, 'title')!, { ...BASE, codes: '§l', color: accent }), ix, cy, iw, 0, new Floats()).y + 4;
+    const at = this.env.shown?.(n) ?? firstTab(n, tabs);
+    let tx = ix;
+    tabs.forEach((tab, i) => {
+      const full = this.env.convert(attr(tab, 'title') ?? `Tab ${i + 1}`);
+      const title = this.clip(full, iw - 4);
+      const tw = this.env.width(title);
+      if (tx > ix && tx + tw + 4 > ix + iw) {
+        tx = ix;
+        cy += 21;
+      }
+      this.ops.push({ kind: 'button', of: n, to: i, x: tx, y: cy, w: tw + 4, h: 16, tip: title === full ? undefined : [full] });
+      this.ops.push({ kind: 'text', text: title, scale: 1, color: i === at ? 0xfff4f7fb : 0xffd5dce7, x: tx + 2, y: cy + 1, w: tw, h: LINE });
+      if (i === at) this.rect(tx, cy + 14, tw + 4, 2, accent);
+      tx += tw + 14;
+    });
+    this.rect(ix, cy + 16, iw, 1, 0x66586275);
+    cy += 23;
+    for (const tab of this.env.all ? tabs : [tabs[at]]) {
+      const own = new Floats();
+      cy = own.bottom(this.blocks(tab?.children ?? [], ix, cy, iw, { ...st, align: 0 }, own, 4).y);
+    }
+    back.h = side.h = cy + 6 - by;
+    return { y: by + back.h, used: bw };
+  }
+
+  private details(n: GuideNode, x: number, y: number, w: number, st: Style, fl: Floats): { y: number; used: number } {
+    const [bx, by, bw0] = this.beside(y, x, w, 140, fl);
+    const bw = Math.min(bw0, Math.max(40, num(n, 'width') ?? bw0));
+    const kids = n.children ?? [];
+    const isSummary = (k: GuideNode) => k.name === 'summary';
+    const say = kids.filter(isSummary).flatMap((k) => k.children ?? []);
+    const isOpen = (this.env.shown?.(n) ?? (attr(n, 'open') !== undefined && attr(n, 'open') !== 'false' ? 1 : 0)) === 1;
+    const frame = this.rect(bx, by, bw, 0, 0x40ffffff);
+    const mark = this.ops.length;
+    const own: Style = { ...BASE, codes: '§l', color: 0xffe2e6ed };
+    this.ops.push({ kind: 'text', text: isOpen ? '§lv' : '§l>', scale: 1, color: own.color, x: bx + 6, y: by + 6, w: 6, h: LINE });
+    let cy = this.flow(say.length ? this.inline(say, own, bw - 22) : this.wordsOf('Details', own), bx + 16, by + 6, bw - 22, 0, new Floats()).y;
+    // Under the words, so that a link among them can still be clicked.
+    this.ops.splice(mark, 0, { kind: 'button', of: n, to: isOpen ? 0 : 1, x: bx + 1, y: by + 1, w: bw - 2, h: cy - by + 1 });
+    if (isOpen || this.env.all) {
+      const fl2 = new Floats();
+      cy = fl2.bottom(this.blocks(kids.filter((k) => !isSummary(k)), bx + 6, cy + 4, bw - 12, { ...st, align: 0 }, fl2, 4).y);
+    }
+    const h = (frame.h = cy + 6 - by);
+    this.rect(bx, by, bw, 1, BORDER);
+    this.rect(bx, by + h - 1, bw, 1, BORDER);
+    this.rect(bx, by + 1, 1, h - 2, BORDER);
+    this.rect(bx + bw - 1, by + 1, 1, h - 2, BORDER);
+    return { y: by + h, used: bw };
+  }
+
+  private clip(s: string, w: number) {
+    if (this.env.width(s) <= w) return s;
+    while (s && this.env.width(s + '...') > w) s = s.slice(0, -1);
+    return s + '...';
+  }
+
+  /** The pages in a category under their first letters, in columns (LytCategoryIndex). */
+  private category(n: GuideNode, x: number, y: number, w: number, fl: Floats): { y: number; used: number } {
+    const got = this.env.category(attr(n, 'name') ?? '');
+    if (!got.length) return this.note('No pages are in this list.', x, y, w);
+    const [bx, by, bw] = this.beside(y, x, w, 200, fl);
+    const groups: { letter: string; pages: PageEntry[] }[] = [];
+    for (const { page, by: key } of got) {
+      const letter = /^\d/.test(key) ? '0-9' : /^\p{L}/u.test(key) ? key[0].toUpperCase() : '#';
+      if (groups.at(-1)?.letter !== letter) groups.push({ letter, pages: [] });
+      groups.at(-1)!.pages.push(page);
+    }
+    const ROW = 20, GAP_X = 10;
+    const cols = Math.max(1, Math.min(num(n, 'rows') ?? 3, Math.floor((bw + GAP_X) / (110 + GAP_X))));
+    const cw = Math.floor((bw - 4 - GAP_X * (cols - 1)) / cols);
+    const tall = groups.map((g) => (g.pages.length + 1) * ROW);
+    /** Which column each group is in when none is taller than `max`. */
+    const fill = (max: number) => {
+      let c = 0, h = 0;
+      return tall.map((t) => {
+        if (h && h + t > max) [c, h] = [c + 1, 0];
+        h += t;
+        return c;
+      });
+    };
+    let max = Math.max(...tall);
+    while (fill(max).at(-1)! >= cols) max += ROW;
+    const ends: number[] = Array(cols).fill(by + 6);
+    fill(max).forEach((c, i) => {
+      const gx = bx + 2 + c * (cw + GAP_X);
+      const letter = `§l${groups[i].letter}`;
+      this.ops.push({ kind: 'text', text: letter, scale: 1.3, color: 0xffffffff, x: gx, y: ends[c] + 4, w: this.env.width(letter) * 1.3, h: 13 });
+      ends[c] += ROW;
+      for (const p of groups[i].pages) {
+        const link = { page: p.id };
+        let tx = gx + 9;
+        this.rect(gx, ends[c] + 8, 3, 3, 0xffffffff);
+        if (p.icon) {
+          this.ops.push({ kind: 'item', key: p.icon, x: tx, y: ends[c] + 2, w: 16, h: 16, link });
+          tx += 20;
+        }
+        const full = titleOf(p), text = this.clip(full, gx + cw - tx);
+        this.ops.push({ kind: 'text', text, scale: 1, color: LINK, x: tx, y: ends[c] + 5, w: this.env.width(text), h: LINE, link, tip: text === full ? undefined : [full] });
+        ends[c] += ROW;
+      }
+    });
+    return { y: Math.max(...ends) + 6, used: bw };
   }
 
   private list(n: GuideNode, x: number, y: number, w: number, st: Style, fl: Floats): { y: number; used: number } {
@@ -717,7 +921,7 @@ class Layout {
     let cy = by + 6;
     if (title) cy = this.flow(this.wordsOf(title, { ...BASE, codes: '§l', color: accent }), bx + 9, cy, bw - 15, 0, new Floats()).y + 2;
     const own = new Floats();
-    const r = this.blocks(this.unfold(kids), bx + 9, cy, bw - 15, { ...st, align: 0 }, own, 4);
+    const r = this.blocks(kids, bx + 9, cy, bw - 15, { ...st, align: 0 }, own, 4);
     back.h = side.h = Math.max(own.bottom(r.y), cy) + 5 - by;
     return { y: by + back.h, used: bw };
   }
@@ -752,15 +956,8 @@ class Layout {
     return { y: by + border.h, used: bw };
   }
 
-  /** Reads tags back out of the code blocks among a container's children. */
-  private unfold(kids: GuideNode[]): GuideNode[] {
-    return kids.flatMap((k) => (k.name === 'pre' && attr(k, 'lang') === undefined ? (parseTags(plain(k)) ?? [k]) : [k]));
-  }
-
   private column(n: GuideNode, x: number, y: number, w: number, st: Style, fl: Floats): { y: number; used: number } {
-    let kids = this.unfold(n.children ?? []);
-    const title = n.name === 'details' ? kids.filter((k) => k.name === 'summary').map(plain).join(' ') : n.name === 'Column' ? '' : (attr(n, 'title') ?? '');
-    if (title) kids = [{ name: 'p', children: [{ name: 'strong', type: 'mdxJsxTextElement', children: [{ value: title }] }] }, ...kids];
+    const kids = n.children ?? [];
     const cw = Math.min(w, num(n, 'width') ?? w);
     const align = attr(n, 'align');
     const float = attr(n, 'wrap') === 'square' && w - cw >= MIN_BESIDE;
@@ -788,10 +985,10 @@ class Layout {
   /** Children side by side, wrapping to more rows. */
   private row(n: GuideNode, x: number, y: number, w: number, st: Style, fl: Floats): { y: number; used: number } {
     const [bx, by, bw] = this.beside(y, x, w, 140, fl);
-    const kids = this.unfold(n.children ?? []).filter((k) => k.value === undefined || k.value.trim());
+    const kids = (n.children ?? []).filter((k) => k.value === undefined || k.value.trim());
     const gap = Math.max(0, num(n, 'gap') ?? GAP);
     // Text would take the whole width: columns share it while that leaves them readable.
-    const wide = kids.filter((k) => /^(Column|p|ul|ol|table|blockquote|ContentTabs)$/.test(k.name ?? '') && num(k, 'width') === undefined).length;
+    const wide = kids.filter((k) => /^(Column|p|ul|ol|table|blockquote|ContentTabs|details)$/.test(k.name ?? '') && num(k, 'width') === undefined).length;
     const each = Math.floor((bw - gap * (kids.length - 1)) / Math.max(1, kids.length));
     const share = wide && each >= 120 ? each : bw;
     const boxes = kids.map((k) =>
@@ -901,7 +1098,12 @@ class Layout {
     if (widths.some((v, i) => v < min[i])) {
       const need = min.reduce((a, b) => a + b, 0);
       const more = natural.reduce((a, b, i) => a + b - min[i], 0);
-      widths = need >= tw ? min.map((v) => (v * tw) / need) : min.map((v, i) => v + (tw - need) * (more ? (natural[i] - v) / more : 1 / cols));
+      // With too little room the widest columns give way first.
+      let cap = Math.max(...min);
+      while (cap > 8 && min.reduce((a, b) => a + Math.min(b, cap), 0) > tw) cap--;
+      const cut = min.map((v) => Math.min(v, cap));
+      const left = cut.reduce((a, b) => a + b, 0);
+      widths = need >= tw ? cut.map((v) => (v * tw) / left) : min.map((v, i) => v + (tw - need) * (more ? (natural[i] - v) / more : 1 / cols));
     }
     const at = [0];
     let sum = 0;
@@ -913,7 +1115,7 @@ class Layout {
       const cw = Math.max(4, at[c.col + c.cs] - at[c.col] - PAD * 2);
       c.box = this.apart(() => {
         const own = new Floats();
-        const r = this.blocks(this.unfold(c.node.children ?? []), 0, 0, cw, c.st, own, 2);
+        const r = this.blocks(c.node.children ?? [], 0, 0, cw, c.st, own, 2);
         return { y: own.bottom(r.y), used: r.used };
       });
       if (c.rs === 1) heights[c.row] = Math.max(heights[c.row], c.box.h + PAD * 2);
@@ -962,4 +1164,23 @@ export function keepPlace(was: PageLayout, now: PageLayout, top: number): number
   let best = -1;
   for (let i = 0; i < a.length; i++) if (best < 0 || Math.abs(a[i].y - top) < Math.abs(a[best].y - top)) best = i;
   return best < 0 ? top : top + b[best].y - a[best].y;
+}
+
+/** Where the page has to be scrolled to for the tabs or details `of` to stay under the mouse once clicked. */
+export function keepButton(was: PageLayout, now: PageLayout, of: GuideNode, top: number): number {
+  const at = (l: PageLayout) => l.ops.find((o) => o.kind === 'button' && o.of === of)?.y;
+  return top + (at(now) ?? 0) - (at(was) ?? 0);
+}
+
+/** What has to be opened for a heading in closed tabs or details to show; null when the page has none by this name. */
+export function reveal(nodes: readonly GuideNode[], name: string): [GuideNode, number][] | null {
+  for (const n of nodes) {
+    if ((HEADINGS[n.name ?? ''] && slug(plain(n)) === name) || (n.name === 'a' && slug(attr(n, 'name') ?? '') === name)) return [];
+    const parts = n.name === 'ContentTabs' ? tabsOf(n).map((t) => t.children) : [n.children];
+    for (let i = 0; i < parts.length; i++) {
+      const got = reveal(parts[i] ?? [], name);
+      if (got) return n.name === 'ContentTabs' ? [[n, i], ...got] : n.name === 'details' ? [[n, 1], ...got] : got;
+    }
+  }
+  return null;
 }

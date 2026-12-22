@@ -2,8 +2,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { argsOf, ancestors, guideRoute, idOf, itemKeyOf, navTree, parseTags, resolveLink, slug, type GuideIndex, type GuideNode } from '../src/guide/model.ts';
-import { keepPlace, layoutPage, type Env, type Op, type Recipes } from '../src/guide/layout.ts';
+import { argsOf, ancestors, categoryPages, guideRoute, idOf, itemKeyOf, navTree, parseTags, resolveLink, slug, type GuideIndex, type GuideNode } from '../src/guide/model.ts';
+import { keepButton, keepPlace, layoutPage, reveal, type Env, type Op, type Recipes } from '../src/guide/layout.ts';
+import { chartOf, parseDomain, parseFunction } from '../src/guide/charts.ts';
+import { expandPage, pictureOf, summaryOf, templateOf } from '../src/guide/expand.ts';
 import { clickOf, ItemPages, itemId, listOf, questIdOf, questPages, targetOf } from '../src/guide/lookup.ts';
 import { filterHandlers, filterOf, findRecipes, isItem, itemRef, MAX_SHOWN, queryOf, type Listed, type Parts, type Source } from '../src/guide/recipes.ts';
 
@@ -63,7 +65,8 @@ const env: Env = {
   convert: (s) => s,
   page: 'gregtech:multiblocks/a.md',
   entry: (id) => nav.byId.get(id),
-  children: (id) => nav.children.get(id) ?? [],
+  children: (id) => (id === undefined ? nav.roots : nav.children.get(id)) ?? [],
+  category: () => [],
   itemName: () => undefined,
   itemPage: (key) => ({ 'x:paged': { page: 'gregtech:b.md' }, 'x:here': { page: 'gregtech:multiblocks/a.md' } })[key] ?? null,
   quest: (id) => (id === 'RLJR8nFySzSaZLeCRsabDg==' ? { name: 'Steam', tip: ['Steam'] } : null),
@@ -296,4 +299,142 @@ test('recipes are laid out in columns, scaled down to a narrow page, and never l
   const was = at(null, 400), now = at({ boxes, more: false }, 400);
   const y = (l: { ops: Op[] }) => l.ops.find((o) => o.kind === 'text' && o.text === 'after')!.y;
   assert.equal(keepPlace(was, now, y(was) - 3), y(now) - 3);
+});
+
+// ---------------------------------------------------------------- tabs, details, formulas, lists, charts
+
+const buttons = (ops: Op[]) => ops.flatMap((o) => (o.kind === 'button' ? [o] : []));
+
+test('one tab shows at a time, and picking one leaves its header where it was', () => {
+  const tabs = el('ContentTabs', [el('Tab', [el('p', [t('first')])], { title: 'One' }), el('Tab', [el('h2', [t('Deep Down')])], { title: 'Two' })]);
+  const tree = [el('p', [t('above')]), tabs];
+  const at = (shown?: number, all = false) => layoutPage(tree, [], 200, { ...env, all, shown: () => shown });
+  assert.deepEqual(texts(at().ops), ['above', 'One', 'Two', 'first']);
+  assert.deepEqual(texts(at(1).ops), ['above', 'One', 'Two', 'Deep Down']);
+  assert.equal(texts(at(0, true).ops).length, 5);
+  assert.deepEqual(buttons(at().ops).map((b) => [b.of === tabs, b.to]), [[true, 0], [true, 1]]);
+  assert.equal(keepButton(at(), at(1), tabs, 7), 7);
+  const other = layoutPage([{ ...tabs, attributes: [{ name: 'default', value: 'Two' }] }], [], 200, env).ops;
+  assert.ok(texts(other).includes('Deep Down'));
+  // A link to a heading in a tab that isn't shown opens it.
+  const details = el('details', [el('summary', [t('More')]), tabs]);
+  assert.deepEqual(reveal([details], 'deep-down'), [[details, 1], [tabs, 1]]);
+  assert.equal(reveal([details], 'nowhere'), null);
+});
+
+test('details open and close by the line with their summary', () => {
+  const d = (attrs = {}) => el('details', [el('summary', [t('More')]), el('p', [t('inside')])], attrs);
+  const at = (n: GuideNode, shown?: number) => layoutPage([n], [], 200, { ...env, shown: () => shown }).ops;
+  assert.deepEqual(texts(at(d())), ['§l>', '§lMore']);
+  assert.deepEqual(texts(at(d({ open: 'true' }))), ['§lv', '§lMore', 'inside']);
+  assert.deepEqual(texts(at(d({ open: 'true' }), 0)), ['§l>', '§lMore']);
+  assert.deepEqual(buttons([...at(d()), ...at(d(), 1)]).map((b) => b.to), [1, 0]);
+});
+
+test('formulas in text are found, and prices are left alone', () => {
+  const pi = { src: 'latex/a.png', width: 28, height: 42, depth: 14, referenceHeight: 28 };
+  const [p, code] = expandPage([el('p', [t('costs $5 or $$ x $$, then $$y$$.')]), el('pre', [t('$$x$$')])], () => undefined, { x: pi });
+  assert.deepEqual(p.children!.map((c) => c.value ?? [c.name, c.latex?.src]), ['costs $5 or ', ['Latex', 'latex/a.png'], ', then ', ['Latex', undefined], '.']);
+  assert.equal(code.children![0].value, '$$x$$');
+  const { ops } = layoutPage([p], [], 400, env);
+  const pic = ops.find((o) => o.kind === 'pic')!, text = ops.find((o) => o.kind === 'text')!;
+  // It stands where the letters do, 8 below their top.
+  assert.deepEqual([pic.w, pic.h, pic.y + pic.h - 5], [10, 15, text.y + 8]);
+  assert.ok(texts(ops).includes('§oy'));
+  const alone = layoutPage([{ ...p, children: [p.children![1]] }], [], 400, env).ops[0];
+  assert.deepEqual([alone.x, alone.y], [195, 4]);
+});
+
+test('a formula or tooltip with tags in it shows them in its tooltip only', () => {
+  const tip = el('Tooltip', [el('p', [t('see '), el('strong', [t('this')], {}, true)])], { label: 'word' }, true);
+  const { ops } = layoutPage([el('p', [tip])], [], 200, env);
+  assert.deepEqual(texts(ops), ['§nword']);
+  assert.deepEqual(texts(ops[0].card!.ops), ['see ', '§lthis']);
+  assert.deepEqual(layoutPage([el('p', [el('Tooltip', [t('plain')], { label: 'word' }, true)])], [], 200, env).ops[0].tip, ['plain']);
+});
+
+test('templates are put in with what they are given', () => {
+  const template = [
+    el('NoInclude', [el('p', [t('about')])]),
+    el('p', [t('Hi '), el('Param', [], { name: 'who', default: 'you' }, true)]),
+    el('If', [el('p', [t('yes')]), el('Else', [el('p', [t('no')])])], { test: 'extra' }),
+    el('ItemImage', [], { id: '<Param name="item" />' }),
+  ];
+  const use = (attrs: Record<string, string>) => expandPage([el('Template', [], { name: 'hello_there', ...attrs })], (name) => (name === 'Hello there' ? template : undefined));
+  const say = (n: GuideNode[]): string => n.map((c) => c.value ?? say(c.children ?? [])).join('');
+  assert.equal(say(use({})), 'Hi youno');
+  const got = use({ who: 'me', extra: '1', item: 'x:y' });
+  assert.equal(say(got), 'Hi meyes');
+  assert.equal(got.at(-1)!.attributes![0].value, 'x:y');
+  assert.match(say(expandPage([el('Template', [], { name: 'gone' })], () => undefined)), /Unknown template: gone/);
+  assert.deepEqual([templateOf('g:templates/hello_there.md'), templateOf('g:index.md')], ['Hello there', null]);
+});
+
+test('tags and tables left as code in a container are read back', () => {
+  const [tab, code] = expandPage([el('Tab', [el('pre', [t('| A | B |\n| - | - |\n| <ItemLink id="x:y" /> | 2 |')])]), el('pre', [t('<Row />')])], () => undefined);
+  assert.equal(tab.children![0].name, 'table');
+  assert.equal(tab.children![0].children![1].children![0].children![0].name, 'ItemLink');
+  assert.equal(code.name, 'pre');
+});
+
+test('a category lists its pages under their letters', () => {
+  const pages = [page('a:one.md', { title: 'Zinc', categories: ['Ores|Alpha'] }), page('a:two.md', { title: 'Beta', categories: ['ores'] }), page('a:three.md', { title: '3D', categories: ['ores'] }), page('a:four.md')];
+  const list = categoryPages(pages, 'Ores');
+  assert.deepEqual(list.map((e) => e.page.id), ['a:three.md', 'a:one.md', 'a:two.md']);
+  const at = (w: number) => layoutPage([el('Category', [], { name: 'Ores' })], [], w, { ...env, category: (n) => categoryPages(pages, n) }).ops;
+  assert.deepEqual(texts(at(200)), ['§l0-9', '3D', '§lA', 'Zinc', '§lB', 'Beta']);
+  assert.ok(new Set(at(600).filter((o) => o.link).map((o) => o.x)).size === 3);
+  assert.match(texts(layoutPage([el('Category', [], { name: 'none' })], [], 300, env).ops).join(' '), /No pages/);
+});
+
+test('pages that can only show a note do', () => {
+  const said = (n: GuideNode) => texts(layoutPage([n], [], 400, env).ops).join('|');
+  assert.match(said(el('Mermaid', [t('graph TD\nA-->B')])), /can't draw.*graph TD\|A-->B/);
+  assert.match(said(el('PieChart', [], { title: 'Pie' })), /Chart: Pie/);
+  assert.match(said(el('Special')), /only in the game/);
+});
+
+test('functions are read as GuideNH reads them', () => {
+  const at = (s: string, x = 2) => Math.round(parseFunction(s)(x) * 1000) / 1000;
+  for (const [s, v] of [
+    ['x^2', 4], ['y = 4.2 + 0.5x', 5.2], ['-x^2', -4], ['2^3^2', 512], ['2(x+1)', 6], ['|x-5|', 3], ['3!', 6], ['x²', 4], ['sqrt(16)/x', 2],
+    ['1.5*e^((-0.005)/x)*100', 149.625], ['2pi', 6.283], ['max(x, 7)', 7], ['√16', 4], ['5%3', 2], ['1e-1x', 0.2],
+  ] as const) assert.equal(at(s), v, s);
+  for (const bad of ['', 'x +', 'foo(x)', 'constructor(x)', '(x', 'alert', 'max(x)']) assert.ok(Number.isNaN(at(bad)), bad);
+  const inside = parseDomain('0..5, y<3');
+  assert.deepEqual([inside(1, 1), inside(6, 1), inside(1, 4), parseDomain('nonsense')(9, 9)], [true, false, false, true]);
+});
+
+test('charts keep to their page, and say what is under the mouse', () => {
+  const graph = el('FunctionGraph', [el('Plot', [], { expr: 'x', label: 'Same' }), el('Plot', [], { expr: '1/(x-5)' }), el('Point', [], { plot: '0', atX: '5' })], { title: 'A title too long for a phone\'s screen', xRange: '0..10' });
+  const line = el('LineChart', [el('Series', [], { name: 'S', data: '1,5,3' })], { categories: 'a,b,c', title: 'T' });
+  const column = el('ColumnChart', [el('Series', [], { name: 'S', data: '1,-5' })], { categories: 'a,b' });
+  const scatter = el('ScatterChart', [el('Series', [], { points: '1:2, 3:4, bad' })]);
+  for (const n of [graph, line, column, scatter, el('LineChart'), el('FunctionGraph'), el('LineChart', [el('Series', [], { data: 'x' })], { width: '10' })]) {
+    for (const w of [30, 200, 420]) {
+      const c = chartOf(n, w, env);
+      assert.ok(c.w <= w);
+      for (const o of c.ops) assert.ok([o.x, o.y, o.w, o.h].every(Number.isFinite) && (w < 200 || (o.x >= -1 && o.x + o.w <= w + 1)), JSON.stringify(o));
+    }
+  }
+  const find = (n: GuideNode) => {
+    const c = chartOf(n, 320, env), out = new Set<string>();
+    for (let y = 0; y < c.h; y += 2) for (let x = 0; x < c.w; x += 2) out.add(c.at(x, y)?.tip.join('|') ?? '');
+    return [...out];
+  };
+  assert.deepEqual(find(line).sort(), ['', 'S|a|y: 1', 'S|b|y: 5', 'S|c|y: 3']);
+  assert.deepEqual(find(column).sort(), ['', 'S|a|y: 1', 'S|b|y: -5']);
+  assert.ok(find(scatter).includes('x: 3|y: 4'));
+  const on = find(graph);
+  assert.ok(on.includes('Point|(5, 5)') && on.some((s) => /^Same\|y = x\|x = /.test(s)));
+});
+
+test('a link preview gets the start of the text and the first real picture', () => {
+  const tree = [el('h1', [t('Title')]), el('p', [t('The &cbig&r '), { ...el('ItemLink', [], {}, true), ref: { name: 'Freezer' } }, t(' .')]), el('p', [t('word '.repeat(80))])];
+  const said = summaryOf(tree);
+  assert.match(said, /^The big Freezer\. word word/);
+  assert.ok(said.length <= 203 && said.endsWith('word...'));
+  const pic = (w: number): GuideNode => ({ name: 'img', asset: `img/${w}.webp`, assetSize: [w, 100] });
+  assert.equal(pictureOf([el('p', [pic(16), pic(400)])])!.asset, 'img/400.webp');
+  assert.equal(pictureOf(tree), null);
 });

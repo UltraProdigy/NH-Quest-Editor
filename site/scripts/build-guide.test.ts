@@ -103,7 +103,8 @@ test('build: index, chunks, pictures by content, LaTeX kept, scenes and unused f
   assert.deepEqual(stats.missing, ['assets/gone.png']);
   assert.equal(readdirSync(join(out, 'img')).length, 1);
   assert.equal(readdirSync(join(out, 'latex')).length, 1);
-  assert.equal(stats.files, 4);
+  assert.equal(stats.files, 5);
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'previews.json'), 'utf8')), { 'gregtech:a.md': ['', '', img.asset, 1500, 300], 'gregtech:b.md': ['B', '', img.asset, 1500, 300] });
   rmSync(root, { recursive: true });
 });
 
@@ -115,5 +116,34 @@ test('build: the same input gives the same files', async () => {
   const list = (d: string) => readdirSync(d, { recursive: true }).map(String).sort();
   assert.deepEqual(list(join(root, 'one')), list(join(root, 'two')));
   assert.equal(readFileSync(join(root, 'one', 'index.json'), 'utf8'), readFileSync(join(root, 'two', 'index.json'), 'utf8'));
+  rmSync(root, { recursive: true });
+});
+
+test('build: templates go into the pages that use them, and they and GuideNH\'s own pages are left out', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-guide-'));
+  const src = fixture(root, await png(120, 60), await png(8, 8));
+  const guide = JSON.parse(readFileSync(join(src, 'guide.json'), 'utf8'));
+  const add = (id: string, children: unknown[], more = {}, entry = {}) => {
+    const file = `pages/${id.replace(':', '/')}.json`;
+    mkdirSync(join(src, file, '..'), { recursive: true });
+    writeFileSync(join(src, file), JSON.stringify({ id, frontmatter: {}, tree: { type: 'root', children }, ...more }));
+    guide.pages.push({ id, guide: 'gregtech:guidenh', file, ...entry });
+  };
+  const use = { type: 'mdxJsxFlowElement', name: 'Template', attributes: [{ name: 'name', value: 'pic' }], children: [] };
+  add('gregtech:templates/pic.md', [{ type: 'mdxJsxFlowElement', name: 'img', asset: 'assets/big.png', children: [] }]);
+  add('gregtech:__mediawiki/special/pages.md', []);
+  add('gregtech:c.md', [use, use, { type: 'mdxJsxFlowElement', name: 'p', children: [{ type: 'text', value: 'So $$x$$' }] }],
+    { formulas: { x: { src: '_res/latex/f.png', width: 10, height: 5 } } }, { categories: ['Ores'] });
+  writeFileSync(join(src, 'guide.json'), JSON.stringify(guide));
+  const out = join(root, 'out');
+  const stats = await buildGuide(src, out);
+  const index = JSON.parse(readFileSync(join(out, 'index.json'), 'utf8'));
+  assert.deepEqual(index.pages.map((p: { id: string }) => p.id), ['gregtech:a.md', 'gregtech:b.md', 'gregtech:c.md']);
+  assert.deepEqual([stats.pages, index.guides[0].pages, index.pages[2].categories], [3, 3, ['Ores']]);
+  const [one, two, p] = JSON.parse(readFileSync(join(out, index.chunks[0]), 'utf8')).pages['gregtech:c.md'].tree.children;
+  assert.match(one.asset, /^img\//);
+  assert.equal(two.asset, one.asset);
+  assert.match(p.children[1].latex.src, /^latex\//);
+  assert.deepEqual(stats.missing, ['assets/gone.png']);
   rmSync(root, { recursive: true });
 });

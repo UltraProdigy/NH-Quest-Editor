@@ -14,8 +14,8 @@ import { handlerList, itemIndexOf, itemTooltipLines, questTab, shiftSlot } from 
 import { drawMultilineTip, hotkeyLines, LINESPACE } from '../nei/draw.ts';
 import { bookmarkHotkeys } from '../nei/itemPanel.ts';
 import { openLookup } from '../nei/recipeScreen.ts';
-import { keepPlace, layoutPage, type Env, type PageLayout } from './layout.ts';
-import { ancestors, argsOf, guideRoute, idOf, titleOf, type GuideLink, type GuideNode, type GuidePage, type PageEntry } from './model.ts';
+import { keepButton, keepPlace, layoutPage, reveal, type Box, type Env, type Op, type PageLayout } from './layout.ts';
+import { ancestors, argsOf, categoryPages, guideRoute, idOf, titleOf, type GuideLink, type GuideNode, type GuidePage, type PageEntry } from './model.ts';
 import { clickOf, listOf } from './lookup.ts';
 import { lookUp, recipesOf } from './recipeData.ts';
 import { cycles, drawRecipeBox, inRecipe, stackTip, type Over } from './recipeBox.ts';
@@ -33,6 +33,9 @@ const PACK_URL = 'https://github.com/GTNewHorizons/GTNH-Guide-Pack';
 
 /** The list as it was left: which pages show their children, how far it is scrolled, and whether it is open beside the page. */
 const nav = { expanded: new Set<string>(), scroll: 0, open: true };
+
+/** The tabs picked, and the details opened (1) or closed (0), for as long as their page is loaded. */
+const picked = new WeakMap<GuideNode, number>();
 
 const widths = new Map<string, number>();
 /** An escaped & measures nothing in the font's own rule but is drawn, so it counts as another 6-pixel character. */
@@ -67,6 +70,72 @@ function drawItem(gfx: Gfx, key: string, x: number, y: number, size: number) {
   drawItemKey(gfx, neiKey(key), x, y, size);
   gfx.base = base;
 }
+
+function drawPicture(gfx: Gfx, o: Op & { kind: 'pic' }) {
+  const img = o.src ? image(guideUrl(o.src)) : null;
+  if (!img) {
+    gfx.fill(o.x, o.y, o.w, o.h, 0x20ffffff);
+    return;
+  }
+  // Large pictures ship scaled down.
+  const k = img.naturalWidth / o.natural;
+  const [cx, cy, cw, ch] = o.crop;
+  const g = gfx.g;
+  const smooth = g.imageSmoothingEnabled;
+  // Shrunk pictures would lose lines without it; enlarged pixel art stays sharp.
+  g.imageSmoothingEnabled = o.w * gfx.s < cw * k;
+  g.imageSmoothingQuality = 'high';
+  gfx.image(img, cx * k, cy * k, cw * k, ch * k, o.x, o.y, o.w, o.h, o.tint);
+  g.imageSmoothingEnabled = smooth;
+}
+
+const css = (c: number) => `rgba(${(c >>> 16) & 255},${(c >>> 8) & 255},${c & 255},${(c >>> 24) / 255})`;
+
+/** Draws one of a page's things; mx, my are where the page's things are placed. */
+function drawOp(gfx: Gfx, o: Op, mx: number, my: number, over?: GuideLink) {
+  if (o.kind === 'text') {
+    gfx.push();
+    gfx.translate(o.x, o.y);
+    gfx.scale(o.scale);
+    drawString(gfx, o.text, 0, 1, o.color);
+    gfx.pop();
+    if (over && o.link === over) gfx.fill(o.x, o.y + o.h - 1, o.w, 1, o.color);
+  } else if (o.kind === 'rect') gfx.fill(o.x, o.y, o.w, o.h, o.color);
+  else if (o.kind === 'item') drawItem(gfx, o.key, o.x, o.y, o.w);
+  else if (o.kind === 'pic') drawPicture(gfx, o);
+  else if (o.kind === 'recipe') drawRecipeBox(gfx, o, mx, my);
+  else if (o.kind === 'button') {
+    if (mx >= o.x && mx < o.x + o.w && my >= o.y && my < o.y + o.h) gfx.fill(o.x, o.y, o.w, o.h, 0x20ffffff);
+  } else if (o.kind === 'line' || o.kind === 'dot') {
+    const g = gfx.g;
+    const X = (x: number) => gfx.ox + (o.x + x) * gfx.s, Y = (y: number) => gfx.oy + (o.y + y) * gfx.s;
+    g.beginPath();
+    if (o.kind === 'dot') {
+      g.arc(X(o.w / 2), Y(o.h / 2), (o.w / 2) * gfx.s, 0, Math.PI * 2);
+      g.fillStyle = css(o.color);
+      g.fill();
+      return;
+    }
+    g.save();
+    for (let i = 0; i < o.pts.length; i += 2) g.lineTo(X(o.pts[i]), Y(o.pts[i + 1]));
+    g.lineWidth = o.thick * gfx.s;
+    g.lineJoin = 'round';
+    g.strokeStyle = css(o.color);
+    g.stroke();
+    g.restore();
+  }
+}
+
+/** A tooltip made of tags. */
+const cardLine = (card: Box): TipLine => ({
+  width: card.w, height: card.h,
+  draw(gfx, x, y) {
+    gfx.push();
+    gfx.translate(x, y);
+    for (const o of card.ops) drawOp(gfx, o, -1, -1);
+    gfx.pop();
+  },
+});
 
 class Fill extends BasePanel {
   private color: number;
@@ -145,7 +214,7 @@ class DocPanel extends BasePanel {
   private at(mx: number, my: number): Over | null {
     const x = mx - PAD, y = my - PAD;
     let hit: Over | null = null;
-    for (const o of this.layout.ops) if ((o.link || o.tip || o.item || o.kind === 'recipe') && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) hit = o;
+    for (const o of this.layout.ops) if ((o.link || o.tip || o.card || o.item || o.kind === 'recipe' || o.kind === 'button' || o.kind === 'chart') && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) hit = o;
     return hit?.kind === 'recipe' ? inRecipe(hit, x, y) : hit;
   }
 
@@ -162,43 +231,19 @@ class DocPanel extends BasePanel {
   draw(gfx: Gfx, mx: number, my: number) {
     const { top, bottom } = this.view();
     this.load(top, bottom);
-    const over = this.at(mx, my)?.link;
+    const at = this.at(mx, my);
+    const over = at?.link;
     gfx.push();
     gfx.translate(PAD, PAD);
     for (const o of this.layout.ops) {
       if (o.y + o.h < top - PAD - 16 || o.y > bottom) continue;
-      if (o.kind === 'text') {
-        gfx.push();
-        gfx.translate(o.x, o.y);
-        gfx.scale(o.scale);
-        drawString(gfx, o.text, 0, 1, o.color);
-        gfx.pop();
-        if (over && o.link === over) gfx.fill(o.x, o.y + o.h - 1, o.w, 1, o.color);
-      } else if (o.kind === 'rect') gfx.fill(o.x, o.y, o.w, o.h, o.color);
-      else if (o.kind === 'item') {
-        drawItem(gfx, o.key, o.x, o.y, o.w);
-      } else if (o.kind === 'pic') this.picture(gfx, o);
-      else if (o.kind === 'recipe') drawRecipeBox(gfx, o, mx - PAD, my - PAD);
+      drawOp(gfx, o, mx - PAD, my - PAD, over);
+    }
+    if (at?.kind === 'chart') {
+      gfx.translate(at.x, at.y);
+      for (const o of at.chart.at(mx - PAD - at.x, my - PAD - at.y)?.ops ?? []) drawOp(gfx, o, -1, -1);
     }
     gfx.pop();
-  }
-
-  private picture(gfx: Gfx, o: Over & { kind: 'pic' }) {
-    const img = o.src ? image(guideUrl(o.src)) : null;
-    if (!img) {
-      gfx.fill(o.x, o.y, o.w, o.h, 0x20ffffff);
-      return;
-    }
-    // Large pictures ship scaled down.
-    const k = img.naturalWidth / o.natural;
-    const [cx, cy, cw, ch] = o.crop;
-    const g = gfx.g;
-    const smooth = g.imageSmoothingEnabled;
-    // Shrunk pictures would lose lines without it; enlarged pixel art stays sharp.
-    g.imageSmoothingEnabled = o.w * gfx.s < cw * k;
-    g.imageSmoothingQuality = 'high';
-    gfx.image(img, cx * k, cy * k, cw * k, ch * k, o.x, o.y, o.w, o.h);
-    g.imageSmoothingEnabled = smooth;
   }
 
   mouseDown(mx: number, my: number, b: number) {
@@ -223,7 +268,9 @@ class DocPanel extends BasePanel {
     return true;
   }
   tooltip(mx: number, my: number): Tooltip {
-    return this.hover(this.at(mx, my));
+    const o = this.at(mx, my);
+    const tip = o?.kind === 'chart' ? o.chart.at(mx - PAD - o.x, my - PAD - o.y)?.tip : undefined;
+    return this.hover(o && tip ? { ...o, tip } : o);
   }
 }
 
@@ -486,7 +533,8 @@ export class GuideScreen extends Screen {
       convert: convertAmpersands,
       page: this.id ?? ':',
       entry: (id) => g?.byId.get(id),
-      children: (id) => g?.children.get(id) ?? [],
+      children: (id) => (id === undefined ? g?.roots : g?.children.get(id)) ?? [],
+      category: (name) => categoryPages(g?.index.pages ?? [], name),
       itemName: neiName,
       itemPage: (key) => (g ? itemPage(g, key) : null),
       quest: (id) => {
@@ -494,6 +542,7 @@ export class GuideScreen extends Screen {
         return name === null ? null : { name: stripFormatting(name), tip: textLinks.tooltip({ start: 0, end: 0, quest: id }) ?? [] };
       },
       recipes: recipesOf,
+      shown: (n) => picked.get(n),
     };
     const footer = g ? credits(g, this.page) : [];
     let out: PageLayout;
@@ -536,7 +585,7 @@ export class GuideScreen extends Screen {
     this.root.add(bar);
     doc.setZoom(z);
     const view = (c: CanvasScrolling) => () => ({ top: c.window.ry, bottom: c.window.ry + c.window.rh });
-    this.panel = doc.add(new DocPanel(new Rect(0, 0, cw, height), layout, view(doc), (o, b) => this.click(o, b), (o) => this.hovering(o), () => this.recipesCame()));
+    this.panel = doc.add(new DocPanel(new Rect(0, 0, cw, height), layout, view(doc), (o, b) => this.click(o, b), (o) => this.hovering(o), () => this.layAgain()));
     this.doc = doc;
     this.bar = bar;
     this.docHeight = height;
@@ -596,14 +645,14 @@ export class GuideScreen extends Screen {
   }
   private shownIn: string | null = null;
 
-  /** Lays the page out again with the recipes that loaded, in place: a flick goes on, and what is in view stays there. */
-  private recipesCame() {
+  /** Lays the page out again in place, with recipes that loaded or tabs that changed: a flick goes on, and `keep` says where what is in view went. */
+  private layAgain(keep = keepPlace) {
     const { doc, panel, bar, laid } = this;
     if (!doc || !panel || !bar || !laid || this.host?.screen !== this) return;
     this.laid = null;
     const out = this.layoutAt(laid.width);
     const top = doc.getScrollY();
-    const y = top > 0 ? keepPlace(laid.out, out, top - PAD) + PAD : 0;
+    const y = keep !== keepPlace || top > 0 ? keep(laid.out, out, top - PAD) + PAD : 0;
     panel.layout = out;
     this.docHeight = (panel.transform as Rect).rh = out.height + PAD * 2;
     bar.fit(doc.transform.h(), this.docHeight * doc.zoom.read());
@@ -617,7 +666,15 @@ export class GuideScreen extends Screen {
   }
 
   private toAnchor(name: string) {
-    const op = this.laid?.out.ops.find((o) => o.kind === 'anchor' && o.name === name);
+    const find = () => this.laid?.out.ops.find((o) => o.kind === 'anchor' && o.name === name);
+    let op = find();
+    if (!op) {
+      const closed = reveal(this.page?.tree.children ?? [], name);
+      if (!closed?.length) return;
+      for (const [n, to] of closed) picked.set(n, to);
+      this.layAgain();
+      op = find();
+    }
     if (op) this.scrollTo(op.y + PAD - 4);
   }
 
@@ -640,6 +697,11 @@ export class GuideScreen extends Screen {
       const { handler, recipe, usage } = o.of;
       if (b === 0) void openLookup(this, neiKey(o.about), usage ? 'usage' : 'recipe', { handler: handlerList()[handler].id, recipe });
       return b === 0;
+    }
+    if (o.kind === 'button' && b === 0) {
+      picked.set(o.of, o.to);
+      this.layAgain((was, now, top) => keepButton(was, now, o.of, top));
+      return true;
     }
     const c = clickOf(o, b);
     if (c && 'link' in c) this.follow(c.link);
@@ -664,6 +726,7 @@ export class GuideScreen extends Screen {
   }
   private hovering(o: Over | null): Tooltip {
     this.over = o;
+    if (o?.card) return [cardLine(o.card)];
     const tip = o?.tip?.filter(Boolean);
     if (!o || !tip?.length) return null;
     const hint = !o.link?.page && this.guidePage(o) ? ['§8Press G to open its guide page'] : [];

@@ -1,6 +1,7 @@
 // Turns the exporter's books/guide/ (GuideNH pages, phase 5b) into the site's guide data: index.json, pages in
 // chunks named by content, pictures re-encoded and scaled down, LaTeX as it is. Scene files (.snbt, ponder .json)
-// aren't shipped until the 3D viewer exists; their nodes keep the name as sceneAsset.
+// aren't shipped until the 3D viewer exists; their nodes keep the name as sceneAsset. Templates are put into the
+// pages that use them, and previews.json has what the Worker says about a page in link previews.
 // Usage: node scripts/build-guide.ts <books/guide dir> <out dir> [--summary]
 
 import { createHash } from 'node:crypto';
@@ -8,6 +9,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { expandPage, isMadeUp, pictureOf, summaryOf, templateOf, type Drawn } from '../src/guide/expand.ts';
+import type { GuideNode } from '../src/guide/model.ts';
 
 export const FORMAT = 'nh-quest-editor.guide.v1';
 /** Pictures wider than this are scaled down: about twice the reader's page width. */
@@ -33,6 +36,7 @@ interface Entry {
   itemKeys?: { item?: string; fluid?: string; name?: string }[];
   bindings?: unknown[];
   items?: string[];
+  categories?: string | string[];
 }
 interface GuideJson {
   format: string;
@@ -159,8 +163,14 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
 
   const sorted = [...guide.pages].sort((a, b) => (a.guide === b.guide ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.guide < b.guide ? -1 : 1));
   const bodies: { entry: Entry; guide: string; body: Node; bytes: number }[] = [];
-  for (const entry of sorted) {
-    const page = JSON.parse(readFileSync(join(src, entry.file), 'utf8')) as Node;
+  const read = (entry: Entry) => JSON.parse(readFileSync(join(src, entry.file), 'utf8')) as Node & { tree?: { children?: GuideNode[] }; formulas?: Drawn };
+  const templates = new Map(sorted.flatMap((e) => (templateOf(e.id) ? [[templateOf(e.id)!, read(e).tree?.children ?? []] as const] : [])));
+  const shown = sorted.filter((e) => !isMadeUp(e.id) && !templateOf(e.id));
+  const previews: Record<string, unknown[]> = {};
+  for (const entry of shown) {
+    const page = read(entry);
+    // A copy, so that no two nodes are the same object.
+    if (page.tree?.children) page.tree = structuredClone({ ...page.tree, children: expandPage(page.tree.children, (name) => templates.get(name), page.formulas) });
     const nodes: Node[] = [];
     eachFileNode(page.tree, (n) => nodes.push(n));
     for (const n of nodes) {
@@ -181,6 +191,9 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
         stats.scenes++;
       }
     }
+    const pic = pictureOf(page.tree?.children ?? []);
+    const text = page.error ? '' : summaryOf(page.tree?.children ?? []);
+    previews[entry.id] = [entry.title ?? '', text, ...(pic ? [pic.asset, ...pic.assetSize!] : [])];
     const body: Node = { frontmatter: page.frontmatter ?? {}, tree: page.tree };
     if (page.error) Object.assign(body, { error: page.error, source: page.source });
     bodies.push({ entry, guide: entry.guide, body, bytes: JSON.stringify(body).length });
@@ -203,7 +216,7 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
     language: guide.language ?? 'en_us',
     license: guide.license ?? 'GTNH-Guide-Pack: CC BY-NC-SA 4.0',
     licenseUrl: LICENSE_URL,
-    guides: guide.guides.map((g) => ({ id: g.id, namespace: g.namespace, pages: g.pages })),
+    guides: guide.guides.map((g) => ({ id: g.id, namespace: g.namespace, pages: shown.filter((e) => e.guide === g.id).length })),
     chunks: chunkNames,
     pages: bodies.map(({ entry: e, body }) => {
       const p: Node = { id: e.id, guide: e.guide, chunk: chunkOf.get(e.id) };
@@ -221,11 +234,13 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
       if (raw.length) p.ids = raw;
       if (e.bindings?.length) p.bindings = e.bindings;
       if (e.items?.length) p.mentions = e.items;
+      if (e.categories?.length) p.categories = [e.categories].flat();
       return p;
     }),
   };
   write('index.json', JSON.stringify(index));
-  stats.pages = sorted.length;
+  write('previews.json', JSON.stringify(previews));
+  stats.pages = shown.length;
   stats.chunks = chunkNames.length;
   return stats;
 }
