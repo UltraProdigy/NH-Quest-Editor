@@ -5,6 +5,7 @@ import { drawHoveringText } from '../gui/screen.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { PanelButton } from '../gui/widgets.ts';
 import { isPhone } from '../phoneMenu.ts';
+import { DARK, type Ink } from './ink.ts';
 
 export function trim(s: string, w: number) {
   if (stringWidth(s) <= w) return s;
@@ -59,8 +60,8 @@ export class Press extends Paint {
 }
 
 /** What a book says in its frame while it has nothing to show, with a button when it can be asked for again. */
-export function addMessage(root: CanvasEmpty, box: Rect, text: string, again?: () => void) {
+export function addMessage(root: CanvasEmpty, box: Rect, text: string, again?: () => void, ink?: Ink) {
   const y = box.ry + Math.floor(box.rh / 2) - 14;
-  root.add(new Paint(box, (gfx) => drawString(gfx, text, box.rx + Math.floor((box.rw - stringWidth(text)) / 2), y, 0xffe6e6ea, true)));
+  root.add(new Paint(box, (gfx) => drawString(gfx, text, box.rx + Math.floor((box.rw - stringWidth(text)) / 2), y, (ink ?? DARK).text, !ink)));
   if (again) root.add(new PanelButton(new Rect(box.rx + Math.floor(box.rw / 2) - 40, y + 14, 80, 16), { text: 'Try again', onClick: again }));
 }

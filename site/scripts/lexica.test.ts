@@ -4,10 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { argsOf, kindOf, placeOf, readBook, searchBook, standIn } from '../src/lexica/model.ts';
-import { bodyFrom, leafAt, leavesOf, missingText, pageText, type Page } from '../src/lexica/pages.ts';
+import { bodyFrom, leafAt, leavesOf, missingText, pageText, paperText, type Page } from '../src/lexica/pages.ts';
 import { categoryColumn, foundRows, heightOf, indexRows, rowAt, type Row } from '../src/lexica/rows.ts';
 import { creditLines, layoutOf, type Box } from '../src/lexica/layout.ts';
-import { categoryHue, categoryPicture, CORNER, drawnCategories, LEAF, MARKS, SIGN } from '../src/lexica/pictures.ts';
+import { categoryHue, HUE, knownCategories, LEAF, MARKS } from '../src/lexica/pictures.ts';
 import type { Screen } from '../src/gui/screen.ts';
 import { siteModules } from './site-modules.ts';
 
@@ -100,7 +100,9 @@ test('texts that are in the data are pages like the others', () => {
   assert.deepEqual(leavesOf(body).map((l) => l.number), [0, 1, 3]);
   assert.equal(missingText(body), '1 page of text is only in the game\'s book.');
   assert.equal(missingText({ pages: [told[0], told[2]] }), '');
-  // The game's dark colours are for light paper; its breaks leave a line empty and end the codes.
+  // On paper the game's own colours; its breaks leave a line empty and end the codes.
+  assert.equal(paperText(told[0].text!), 'One.§r\n\n§4Two§0.');
+  // Its dark colours get lighter ones in a tooltip's dark box.
   assert.equal(pageText(told[0].text!), 'One.§r\n\n§cTwo§r.');
   assert.equal(pageText('a &lb&r & c<br/>§1d<br>'), 'a §lb§r & c§r\n\n§bd');
   assert.equal(pageText('<b>a</b> &amp; b'), '<b>a</b> §amp; b');
@@ -124,13 +126,20 @@ test('the lists\' rows: categories, the tutorial, a line after the priority entr
 test('everything has its place in the frame at any size, and nothing lies over anything else', () => {
   for (const phone of [false, true]) for (const open of [false, true]) for (let W = 240; W <= 1000; W += 20) for (const H of [240, 400, 800]) {
     const l = layoutOf(W, H, { phone, open, cats: 150, foot: () => 23 }), at = `${W}x${H} ${phone} ${open}`;
-    const parts = [l.cats, l.list, l.page, l.bar, l.foot].filter((b): b is Box => !!b);
+    const parts = [l.cats, l.list, l.page, l.bar, l.foot, open ? l.name : null].filter((b): b is Box => !!b);
+    const within = (b: Box, c: Box) => b.x >= c.x && b.x + b.w <= c.x + c.w && b.y >= c.y && b.y + b.h <= c.y + c.h;
     for (const b of parts) {
-      assert.ok(b.w > 100 && b.h >= 20, `${at} ${JSON.stringify(b)}`);
-      assert.ok(b.x >= l.frame.x && b.x + b.w <= l.frame.x + l.frame.w && b.y >= l.frame.y + l.head && b.y + b.h <= l.frame.y + l.frame.h, at);
+      assert.ok(b.w > 100 && b.h >= (b === l.name ? 11 : 18), `${at} ${JSON.stringify(b)}`);
+      // On a leaf, clear of its stitches and of the edges of the pages under it; the credit under the book.
+      if (b !== l.foot) assert.ok(l.leaves.some(({ box, turned }) => within(b, { ...box, x: box.x + (turned ? 14 : 8), w: box.w - 22 })), `${at} ${JSON.stringify(b)}`);
       for (const c of parts) assert.ok(b === c || b.x + b.w <= c.x || c.x + c.w <= b.x || b.y + b.h <= c.y || c.y + c.h <= b.y, at);
     }
-    assert.ok(l.frame.x >= 0 && l.frame.x + l.frame.w <= W && l.frame.y + l.frame.h <= H, at);
+    assert.ok(within(l.frame, { x: 0, y: 0, w: W, h: H }) && (!l.foot || l.foot.y + l.foot.h <= H), at);
+    // Two leaves meet in the middle, their stitches side by side.
+    for (const { box } of l.leaves) assert.ok(within(box, l.frame), at);
+    assert.deepEqual(l.leaves.map((x) => x.turned), l.mode === 'single' ? [false] : [true, false], at);
+    if (l.leaves[1]) assert.equal(l.leaves[0].box.x + l.leaves[0].box.w, l.leaves[1].box.x, at);
+    assert.ok(l.ribbon.x >= 0 && l.ribbon.most > 100, at);
     assert.deepEqual([!!l.cats, !!l.list, !!l.page], l.mode === 'wide' ? [true, true, true] : l.mode === 'pair' ? [false, true, true] : [false, !open, open], at);
     // The credit is there wherever the index is.
     assert.equal(!!l.foot, !!l.list, at);
@@ -151,15 +160,12 @@ test('the credit goes on as many lines as it needs, its link in one piece', () =
   assert.equal(lines(80).length, 1);
 });
 
-test('every category has a picture and a colour of its own', () => {
-  const keys = drawnCategories();
-  assert.equal(keys.length, 11);
-  for (const p of [...keys.map(categoryPicture), SIGN, LEAF]) assert.ok(p.length === 12 && p.every((r) => /^[.#a]{12}$/.test(r)), p.join('\n'));
-  assert.equal(new Set([...keys.map(categoryPicture), SIGN, LEAF]).size, 13);
-  assert.equal(new Set(keys.map(categoryHue)).size, 11);
-  for (const k of ['new', 'constructor']) assert.equal(categoryPicture(k), LEAF);
+test('every category has a colour of its own, and the site\'s own drawings are whole', () => {
+  const keys = knownCategories();
+  assert.deepEqual([keys.length, new Set(keys.map(categoryHue)).size], [11, 11]);
+  for (const k of ['new', 'constructor', null]) assert.equal(categoryHue(k), HUE);
+  assert.ok(LEAF.length === 12 && LEAF.every((r) => /^[.#a]{12}$/.test(r)));
   for (const p of [MARKS.elven, MARKS.relic]) assert.ok(p.length === 7 && p.every((r) => r.length === 7));
-  assert.ok(CORNER.every((r) => r.length === CORNER.length));
 });
 
 // ---------------------------------------------------------------- the screen

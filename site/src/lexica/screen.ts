@@ -11,25 +11,29 @@ import { itemLookup } from '../gui/widgets.ts';
 import { drawMultilineTip } from '../nei/draw.ts';
 import { itemsReady, loadItemKeys, neiName } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
-import { drawArrow } from '../book/draw.ts';
+import { artsReady } from '../book/art.ts';
 import { hitTip, itemKey, useHit } from '../book/items.ts';
 import { LeafPanel, LeafView, leafWidth, PageWheel, type Hit } from '../book/leaf.ts';
 import { addMessage, drawTip, Paint, Press, trim } from '../book/parts.ts';
 import type { Turn } from '../book/recipe.ts';
-import { accentOf, drawBar, drawCategory, drawEntry, drawFrame, drawGround, drawPlate } from './art.ts';
+import { accentOf, arrowsOf, BAR, drawBack, drawBook, drawBow, drawCategory, drawEntry, drawLens, drawRibbon, INK, PAPER, RIBBON_H, RIBBON_INK } from './art.ts';
 import { lexica, loadBody, loadLexica } from './data.ts';
 import { creditLines, layoutOf, type Box, type Layout, type Run } from './layout.ts';
 import { ListView, RowsPanel } from './lists.ts';
-import { argsOf, placeOf, searchBook, type Book, type Entry, type Found, type Place } from './model.ts';
-import { blocksOf, type PageEnv } from './page.ts';
+import { argsOf, placeOf, searchBook, type Book, type Category, type Entry, type Found, type Place } from './model.ts';
+import { blocksOf, lieOf, picturesFor, type PageEnv } from './page.ts';
 import { leafAt, leavesOf, type Body, type Leaf, type Page } from './pages.ts';
 import { categoryColumn, foundRows, indexRows, START, type Row } from './rows.ts';
 
 const NAME = 'Lexica Botania';
-const FAN = 'Unofficial fan site with its own artwork.';
+const FAN = 'Unofficial fan site.';
 const creditOf = (book: Book | null): Run[] => (book?.botania ? [
-  { text: 'Text by' }, { text: book.botania.author, link: book.botania.url }, { text: 'under the' }, { text: book.botania.license, link: book.botania.licenseUrl },
-  { text: 'and by' }, { text: 'addon authors', link: new URL(dataUrl('books/lexica/NOTICE.txt'), location.href).href }, { text: `under theirs, reformatted for the web. ${FAN}` },
+  { text: `Text${book.pictures.lexicon ? ' and art' : ''} by` }, { text: book.botania.author, link: book.botania.url }, { text: 'under the' }, { text: book.botania.license, link: book.botania.licenseUrl },
+  { text: 'and by' }, { text: 'addon authors', link: new URL(dataUrl('books/lexica/NOTICE.txt'), location.href).href }, { text: 'under theirs, adapted for the web.' },
+  ...(book.categories.some((c) => c.pic) ? [
+    { text: 'Category icons by' }, { text: 'Lorc', link: 'https://game-icons.net' }, { text: 'under' }, { text: 'CC BY 3.0', link: 'https://creativecommons.org/licenses/by/3.0/' }, { text: '-' },
+  ] : []),
+  { text: FAN },
 ] : [{ text: 'Botania by Vazkii:' }, { text: 'botaniamod.net', link: 'https://botaniamod.net' }, { text: `- Its addons by their authors. ${FAN}` }]);
 /** Text for reading and rows are larger on phones. */
 const PAGE_ZOOM = 1.6, LIST_ZOOM = 1.5;
@@ -67,6 +71,8 @@ export class LexicaScreen extends Screen {
   private leaves: Leaf[] = leavesOf(null);
   private whole = false;
   private turns = new Map<Page, Turn>();
+  /** The pages whose pictures were waited for. */
+  private waited = new Set<Leaf>();
   private view: LeafView<Leaf> | null = null;
   private list: ListView | null = null;
   private box: Layout | null = null;
@@ -83,6 +89,8 @@ export class LexicaScreen extends Screen {
     this.args = [...args];
     this.start = kept.start;
     this.field.watermark = 'Search entries and items...';
+    this.field.background = false;
+    this.field.colors = { text: INK.text, watermark: INK.dim };
     this.field.text = kept.search;
     this.field.onChange = () => {
       this.typed = this.searching;
@@ -204,10 +212,16 @@ export class LexicaScreen extends Screen {
   /** The categories for the phone's side menu. */
   menuRows(): MenuRow[] {
     if (!this.book) return [];
-    const row = (cat: number | null, key: string | null, name: string): MenuRow => ({
-      name, here: cat === this.place.cat, icon: (gfx, x, y) => drawCategory(gfx, key, x, y, 12), pick: () => this.category(cat),
+    const { book } = this;
+    const row = (cat: number | null, name: string): MenuRow => ({
+      name, here: cat === this.place.cat, pick: () => this.category(cat),
+      icon(gfx, x, y) {
+        // The icons are made for the book's paper; the menu is dark.
+        gfx.fill(x - 2, y - 2, 16, 16, 0xff000000 | PAPER);
+        drawCategory(gfx, book, cat === null ? null : book.categories[cat], x - 1, y - 1, 14);
+      },
     });
-    return [row(null, null, START), ...this.book.categories.map((c, i) => row(i, c.key, c.name))];
+    return [row(null, START), ...book.categories.map((c, i) => row(i, c.name))];
   }
 
   // ---------------------------------------------------------------- building
@@ -219,47 +233,53 @@ export class LexicaScreen extends Screen {
     const credit = (w: number) => creditLines(creditOf(book), w, stringWidth);
     const cats = 32 + Math.max(110, ...(book?.categories ?? []).map((c) => stringWidth(c.name)));
     const box = (this.box = layoutOf(this.width, this.height, { phone, open: !!place.entry, cats, foot: (w) => credit(w).length * 10 + 3 }));
-    const { frame, head } = box;
-    const key = book && place.cat !== null ? book.categories[place.cat].key : null;
-    this.root.add(new Paint(rect(frame), (gfx) => drawFrame(gfx, frame, head, key)));
+    const { frame, leaves } = box;
+    this.root.add(new Paint(rect(frame), (gfx) => drawBook(gfx, book, box)));
     if (!book) {
-      return addMessage(this.root, rect(frame), this.failed ? `The ${NAME} could not load.` : 'Loading...', this.failed ? () => {
+      return addMessage(this.root, rect(leaves[leaves.length - 1].box), this.failed ? `The ${NAME} could not load.` : 'Loading...', this.failed ? () => {
         this.failed = false;
         this.host.refresh();
         void this.load();
-      } : undefined);
+      } : undefined, INK);
     }
-    if (box.foot) this.buildCredit(box.foot, credit(frame.w - 12));
-    if (box.cats) this.buildList('categories', box.cats, 1, categoryColumn(book));
+    const category = place.cat === null ? null : book.categories[place.cat];
+    if (box.foot) this.buildCredit(box.foot, credit(frame.w));
+    if (box.cats) {
+      this.buildList('categories', box.cats, 1, categoryColumn(book));
+      const { x, y, w, h } = box.cats;
+      this.root.add(new Paint(rect(box.cats), (gfx) => gfx.fill(x + w + 1, y + 2, 1, h - 4, INK.line)));
+    }
     if (box.list) this.buildIndex(book, box, box.list, phone);
     if (place.entry && box.page) this.buildPage(book, place.entry, box.page, box.bar!, phone);
-    else if (box.page) this.buildEmpty(box.page, key);
-    this.buildHead(book, box, key, phone);
+    else if (box.page) this.buildEmpty(box.page, category);
+    this.buildHead(book, box, category);
   }
 
-  private buildHead(book: Book, { frame, head, mode, page }: Layout, key: string | null, phone: boolean) {
-    const { entry, cat } = this.place;
+  /** The ribbons: one with the name of the list, or of a page alone, and one over a page beside a list. */
+  private buildHead(book: Book, { mode, ribbon: { x: left, y, most }, name: over }: Layout, category: Category | null) {
+    const { entry } = this.place;
     const alone = mode === 'single' && !!entry;
-    const y = frame.y + Math.floor((head - 12) / 2);
-    let x = frame.x + 9;
     // Where there is no column of categories an arrow leads back to them.
-    if (alone || (mode !== 'wide' && cat !== null)) {
-      const r = new Rect(frame.x + 7, frame.y + 3, phone ? 26 : 20, head - 6);
-      this.root.add(new Press(r, (gfx, mx, my) => drawArrow(gfx, r.rx, r.ry, r.rw, r.rh, false, contains(r, mx, my)), () => this.up(), alone ? 'Back to the list' : 'All categories'));
-      x += r.rw + 4;
-    }
-    const end = page && !alone ? page.x : frame.x + frame.w - 9;
-    const name = trim(alone ? entry!.plain : cat === null ? NAME : book.categories[cat].name, end - x - 18);
-    this.root.add(new Paint(new Rect(x, frame.y, end - x, head), (gfx) => {
-      if (alone) drawEntry(gfx, entry!, key!, x, y, 12);
-      else drawCategory(gfx, key, x, y, 12);
-      drawString(gfx, name, x + 17, y + 2, 0xffffffff, true);
+    const back = alone || (mode !== 'wide' && category !== null);
+    const x = left + (back ? 32 : 11), POINT = 14;
+    const name = trim(alone ? entry!.plain : category?.name ?? NAME, most - (x - left) - 20 - POINT), w = x - left + 20 + stringWidth(name) + POINT;
+    this.root.add(new Paint(new Rect(left, y, w, RIBBON_H), (gfx) => {
+      drawRibbon(gfx, book, left, y, w);
+      // Some icons are as green as the ribbon.
+      gfx.fill(x - 1, y + 3, 18, 18, 0xff000000 | PAPER);
+      if (alone) drawEntry(gfx, entry!, category!.key, x, y + 4, 16);
+      else drawCategory(gfx, book, category, x, y + 4, 16);
+      drawString(gfx, name, x + 20, y + 8, RIBBON_INK);
     }));
-    if (alone || !entry || !page) return;
-    const own = trim(entry.plain, page.w - 32);
-    this.root.add(new Paint(new Rect(page.x, frame.y, page.w, head), (gfx) => {
-      drawEntry(gfx, entry, key!, page.x + 6, y, 12);
-      drawString(gfx, own, page.x + 23, y + 2, 0xffffffff, true);
+    if (back) {
+      const r = new Rect(left, y - 2, 31, RIBBON_H + 5);
+      this.root.add(new Press(r, (gfx, mx, my) => drawBack(gfx, book, left + 10, y + 7, contains(r, mx, my)), () => this.up(), alone ? 'Back to the list' : 'All categories'));
+    }
+    if (!over || !entry) return;
+    const own = trim(entry.plain, over.w - 24), bow = stringWidth(own) + 20, at = over.x + Math.floor((over.w - bow) / 2);
+    this.root.add(new Paint(new Rect(at, over.y, bow, over.h), (gfx) => {
+      drawBow(gfx, book, at, over.y, bow);
+      drawString(gfx, own, at + 10, over.y + 2, RIBBON_INK);
     }));
   }
 
@@ -285,8 +305,13 @@ export class LexicaScreen extends Screen {
   /** The search field, and under it the entries, or what was found. */
   private buildIndex(book: Book, box: Layout, at: Box, phone: boolean) {
     const strip = phone ? 24 : SEARCH_H;
-    this.root.add(new Press(new Rect(at.x, at.y, at.w, strip), (gfx) => drawBar(gfx, { ...at, h: strip }), () => this.field.focus()));
-    this.field.transform = new Rect(at.x + 2, at.y + Math.floor((strip - 16) / 2), at.w - 4, 16);
+    const y = at.y + Math.floor((strip - 16) / 2), w = at.w - 4;
+    this.root.add(new Press(new Rect(at.x, at.y, at.w, strip), (gfx) => {
+      gfx.fill(at.x, y, w, 16, INK.line);
+      gfx.fill(at.x + 1, y + 1, w - 2, 14, this.field.focused ? 0xc0ffffff : 0x80ffffff);
+      drawLens(gfx, book, at.x + w - 15, y + 2);
+    }, () => this.field.focus()));
+    this.field.transform = new Rect(at.x, y, w - 17, 16);
     this.root.add(this.field);
     this.found = this.searching ? searchBook(book, this.field.text, itemsReady ? neiName : () => undefined) : [];
     const rows = this.searching ? foundRows(book, this.found) : indexRows(book, this.listed, box.mode === 'wide');
@@ -301,7 +326,6 @@ export class LexicaScreen extends Screen {
   }
 
   private buildList(id: string, at: Box, zoom: number, rows: Row[]): ListView {
-    this.root.add(new Paint(rect(at), (gfx) => drawGround(gfx, at)));
     const view = this.root.add(new ListView(rect(at), (y) => tops.set(id, y)));
     view.setZoom(zoom);
     const { cat, entry } = this.place;
@@ -311,25 +335,38 @@ export class LexicaScreen extends Screen {
   }
 
   /** The page's place before an entry is picked. */
-  private buildEmpty(at: Box, key: string | null) {
+  private buildEmpty(at: Box, category: Category | null) {
     const says = 'Pick an entry from the list.';
     this.root.add(new Paint(rect(at), (gfx) => {
-      drawPlate(gfx, at);
       const y = at.y + Math.floor(at.h / 2) - 44, alpha = gfx.g.globalAlpha;
-      gfx.g.globalAlpha = alpha * 0.14;
-      drawCategory(gfx, key, at.x + Math.floor((at.w - 60) / 2), y, 60);
+      gfx.g.globalAlpha = alpha * 0.45;
+      drawCategory(gfx, this.book, category, at.x + Math.floor((at.w - 64) / 2), y, 64);
       gfx.g.globalAlpha = alpha;
-      drawString(gfx, says, at.x + Math.floor((at.w - stringWidth(says)) / 2), y + 74, 0xffa7acb8);
+      drawString(gfx, says, at.x + Math.floor((at.w - stringWidth(says)) / 2), y + 76, INK.dim);
     }));
   }
 
+  /** Whether a page can show: with its pictures, or without those that take too long. */
+  private hasPictures(leaf: Leaf): boolean {
+    if (this.waited.has(leaf)) return true;
+    const files = picturesFor(leaf, this.book!), wait = artsReady(files, leaf.page?.pic ? 4000 : 1500);
+    void wait?.then(() => {
+      this.waited.add(leaf);
+      this.update();
+      void artsReady(files, 60000)?.then(() => this.update());
+    });
+    return !wait;
+  }
+
   private buildPage(book: Book, entry: Entry, at: Box, bar: Box, phone: boolean) {
-    this.root.add(new Paint(rect(at), (gfx) => drawPlate(gfx, at)));
     const leaf = this.leaves[this.leaf], top = this.view?.leaf === leaf ? this.view.getScrollY() : 0;
-    const view = this.root.add(new LeafView(rect(at), leaf, (d) => this.turn(d)));
-    view.setZoom(phone ? PAGE_ZOOM : 1);
+    const view = this.root.add(new LeafView(rect(at), leaf, (d) => this.turn(d))), zoom = phone ? PAGE_ZOOM : 1;
+    view.setZoom(zoom);
+    view.bar = BAR;
+    const ready = this.hasPictures(leaf), lie = lieOf(leaf, book);
     const env: PageEnv = {
-      book, entry, body: this.body, failed: this.bodyFailed, whole: this.whole, turns: this.turns, width: leafWidth(view), accent: accentOf(book.categories[entry.cat].key),
+      book, entry, body: this.body, failed: this.bodyFailed, whole: this.whole, turns: this.turns, accent: accentOf(book.categories[entry.cat].key), ink: INK, arrow: arrowsOf(book),
+      width: leafWidth(view, lie.pad), height: Math.floor(at.h / zoom) - lie.pad * 2, scale: this.host.scale * zoom,
       showWhole: () => {
         this.whole = true;
         this.host.refresh();
@@ -339,20 +376,17 @@ export class LexicaScreen extends Screen {
         this.host.refresh();
       },
     };
-    view.add(new LeafPanel(blocksOf(leaf, env), view, useHit, (hit) => this.hover(hit)));
+    view.add(new LeafPanel(ready ? blocksOf(leaf, env) : [], view, useHit, (hit) => this.hover(hit), ready ? lie : {}));
     view.setScrollY(top);
     this.view = view;
 
     const says = !this.body ? '' : leaf.number ? `Page ${leaf.number} of ${this.body.pages.length}` : `${this.body.pages.length} page${this.body.pages.length === 1 ? '' : 's'}`;
-    this.root.add(new Paint(rect(bar), (gfx) => {
-      drawBar(gfx, bar);
-      drawString(gfx, says, bar.x + Math.floor((bar.w - stringWidth(says)) / 2), bar.y + Math.floor((bar.h - 8) / 2), 0xffc9d2cb);
-    }));
-    const h = bar.h - 6, w = h * 2;
+    this.root.add(new Paint(rect(bar), (gfx) => drawString(gfx, says, bar.x + Math.floor((bar.w - stringWidth(says)) / 2), bar.y + Math.floor((bar.h - 8) / 2) + 1, INK.dim)));
+    const h = bar.h - 2, w = phone ? 48 : 26;
     for (const d of [-1, 1]) {
       if (!this.leaves[this.leaf + d]) continue;
-      const r = new Rect(d < 0 ? bar.x + 3 : bar.x + bar.w - 3 - w, bar.y + 3, w, h);
-      this.root.add(new Press(r, (gfx, mx, my) => drawArrow(gfx, r.rx, r.ry, r.rw, r.rh, d > 0, contains(r, mx, my)), () => this.turn(d)));
+      const r = new Rect(d < 0 ? bar.x + 1 : bar.x + bar.w - 1 - w, bar.y + 1, w, h);
+      this.root.add(new Press(r, (gfx, mx, my) => env.arrow!(gfx, r.rx, r.ry, r.rw, r.rh, d > 0, contains(r, mx, my)), () => this.turn(d)));
     }
   }
 

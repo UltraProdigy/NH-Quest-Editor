@@ -9,7 +9,8 @@ import type { PlacedSlot } from '../nei/handlers.ts';
 import type { NeiHandler, Slot } from '../nei/model.ts';
 import { drawPicture } from './draw.ts';
 import { iconSeen, LIGHT_GROUND, SLOT_GROUND } from './icons.ts';
-import { BRIGHT, LINK, type Block, type Hit, type Room } from './leaf.ts';
+import { DARK, type Ink } from './ink.ts';
+import { inkOf, type Block, type Hit, type Room } from './leaf.ts';
 import { UNKNOWN, type Picture } from './pictures.ts';
 
 /** A stack: an item's key, or that with an amount, an ore name, or several to pick from. */
@@ -88,31 +89,31 @@ export function hitOf(w: What): Hit {
   return { stack: { ps, item, h: NO_TAB }, ...(item >= 0 ? { item: itemKeyAt(item) } : {}) };
 }
 
-export function drawWhat(gfx: Gfx, w: What, x: number, y: number, over = false, amount = true) {
+export function drawWhat(gfx: Gfx, w: What, x: number, y: number, over = false, amount = true, ink = DARK) {
   const n = slotAmount(w.slot), label = amount && n > 1 ? String(n) : '';
   if (w.glyph) {
-    drawPicture(gfx, w.glyph, x + 2, y + 2, 12, BRIGHT, 0xffb9a3ff);
+    drawPicture(gfx, w.glyph, x + 2, y + 2, 12, ink.text, ink.over ? ink.dim : 0xffb9a3ff);
     if (label) drawStackLabel(gfx, label, x, y);
   } else {
     const i = slotItem(w.slot, gfx.now);
-    if (i >= 0 && iconSeen(itemKeyAt(i), SLOT_GROUND) === 'light') gfx.fill(x, y, 16, 16, LIGHT_GROUND);
+    if (i >= 0 && !ink.over && iconSeen(itemKeyAt(i), SLOT_GROUND) === 'light') gfx.fill(x, y, 16, 16, LIGHT_GROUND);
     drawNeiItem(gfx, i, x, y, label);
   }
-  if (over) gfx.fill(x, y, 16, 16, 0x60ffffff);
+  if (over) gfx.fill(x, y, 16, 16, ink.over ?? 0x60ffffff);
 }
 
 /** The names a stack goes by, one at a time. */
-export function namesOf(w: What, width: number, most: number) {
+export function namesOf(w: What, width: number, most: number, words: Ink['words'] = (s) => s) {
   const n = slotAmount(w.slot);
   const items = w.name ? [-1] : slotItems(w.slot).slice(0, 60);
-  const lines = new Map(items.map((i) => [i, splitString((w.name ?? itemName(i)) + (n > 1 ? ` §7x${n}` : ''), width, true).slice(0, most)]));
+  const lines = new Map(items.map((i) => [i, splitString(words((w.name ?? itemName(i)) + (n > 1 ? ` §7x${n}` : '')), width, true).slice(0, most)]));
   const first = [...lines.values()][0] ?? [];
   return { rows: Math.max(1, ...[...lines.values()].map((l) => l.length)), now: (item: number) => lines.get(w.name ? -1 : item) ?? first };
 }
 
 /** A stack's name over the page's middle; a click does what the stack does. */
 export function titleOf(w: What, env: Room): Block {
-  const names = namesOf(w, env.width, 3);
+  const ink = inkOf(env), names = namesOf(w, env.width, 3, ink.words);
   const h = names.rows * 10 + 4;
   const wide = (l: string[]) => Math.max(0, ...l.map((s) => stringWidth(s)));
   const on = (mx: number, my: number, l: string[]) => my >= 0 && my < h - 2 && Math.abs(mx - env.width / 2) <= wide(l) / 2 + 2;
@@ -121,7 +122,7 @@ export function titleOf(w: What, env: Room): Block {
     draw(gfx, mx, my) {
       const l = names.now(slotItem(w.slot, gfx.now));
       const over = !w.glyph && on(mx, my, l);
-      l.forEach((s, i) => drawString(gfx, s, Math.floor((env.width - stringWidth(s)) / 2), i * 10, over ? LINK : BRIGHT));
+      l.forEach((s, i) => drawString(gfx, s, Math.floor((env.width - stringWidth(s)) / 2), i * 10, over ? ink.link : ink.text));
     },
     at: (mx, my) => (on(mx, my, names.now(slotItem(w.slot, performance.now()))) ? hitOf(w) : null),
   };
@@ -129,14 +130,14 @@ export function titleOf(w: What, env: Room): Block {
 
 /** A stack with its name beside it. */
 export function stackRow(w: What, env: Room): Block {
-  const names = namesOf(w, env.width - 22, 3);
+  const ink = inkOf(env), names = namesOf(w, env.width - 22, 3, ink.words);
   const h = Math.max(20, names.rows * 10 + 2), top = Math.floor((h - 16) / 2);
   return {
     h,
     draw(gfx, mx, my) {
       const l = names.now(slotItem(w.slot, gfx.now));
-      drawWhat(gfx, w, 0, top, mx >= 0 && mx < 16 && my >= top && my < top + 16, false);
-      l.forEach((s, i) => drawString(gfx, s, 22, Math.floor((h - l.length * 10) / 2) + 1 + i * 10, BRIGHT));
+      drawWhat(gfx, w, 0, top, mx >= 0 && mx < 16 && my >= top && my < top + 16, false, ink);
+      l.forEach((s, i) => drawString(gfx, s, 22, Math.floor((h - l.length * 10) / 2) + 1 + i * 10, ink.text));
     },
     at: (mx, my) => (mx >= 0 && mx < env.width && my >= 0 && my < h ? hitOf(w) : null),
   };

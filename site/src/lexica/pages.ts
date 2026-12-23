@@ -83,10 +83,13 @@ export const leafAt = (leaves: Leaf[], number: number) => Math.max(0, leaves.fin
 /** What the first page says of the texts that aren't in the data. */
 export const missingText = (body: Body) => onlyInGame(body.pages.filter((p) => p && TEXTS.has(p.t) && !told(p)).length);
 
-/** Dark colours are for the game's light paper; each has a lighter one, and black is just text here. Dark blue becomes aqua: blue is still too dark on this page. */
-const LIGHTER: Record<string, string> = { 0: 'r', 1: 'b', 2: 'a', 3: 'b', 4: 'c', 5: 'd', 6: 'e', 8: '7' };
 /** A text of the book with the codes this site draws. As in the game a break leaves a line empty and ends the codes before it, and none at the end counts. */
-export const pageText = (s: string) => s.replace(/(<br\s*\/?>\s*)+$/i, '').replace(/ *<br\s*\/?>/gi, '§r\n\n').replace(/[&§]([0-9a-fk-or])/gi, (_, c: string) => `§${LIGHTER[c] ?? c}`);
+const coded = (s: string, as: (code: string) => string) => s.replace(/(<br\s*\/?>\s*)+$/i, '').replace(/ *<br\s*\/?>/gi, '§r\n\n').replace(/[&§]([0-9a-fk-or])/gi, (_, c: string) => `§${as(c)}`);
+/** For paper, which its colours are made for. */
+export const paperText = (s: string) => coded(s, (c) => c);
+/** The game's dark colours are for its paper; in a tooltip's dark box each has a lighter one, and black is just text. */
+const LIGHTER: Record<string, string> = { 0: 'r', 1: 'b', 2: 'a', 3: 'b', 4: 'c', 5: 'd', 6: 'e', 8: '7' };
+export const pageText = (s: string) => coded(s, (c) => LIGHTER[c] ?? c);
 
 /** An entry's pages from the chunk that holds them. */
 export function bodyFrom(chunk: unknown, e: Entry): Body {

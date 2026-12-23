@@ -8,6 +8,8 @@ import { splitString } from '../gui/text.ts';
 import { shiftSlot, slotItems } from '../nei/data.ts';
 import type { PlacedSlot } from '../nei/handlers.ts';
 import type { NeiHandler } from '../nei/model.ts';
+import type { drawArrow } from './draw.ts';
+import { DARK, type Ink } from './ink.ts';
 import { trim } from './parts.ts';
 
 /** What the mouse is over in a block. */
@@ -31,16 +33,23 @@ export interface Room {
   /** The room between the margins. */
   width: number;
   accent: number;
+  /** For a dark page when not given. */
+  ink?: Ink;
+  /** Draws the arrows that step through recipes. */
+  arrow?: typeof drawArrow;
+  /** The screen's pixels to one of its units, for pictures with whole pixels. */
+  scale?: number;
 }
 
-export const DIM = 0xffa7acb8, BRIGHT = 0xffe6e6ea, LINK = 0xff8fc7ff;
+export const { dim: DIM, text: BRIGHT, link: LINK } = DARK;
+export const inkOf = (env: Room): Ink => env.ink ?? DARK;
 const PAD = 9;
 const innerWidth = (view: CanvasScrolling) => Math.floor(view.transform.w() / view.zoom.read());
-export const leafWidth = (view: CanvasScrolling) => innerWidth(view) - PAD * 2;
+export const leafWidth = (view: CanvasScrolling, pad = PAD) => innerWidth(view) - pad * 2;
 
 export const gap = (h: number): Block => ({ h, draw() {} });
 
-export function text(s: string, env: Room, color = BRIGHT, centred = false): Block {
+export function text(s: string, env: Room, color = inkOf(env).text, centred = false): Block {
   // A word wider than the page starts on its own line: after other words, splitString lets it run off the page.
   const lines = splitString(s.replace(/ +(\S+)/g, (m, word: string) => (stringWidth(word) > env.width ? `\n${word}` : m)), env.width, true);
   return {
@@ -57,20 +66,20 @@ export function heading(s: string, env: Room): Block {
     h: 14,
     draw(gfx) {
       drawString(gfx, name, 0, 1, env.accent);
-      gfx.fill(0, 11, env.width, 1, 0x40a7acb8);
+      gfx.fill(0, 11, env.width, 1, inkOf(env).line);
     },
   };
 }
 
 /** Words to press. */
 export function button(s: string, env: Room, press: () => void): Block {
-  const w = Math.min(env.width, stringWidth(s));
+  const w = Math.min(env.width, stringWidth(s)), { link } = inkOf(env);
   const on = (mx: number, my: number) => mx >= 0 && mx < w && my >= 0 && my < 12;
   return {
     h: 12,
     draw(gfx, mx, my) {
-      drawString(gfx, trim(s, env.width), 0, 2, LINK);
-      if (on(mx, my)) gfx.fill(0, 11, w, 1, LINK);
+      drawString(gfx, trim(s, env.width), 0, 2, link);
+      if (on(mx, my)) gfx.fill(0, 11, w, 1, link);
     },
     at: (mx, my) => (on(mx, my) ? { press } : null),
   };
@@ -101,35 +110,51 @@ export function column(blocks: Block[]): Block {
   };
 }
 
+/** How a page's blocks lie on it. */
+export interface Lie {
+  /** The margin. */
+  pad?: number;
+  /** What lies under them, at least as high as the page, and the room it wants below them. */
+  under?: (gfx: Gfx, w: number, h: number) => void;
+  foot?: number;
+}
+
 export class LeafPanel extends BasePanel {
+  private lie: Lie;
+  private pad: number;
   private blocks: Block[];
   private view: LeafView<unknown>;
   private use: (hit: Hit, b: number) => boolean;
   private hover: (hit: Hit) => Tooltip;
   private pressed: { x: number; y: number; b: number; top: number; hit: Hit | null } | null = null;
-  constructor(blocks: Block[], view: LeafView<unknown>, use: (hit: Hit, b: number) => boolean, hover: (hit: Hit) => Tooltip) {
-    super(new Rect(0, 0, innerWidth(view), blocks.reduce((n, b) => n + b.h, PAD * 2)));
+  constructor(blocks: Block[], view: LeafView<unknown>, use: (hit: Hit, b: number) => boolean, hover: (hit: Hit) => Tooltip, lie: Lie = {}) {
+    const { pad = PAD, under, foot = 0 } = lie;
+    const h = blocks.reduce((n, b) => n + b.h, pad * 2 + foot);
+    super(new Rect(0, 0, innerWidth(view), under ? Math.max(h, Math.floor(view.transform.h() / view.zoom.read())) : h));
+    this.lie = lie;
+    this.pad = pad;
     this.blocks = blocks;
     this.view = view;
     this.use = use;
     this.hover = hover;
   }
   private at(mx: number, my: number): Hit | null {
-    let y = PAD;
+    let y = this.pad;
     for (const b of this.blocks) {
-      if (my >= y && my < y + b.h) return b.at?.(mx - PAD, my - y) ?? null;
+      if (my >= y && my < y + b.h) return b.at?.(mx - this.pad, my - y) ?? null;
       y += b.h;
     }
     return null;
   }
   draw(gfx: Gfx, mx: number, my: number) {
-    const { ry, rh } = this.view.window;
-    let y = PAD;
+    const { ry, rh } = this.view.window, { pad } = this;
+    this.lie.under?.(gfx, this.transform.w(), this.transform.h());
+    let y = pad;
     for (const b of this.blocks) {
       if (y + b.h > ry - 8 && y < ry + rh + 8) {
         gfx.push();
-        gfx.translate(PAD, y);
-        b.draw(gfx, mx - PAD, my - y);
+        gfx.translate(pad, y);
+        b.draw(gfx, mx - pad, my - y);
         gfx.pop();
       }
       y += b.h;
@@ -170,14 +195,14 @@ const STILL: TouchView = Object.assign(Object.create(new SwipePager(() => {})) a
 const SURE = 6, SWIPE = 24;
 
 /** How far a view is scrolled, at its right edge. */
-export function scrollBar(gfx: Gfx, view: CanvasScrolling) {
+export function scrollBar(gfx: Gfx, view: CanvasScrolling, track = 0x30ffffff, knob = 0xb0e6e6ea) {
   const { transform: r, scrollBounds, window } = view;
   if (scrollBounds.rh <= 0) return;
   const h = r.h() - 4;
   const size = Math.max(10, Math.round((h * window.rh) / (window.rh + scrollBounds.rh)));
   const x = r.x() + r.w() - 4;
-  gfx.fill(x, r.y() + 2, 2, h, 0x30ffffff);
-  gfx.fill(x, r.y() + 2 + Math.round((h - size) * view.scrollY.read()), 2, size, 0xb0e6e6ea);
+  gfx.fill(x, r.y() + 2, 2, h, track);
+  gfx.fill(x, r.y() + 2 + Math.round((h - size) * view.scrollY.read()), 2, size, knob);
 }
 
 /** `leaf`: what the screen shows in it. */
@@ -186,6 +211,8 @@ export class LeafView<L> extends CanvasScrolling {
   private from: [number, number] = [0, 0];
   private way: '' | 'turn' | 'turned' | 'scroll' = '';
   readonly leaf: L;
+  /** The scroll bar's colours. */
+  bar: [track?: number, knob?: number] = [];
   constructor(r: Rect, leaf: L, turn: (d: number) => void) {
     super(r);
     this.leaf = leaf;
@@ -204,7 +231,7 @@ export class LeafView<L> extends CanvasScrolling {
   }
   draw(gfx: Gfx, mx: number, my: number) {
     super.draw(gfx, mx, my);
-    scrollBar(gfx, this);
+    scrollBar(gfx, this, ...this.bar);
   }
   touchDrag(mx: number, my: number, pinch = false): TouchView | null | undefined {
     if (!contains(this.transform, mx, my)) return undefined;

@@ -5,7 +5,7 @@ import { drawString, stringWidth } from '../gui/font.ts';
 import { CanvasScrolling } from '../gui/widgets.ts';
 import { scrollBar } from '../book/leaf.ts';
 import { trim } from '../book/parts.ts';
-import { accentOf, drawCategory, drawEntry, drawMark, KIND_COLOR } from './art.ts';
+import { accentOf, BAR, drawCategory, drawEntry, drawMark, INK, KIND_COLOR } from './art.ts';
 import { kindOf, type Book, type Entry } from './model.ts';
 import { pageText } from './pages.ts';
 import { heightOf, rowAt, START, type Row } from './rows.ts';
@@ -23,7 +23,7 @@ export class ListView extends CanvasScrolling {
   }
   draw(gfx: Gfx, mx: number, my: number) {
     super.draw(gfx, mx, my);
-    scrollBar(gfx, this);
+    scrollBar(gfx, this, ...BAR);
     this.moved(this.getScrollY());
   }
 }
@@ -58,32 +58,32 @@ export class RowsPanel extends BasePanel {
     const { ry, rh } = this.view.window;
     for (const r of this.rows) {
       if (r.y + r.h < ry || r.y > ry + rh) continue;
-      if (r.t === 'line') gfx.fill(6, r.y + 3, w - 14, 1, 0x40a7acb8);
+      if (r.t === 'line') gfx.fill(6, r.y + 3, w - 14, 1, INK.line);
       else if (r.t === 'heading') {
         drawString(gfx, r.text, 5, r.y + 5, accentOf(null));
-        gfx.fill(5, r.y + 15, w - 12, 1, 0x40a7acb8);
-      } else if (r.t === 'words') drawString(gfx, r.text, 5, r.y + 5, 0xffa7acb8);
+        gfx.fill(5, r.y + 15, w - 12, 1, INK.line);
+      } else if (r.t === 'words') drawString(gfx, r.text, 5, r.y + 5, INK.dim);
       else {
         const here = r.t === 'entry' ? r.entry === this.picks.entry : r.cat === this.picks.cat;
-        if (here || r === over) gfx.fill(0, r.y, w, r.h, here ? 0x38ffffff : 0x1cffffff);
-        if (r.t === 'entry') this.entry(gfx, r, w, here || r === over);
+        if (here || r === over) gfx.fill(0, r.y, w - 6, r.h, here ? 0x70ffffff : 0x40ffffff);
+        if (r.t === 'entry') this.entry(gfx, r, w);
         else {
-          const key = r.cat === null ? null : this.book.categories[r.cat].key;
-          if (here) gfx.fill(0, r.y, 2, r.h, accentOf(key));
-          drawCategory(gfx, key, 6, r.y + 3, 12);
-          drawString(gfx, trim(r.cat === null ? START : this.book.categories[r.cat].name, w - 28), 23, r.y + 6, here || r === over ? 0xffffffff : 0xffc9d2cb);
+          const c = r.cat === null ? null : this.book.categories[r.cat];
+          if (here) gfx.fill(0, r.y, 2, r.h, accentOf(c?.key ?? null));
+          drawCategory(gfx, this.book, c, 4, r.y + 1, 16);
+          drawString(gfx, trim(c?.name ?? START, w - 28), 23, r.y + 6, INK.text);
         }
       }
     }
   }
-  private entry(gfx: Gfx, { entry: e, under, y }: Row & { t: 'entry' }, w: number, lit: boolean) {
+  private entry(gfx: Gfx, { entry: e, under, y }: Row & { t: 'entry' }, w: number) {
     const { key } = this.book.categories[e.cat], kind = kindOf(e);
     if (e === this.picks.entry) gfx.fill(0, y, 2, 20, accentOf(key));
     drawEntry(gfx, e, key, 5, y + 2, 16);
     if (kind) drawMark(gfx, kind.id, w - 14, y + 6);
     const room = this.room(e, w);
-    drawString(gfx, trim(e.plain, room), 25, y + (under ? 2 : 6), kind ? KIND_COLOR[kind.id] : lit ? 0xffffffff : 0xffdfe5e0);
-    if (under) drawString(gfx, trim(under, room), 25, y + 11, 0xff8a968e);
+    drawString(gfx, (e.first ? '§o' : '') + trim(e.plain, room), 25, y + (under ? 2 : 6), kind ? KIND_COLOR[kind.id] : INK.text);
+    if (under) drawString(gfx, trim(under, room), 25, y + 11, INK.dim);
   }
   private room(e: Entry, w: number) {
     return w - 25 - (kindOf(e) ? 18 : 7);
@@ -113,7 +113,7 @@ export class RowsPanel extends BasePanel {
     if (row?.t !== 'entry') return null;
     const { entry: e, under } = row, kind = kindOf(e);
     const more = [
-      ...(e.tagline ? [`§7§o${pageText(e.tagline)}`] : []), ...(kind ? [`${kind.id === 'relic' ? '§6' : '§a'}${kind.name}`] : []), ...(e.addon ? [`§7From ${e.addon}`] : []),
+      ...(e.tagline ? [`§7§o${pageText(e.tagline)}`] : []), ...(kind ? [`${kind.id === 'relic' ? '§d' : '§a'}${kind.name}`] : []), ...(e.addon ? [`§7From ${e.addon}`] : []),
       ...(under && !e.addon && under !== e.says && stringWidth(under) > this.room(e, w) ? [`§7${under}`] : []),
     ];
     return more.length || stringWidth(e.plain) > this.room(e, w) ? [e.name, ...more] : null;

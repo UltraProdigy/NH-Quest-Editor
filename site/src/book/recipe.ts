@@ -8,13 +8,19 @@ import { cycleTime, preloadNeiItems } from '../nei/data.ts';
 import { inside } from '../nei/draw.ts';
 import { drawArrow } from './draw.ts';
 import { SLOT_GROUND } from './icons.ts';
-import { LINK, type Block, type Hit, type Room } from './leaf.ts';
+import { DARK, type Ink } from './ink.ts';
+import { inkOf, type Block, type Hit, type Room } from './leaf.ts';
 import { ringOf, SLOT } from './ring.ts';
 import { drawWhat, hitOf, type What } from './stacks.ts';
 
-/** A drawing `w` wide in the page's middle, smaller where the page is narrower. */
-function fitted(w: number, h: number, env: Room, draw: (gfx: Gfx, mx: number, my: number) => void, at: (mx: number, my: number) => Hit | null): Block {
-  const k = Math.min(1, env.width / w);
+/** How large a drawing `w` wide gets on a page: `most` times its size, less where it doesn't fit; one with a picture only so that the picture's pixels stay whole. */
+export function sizeOn(w: number, { width, scale }: Room, most = 1, picture = false): number {
+  const n = picture && scale ? Math.floor(Math.min(most * 1.1, width / w) * scale + 1e-6) : 0;
+  return n ? n / scale! : Math.min(most, width / w);
+}
+
+/** A drawing `w` wide in the page's middle, `k` times its size. */
+function fitted(w: number, h: number, env: Room, k: number, draw: (gfx: Gfx, mx: number, my: number) => void, at: (mx: number, my: number) => Hit | null): Block {
   const x = Math.floor((env.width - w * k) / 2);
   return {
     h: Math.ceil(h * k),
@@ -41,6 +47,8 @@ export interface Cell {
   y: number;
   what: What | null;
   kind: 'slot' | 'middle' | 'result';
+  /** An item's size where it isn't the usual 16. */
+  size?: number;
 }
 export interface Plan {
   w: number;
@@ -52,6 +60,8 @@ export interface Plan {
   under?: (gfx: Gfx) => void;
   /** Where an arrow to the result starts, and whether it points down. */
   arrow?: { x: number; y: number; down: boolean };
+  /** What lies under them is a picture with their places on it: they get no boxes, and it is drawn up to this many times its size. */
+  picture?: number;
 }
 
 export const BIG = 24, GREY = 0xffa7acb8;
@@ -107,21 +117,46 @@ export function withResult(p: Plan, out: What | null, width: number): Plan {
   };
 }
 
+/** A stack's box; on paper only its edge, in the paper's own lines. */
+export function drawBox(gfx: Gfx, x: number, y: number, size: number, edge: number, ink: Ink) {
+  if (ink.over) {
+    for (const [dx, dy, w, h] of [[0, 0, size, 1], [0, size - 1, size, 1], [0, 1, 1, size - 2], [size - 1, 1, 1, size - 2]]) gfx.fill(x + dx, y + dy, w, h, ink.line);
+    return;
+  }
+  gfx.fill(x, y, size, size, edge);
+  gfx.fill(x + 1, y + 1, size - 2, size - 2, SLOT_GROUND);
+}
+
+function drawSized(gfx: Gfx, w: What, { x, y, size = 16 }: Cell, over: boolean, ink: Ink) {
+  if (size === 16) return drawWhat(gfx, w, x - 8, y - 8, over, true, ink);
+  gfx.push();
+  gfx.translate(x - size / 2, y - size / 2);
+  gfx.scale(size / 16);
+  const { base } = gfx;
+  gfx.base = gfx.s;
+  drawWhat(gfx, w, 0, 0, over, true, ink);
+  gfx.base = base;
+  gfx.pop();
+}
+
 export function planBlock(plan: Plan, env: Room): Block {
-  const at = (mx: number, my: number) => plan.cells.find((c) => inside({ x: c.x - 9, y: c.y - 9, w: 18, h: 18 }, mx, my));
-  return fitted(plan.w, plan.h, env, (gfx, mx, my) => {
+  const ink = inkOf(env);
+  const at = (mx: number, my: number) => plan.cells.find((c) => {
+    const size = c.size ?? SLOT;
+    return inside({ x: c.x - size / 2, y: c.y - size / 2, w: size, h: size }, mx, my);
+  });
+  return fitted(plan.w, plan.h, env, sizeOn(plan.w, env, plan.picture, !!plan.picture), (gfx, mx, my) => {
     const over = at(mx, my);
     plan.under?.(gfx);
     for (const c of plan.cells) {
-      const size = c.kind === 'slot' ? SLOT : BIG, x = c.x - size / 2, y = c.y - size / 2;
-      gfx.fill(x, y, size, size, c.kind === 'slot' ? EDGE : env.accent);
-      gfx.fill(x + 1, y + 1, size - 2, size - 2, SLOT_GROUND);
-      if (c.what) drawWhat(gfx, c.what, c.x - 8, c.y - 8, c === over);
+      const size = c.kind === 'slot' ? SLOT : BIG;
+      if (!plan.picture) drawBox(gfx, c.x - size / 2, c.y - size / 2, size, c.kind === 'slot' ? EDGE : env.accent, ink);
+      if (c.what) drawSized(gfx, c.what, c, c === over, ink);
     }
     if (!plan.arrow) return;
     const { x, y, down } = plan.arrow;
     // Along the arrow, across it.
-    const bar = (a: number, b: number, l: number, t: number) => (down ? gfx.fill(x + b, y + a, t, l, GREY) : gfx.fill(x + a, y + b, l, t, GREY));
+    const bar = (a: number, b: number, l: number, t: number) => (down ? gfx.fill(x + b, y + a, t, l, ink.arrow) : gfx.fill(x + a, y + b, l, t, ink.arrow));
     bar(0, -1, ARROW - 5, 2);
     for (let i = 0; i < 5; i++) bar(ARROW - 5 + i, -5 + i, 1, 10 - i * 2);
   }, (mx, my) => {
@@ -146,6 +181,7 @@ const ROW = 18;
 export function takeTurns<P>(page: P, blocks: Block[], env: Room & { turns: Map<P, Turn> }, items: number[]): Block {
   const n = blocks.length;
   if (n < 2) return blocks[0];
+  const { ink = { ...DARK, dim: 0xffc2c6d2 }, arrow = drawArrow } = env;
   let turn = env.turns.get(page)!;
   if (!turn) env.turns.set(page, (turn = { still: false, at: -Math.floor(cycleTime(performance.now()) / PACE) }));
   const now = () => {
@@ -170,10 +206,10 @@ export function takeTurns<P>(page: P, blocks: Block[], env: Room & { turns: Map<
       if (!turn.still) animating();
       preloadNeiItems(items);
       const i = now();
-      for (const r of [back, on]) drawArrow(gfx, r.x, r.y, r.w, r.h, r === on, inside(r, mx, my));
+      for (const r of [back, on]) arrow(gfx, r.x, r.y, r.w, r.h, r === on, inside(r, mx, my));
       const says = `${i + 1} / ${n}`;
-      drawString(gfx, says, x0 + 22 + Math.floor((count - stringWidth(says)) / 2), 4, 0xffc2c6d2);
-      drawString(gfx, turn.still ? 'Play' : 'Stop', play.x + 4, 4, inside(play, mx, my) ? 0xffffffff : LINK);
+      drawString(gfx, says, x0 + 22 + Math.floor((count - stringWidth(says)) / 2), 4, ink.dim);
+      drawString(gfx, turn.still ? 'Play' : 'Stop', play.x + 4, 4, inside(play, mx, my) ? ink.lit : ink.link);
       gfx.push();
       gfx.translate(0, ROW);
       blocks[i].draw(gfx, mx, my - ROW);
