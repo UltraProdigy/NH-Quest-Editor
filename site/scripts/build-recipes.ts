@@ -201,9 +201,12 @@ function genomeSpecies(nbt: string): string | undefined {
   return undefined;
 }
 
-/** Older exports name aspects the player hadn't found "Unknown Aspect": Thaumcraft's own name is the tag capitalised. */
+/**
+ * Older exports name aspects the player hadn't found "Unknown Aspect" and colour the primal ones ("\u00a7eAer\u00a7r"):
+ * Thaumcraft's own name is the tag capitalised.
+ */
 function aspectName(r: Res): string | undefined {
-  const tag = /unknown aspect/i.test(r.displayName ?? '') ? /^\{Aspect:"(\w+)"\}$/.exec(r.nbt ?? '')?.[1] : undefined;
+  const tag = /unknown aspect|\u00a7/i.test(r.displayName ?? '') ? /^\{Aspect:"(\w+)"\}$/.exec(r.nbt ?? '')?.[1] : undefined;
   return tag && tag[0].toUpperCase() + tag.slice(1).toLowerCase();
 }
 
