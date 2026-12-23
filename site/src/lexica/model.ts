@@ -3,6 +3,16 @@
 
 import type { Stack } from '../book/stacks.ts';
 import { fitOf, plainName } from '../book/words.ts';
+import { pageText } from './pages.ts';
+
+/** A mod with texts or pictures in the book. */
+export interface Source {
+  name: string;
+  author: string;
+  license: string;
+  licenseUrl: string;
+  url: string;
+}
 
 interface RawEntry {
   key: string;
@@ -19,6 +29,8 @@ interface RawEntry {
   hidden?: 1;
   /** The addon's name, in brackets. */
   from?: string;
+  /** Whose texts it has, by the name in the index's sources; none for Botania's. */
+  by?: string;
   /** The items that lead to it, with the page each is on. */
   items?: Record<string, number>;
   chunk?: number;
@@ -29,12 +41,17 @@ export interface Entry extends RawEntry {
   plain: string;
   /** The addon's name without brackets; none for Botania's own. */
   addon?: string;
+  /** Its tagline without codes. */
+  says?: string;
+  source?: Source;
   items: Record<string, number>;
   pages: number;
 }
 export interface Category {
   key: string;
   name: string;
+  /** Its icon's file. */
+  pic?: string;
   /** In the book's order, which has the priority entries first. */
   entries: Entry[];
 }
@@ -46,21 +63,29 @@ export interface Book {
   start: Entry[];
   /** The block that each kind of recipe is made in, and the pool's catalysts. */
   stations: Record<string, Stack>;
+  /** Botania itself; none when the data has no texts. */
+  botania?: Source;
+  /** The pictures the book itself is made of, by name ("lexicon", "categories/index"): their files. */
+  pictures: Record<string, string>;
 }
 
+const BOTANIA = 'Botania';
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 /** The book from its index. One that isn't an index throws; an entry that makes no sense is left out. */
 export function readBook(raw: unknown): Book {
-  const index = raw as { chunks?: unknown; categories?: unknown; entries?: unknown; start?: unknown; stations?: Record<string, Stack> } | null;
+  const index = raw as { chunks?: unknown; categories?: unknown; entries?: unknown; start?: unknown; stations?: Record<string, Stack>; sources?: Record<string, Source>; pictures?: Record<string, string> } | null;
   if (!index || !Array.isArray(index.categories) || !index.categories.length || !Array.isArray(index.entries)) throw new Error('The Lexica Botania\'s index is not readable.');
-  const categories = (index.categories as { key?: unknown; name?: unknown }[]).map((c): Category => ({ key: String(c?.key), name: plainName(String(c?.name || c?.key)), entries: [] }));
+  const categories = (index.categories as { key?: unknown; name?: unknown; pic?: string }[])
+    .map((c): Category => ({ key: String(c?.key), name: plainName(String(c?.name || c?.key)), ...(c?.pic ? { pic: c.pic } : {}), entries: [] }));
+  const sources = new Map(Object.entries(index.sources ?? {}));
   const byKey = new Map<string, Entry>();
   const entries = (index.entries as (RawEntry | null)[]).map((r): Entry | null => {
     if (!r || typeof r.key !== 'string' || !categories[r.cat] || byKey.has(r.key)) return null;
     const plain = plainName(String(r.name || r.key)) || r.key;
-    const addon = r.from ? plainName(r.from).replace(/^\[(.*)\]$/, '$1') : '';
-    const e: Entry = { ...r, plain, ...(addon ? { addon } : {}), items: r.items && typeof r.items === 'object' ? r.items : {}, pages: r.pages ?? 0 };
+    const source = sources.get(r.by ?? BOTANIA), says = r.tagline ? plainName(pageText(r.tagline)) : '';
+    const addon = r.from ? plainName(r.from).replace(/^\[(.*)\]$/, '$1') : r.by ? source?.name : '';
+    const e: Entry = { ...r, plain, ...(addon ? { addon } : {}), ...(says ? { says } : {}), ...(source ? { source } : {}), items: r.items && typeof r.items === 'object' ? r.items : {}, pages: r.pages ?? 0 };
     categories[r.cat].entries.push(e);
     byKey.set(e.key, e);
     return e;
@@ -68,6 +93,7 @@ export function readBook(raw: unknown): Book {
   for (const c of categories) c.entries = [...c.entries.filter((e) => e.first), ...c.entries.filter((e) => !e.first)];
   return {
     chunks: list(index.chunks), categories, byKey, start: list<number>(index.start).map((i) => entries[i]).filter((e): e is Entry => !!e), stations: { ...index.stations },
+    botania: sources.get(BOTANIA), pictures: { ...index.pictures },
   };
 }
 
@@ -90,12 +116,14 @@ export interface Found {
   entry: Entry;
   /** The name of the item it was found by. */
   item?: string;
+  /** Its tagline, when only that fits. */
+  says?: string;
 }
-/** Entries whose name, or an item that leads to them, holds every word asked for: by their own name first. */
+/** Entries whose name, an item that leads to them, or their tagline holds every word asked for, in this order. */
 export function searchBook(book: Book, query: string, nameOf: (item: string) => string | undefined): Found[] {
   const fit = fitOf(query);
   if (!fit) return [];
-  const ITEMS = 10;
+  const ITEMS = 10, TAGLINES = 20;
   const found: [number, Found][] = [];
   for (const entry of book.byKey.values()) {
     const own = fit(entry.plain);
@@ -108,7 +136,9 @@ export function searchBook(book: Book, query: string, nameOf: (item: string) => 
       const name = plainName(nameOf(key) ?? ''), n = name ? fit(name) : null;
       if (n !== null && (!best || n < best[0])) best = [n, name];
     }
+    const says = !best && entry.says ? fit(entry.says) : null;
     if (best) found.push([ITEMS + best[0], { entry, item: best[1] }]);
+    else if (says !== null) found.push([TAGLINES + says, { entry, says: entry.says }]);
   }
   return found.sort((a, b) => a[0] - b[0] || a[1].entry.plain.localeCompare(b[1].entry.plain)).map((f) => f[1]);
 }

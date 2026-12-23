@@ -44,8 +44,8 @@ export function indexRows(book: Book, cat: number | null, column: boolean): Row[
 /** What a search found, each with the item it was found by, or where it is. */
 export const foundRows = (book: Book, found: Found[]) =>
   stacked(found.length
-    ? found.map(({ entry: e, item }) => entry(e, item ? `Item: ${item}` : [book.categories[e.cat].name, e.addon].filter(Boolean).join(', ')))
-    : [{ t: 'words', text: 'No entry or item by that name' }]);
+    ? found.map(({ entry: e, item, says }) => entry(e, item ? `Item: ${item}` : says ?? [book.categories[e.cat].name, e.addon].filter(Boolean).join(', ')))
+    : [{ t: 'words', text: 'No entry, tagline or item has that' }]);
 
 export const heightOf = (rows: Row[]) => rows.reduce((n, r) => Math.max(n, r.y + r.h), 0);
 

@@ -10,7 +10,7 @@ import { iconKey } from '../book/icons.ts';
 import type { Turn } from '../book/recipe.ts';
 import { drawEntry, drawMark, iconOf, KIND_COLOR } from './art.ts';
 import { kindOf, type Book, type Entry } from './model.ts';
-import { KINDS, missingText, pageText, type Body, type Leaf, type Page } from './pages.ts';
+import { KINDS, leavesOf, missingText, pageText, type Body, type Leaf, type Page } from './pages.ts';
 import { contents } from './recipePage.ts';
 
 export interface PageEnv extends Room {
@@ -90,7 +90,17 @@ function openingPage(env: PageEnv): Block[] {
   if (env.failed) out.push(text('Its pages could not load.', env), button('Try again', env, env.retry), gap(6));
   else if (!body) out.push(text('Loading its pages...', env, DIM), gap(6));
   else if (missingText(body)) out.push(text(missingText(body), env, DIM), gap(6));
-  return [...out, ...leading(env)];
+  return [...out, ...leading(env), ...(body && (e.tagline || leavesOf(body).some((l) => l.page?.text)) ? credit(env) : [])];
+}
+
+/** Whose words the entry has. */
+function credit(env: PageEnv): Block[] {
+  const { source } = env.entry;
+  if (!source) return [];
+  return [
+    gap(8), text(`Text by ${source.author} (${source.name}), reformatted for the web.`, env, DIM),
+    button(source.license, env, () => void window.open(source.licenseUrl, '_blank', 'noopener')),
+  ];
 }
 
 function gamePage(page: Page, env: PageEnv): Block[] {

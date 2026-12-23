@@ -57,9 +57,10 @@ export function layoutOf(W: number, H: number, { phone, open, cats, foot }: { ph
 
 export interface Run {
   text: string;
-  link: boolean;
+  /** Where it leads. */
+  link?: string;
 }
-/** The credit's lines in a width: its words and the link's one after the other. */
+/** The credit's lines in a width: its words and the links' one after the other. */
 export function creditLines(parts: readonly Run[], width: number, measure: (s: string) => number): Run[][] {
   const lines: Run[][] = [[]];
   let used = 0;

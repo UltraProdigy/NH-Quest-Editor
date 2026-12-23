@@ -5,6 +5,7 @@ import { Screen } from '../gui/screen.ts';
 import { contains, mouseButtons, Rect, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
 import { PanelTextField } from '../gui/textfield.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
+import { dataUrl } from '../gui/assets.ts';
 import { invalidate } from '../gui/frame.ts';
 import { itemLookup } from '../gui/widgets.ts';
 import { drawMultilineTip } from '../nei/draw.ts';
@@ -25,10 +26,11 @@ import { leafAt, leavesOf, type Body, type Leaf, type Page } from './pages.ts';
 import { categoryColumn, foundRows, indexRows, START, type Row } from './rows.ts';
 
 const NAME = 'Lexica Botania';
-const SITE = 'https://botaniamod.net';
-const CREDIT: Run[] = [
-  { text: 'Botania by Vazkii:', link: false }, { text: 'botaniamod.net', link: true }, { text: '- Its addons by their authors. Unofficial fan site with its own artwork.', link: false },
-];
+const FAN = 'Unofficial fan site with its own artwork.';
+const creditOf = (book: Book | null): Run[] => (book?.botania ? [
+  { text: 'Text by' }, { text: book.botania.author, link: book.botania.url }, { text: 'under the' }, { text: book.botania.license, link: book.botania.licenseUrl },
+  { text: 'and by' }, { text: 'addon authors', link: new URL(dataUrl('books/lexica/NOTICE.txt'), location.href).href }, { text: `under theirs, reformatted for the web. ${FAN}` },
+] : [{ text: 'Botania by Vazkii:' }, { text: 'botaniamod.net', link: 'https://botaniamod.net' }, { text: `- Its addons by their authors. ${FAN}` }]);
 /** Text for reading and rows are larger on phones. */
 const PAGE_ZOOM = 1.6, LIST_ZOOM = 1.5;
 /** The strip of the search field over a list. */
@@ -80,7 +82,7 @@ export class LexicaScreen extends Screen {
     super(parent);
     this.args = [...args];
     this.start = kept.start;
-    this.field.watermark = 'Search names and items...';
+    this.field.watermark = 'Search entries and items...';
     this.field.text = kept.search;
     this.field.onChange = () => {
       this.typed = this.searching;
@@ -214,7 +216,7 @@ export class LexicaScreen extends Screen {
     const { book, place } = this;
     const phone = isPhone();
     this.built = itemsReady;
-    const credit = (w: number) => creditLines(CREDIT, w, stringWidth);
+    const credit = (w: number) => creditLines(creditOf(book), w, stringWidth);
     const cats = 32 + Math.max(110, ...(book?.categories ?? []).map((c) => stringWidth(c.name)));
     const box = (this.box = layoutOf(this.width, this.height, { phone, open: !!place.entry, cats, foot: (w) => credit(w).length * 10 + 3 }));
     const { frame, head } = box;
@@ -274,7 +276,7 @@ export class LexicaScreen extends Screen {
           this.root.add(new Press(r, (gfx, mx, my) => {
             drawString(gfx, text, at, y, 0xff8fc7ff);
             if (contains(r, mx, my)) gfx.fill(at, y + 8, w, 1, 0xff8fc7ff);
-          }, () => void window.open(SITE, '_blank', 'noopener'), SITE));
+          }, () => void window.open(link, '_blank', 'noopener'), link));
         }
       }
     });

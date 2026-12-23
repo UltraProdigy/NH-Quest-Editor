@@ -114,7 +114,7 @@ export class RowsPanel extends BasePanel {
     const { entry: e, under } = row, kind = kindOf(e);
     const more = [
       ...(e.tagline ? [`§7§o${pageText(e.tagline)}`] : []), ...(kind ? [`${kind.id === 'relic' ? '§6' : '§a'}${kind.name}`] : []), ...(e.addon ? [`§7From ${e.addon}`] : []),
-      ...(under && !e.addon && stringWidth(under) > this.room(e, w) ? [`§7${under}`] : []),
+      ...(under && !e.addon && under !== e.says && stringWidth(under) > this.room(e, w) ? [`§7${under}`] : []),
     ];
     return more.length || stringWidth(e.plain) > this.room(e, w) ? [e.name, ...more] : null;
   }

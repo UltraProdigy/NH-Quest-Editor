@@ -40,6 +40,15 @@ test('the index: categories with their priority entries first, addons named, and
   for (const bad of [null, {}, { categories: [] }, { categories: [{ key: 'a' }] }, []]) assert.throws(() => readBook(bad), /not readable/);
 });
 
+test('whose texts: Botania\'s, or the addon\'s, which is also named where the game doesn\'t', () => {
+  const made = (name: string) => ({ name, author: `${name}'s author`, license: 'Free', licenseUrl: 'https://a.b/l', url: 'https://a.b' });
+  const raw = index();
+  (raw.entries[2] as { by?: string }).by = 'orchard';
+  const b = readBook({ ...raw, sources: { Botania: made('Botania'), orchard: made('Orchard') }, pictures: { frame: 'pictures/a.png' } });
+  assert.deepEqual([b.byKey.get('told')!.source?.author, b.byKey.get('told')!.addon, b.byKey.get('pond')!.source?.name, b.byKey.get('pond')!.addon], ['Orchard\'s author', 'Orchard', 'Botania', undefined]);
+  assert.deepEqual([b.botania?.name, b.pictures, book.botania, get('told').source], ['Botania', { frame: 'pictures/a.png' }, undefined, undefined]);
+});
+
 test('an entry without an icon borrows the item of its name, or the only one that leads to it', () => {
   const e = (name: string, ...items: string[]) => ({ ...get('pond'), plain: name, items: Object.fromEntries(items.map((i) => [i, 1])) });
   assert.equal(standIn(e('old robe', 'a:gem@0', 'a:robe@0'), nameOf), 'a:robe@0');
@@ -70,6 +79,8 @@ test('search finds entries by name, then by the items that lead to them', () => 
   assert.deepEqual(find('t'), [['told', undefined]]);
   assert.deepEqual(find('  '), []);
   assert.deepEqual(find('nothing like it'), []);
+  // Taglines last, and only when nothing else fits.
+  assert.deepEqual(searchBook(book, 'made test', nameOf), [{ entry: get('told'), says: 'Made up for this test' }]);
   // Before the items' names are there.
   assert.deepEqual(searchBook(book, 'rod', () => undefined).map((f) => f.entry.key), ['moved']);
 });
@@ -128,7 +139,7 @@ test('everything has its place in the frame at any size, and nothing lies over a
 });
 
 test('the credit goes on as many lines as it needs, its link in one piece', () => {
-  const parts = [{ text: 'By somebody', link: false }, { text: 'some.where', link: true }, { text: 'and by others too.', link: false }];
+  const parts = [{ text: 'By somebody' }, { text: 'some.where', link: 'https://some.where' }, { text: 'and by others too.' }];
   const lines = (w: number) => creditLines(parts, w, (s) => s.length);
   for (const w of [12, 20, 25, 80]) {
     const all = lines(w);

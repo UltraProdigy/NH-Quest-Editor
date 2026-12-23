@@ -1,11 +1,12 @@
 // Turns the exporter's books/lexica/lexica.json into the site's Lexica Botania: index.json (categories, entries and the
 // items that lead to them), pages in chunks named by content, recipes.json (NEI recipe -> entry), quests.json (quest ->
 // entry, with the questbook given) and previews.json.
-// Pages keep the book's own recipes, as NEI has no mana. Texts are only there when the export has them (its `pageText`);
-// their keys and the names of the book's pictures never are.
+// Pages keep the book's own recipes, as NEI has no mana. Texts, pictures (pictures/, named by content) and the notice of
+// whose they are (NOTICE.txt) are only there when the export has them (its `pageText`); the texts' keys never are.
 // Usage: node scripts/build-lexica.ts <books/lexica dir> <out dir> <nei dir> [--quests <questbook.json>] [--summary]
 
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chunkName, filled, firstLine, kb, keyOf, oresIn, plain, stackOf, stacks, type Ingredient, type Ores, type Out } from './book-data.ts';
@@ -17,7 +18,9 @@ import { questLexica } from './lexica-quests.ts';
 
 export const FORMAT = 'nh-quest-editor.lexica.v1';
 
-interface Text { lang?: string; text?: string }
+/** `by`: the mod whose text it is, unless it is Botania's. */
+interface Text { lang?: string; text?: string; by?: string }
+interface Source { name: string; author: string; license: string; licenseUrl: string; url: string }
 interface Recipe {
   out?: Ingredient;
   in?: Ingredient[];
@@ -37,9 +40,11 @@ interface Page extends Text {
   item?: Ingredient;
   size?: number[];
   blocks?: Ingredient[];
+  texture?: string;
 }
 interface Entry {
   key: string;
+  by?: string;
   cat: number;
   name: string;
   tagline?: Text;
@@ -57,7 +62,10 @@ interface LexicaJson {
   botaniaVersion?: string;
   language?: string;
   pageText?: boolean;
-  categories: { key: string; name: string }[];
+  sources?: Record<string, Source>;
+  /** Texture name -> file. */
+  pictures?: Record<string, string>;
+  categories: { key: string; name: string; icon?: string }[];
   start?: string[];
   stations?: Record<string, Ingredient>;
   entries: Entry[];
@@ -71,6 +79,9 @@ const RECIPES = ['petal', 'rune', 'mana', 'elven', 'brew', 'crafting', 'extreme'
 
 /** Botania's own keys without what they all start with, for the addresses; an addon's whole. */
 export const shortKey = (key: string) => key.replace(/^botania\.(entry|category)\./, '');
+/** "botania:textures/gui/categories/x.png" -> "categories/x"; no two of the pictures share that. */
+const pictureName = (texture: string) => texture.replace(/^[^:]*:textures\/(gui\/)?|\.png$/g, '');
+const bare = (text: string) => text.replace(/\s*<br\s*\/?>\s*/gi, ' ').replace(/[&§][0-9a-fk-or]/gi, '').trim();
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 /** Botania's order: its welcome, then the entries put first, then by name. */
 const rank = (e: Entry) => (e.key === 'botania.entry.welcome' ? 0 : e.first ? 1 : 2);
@@ -83,6 +94,8 @@ export interface Stats {
   /** Pages that are only text, and those of them whose text isn't in the data. */
   texts: number;
   untold: number;
+  /** Image pages whose picture isn't in the data. */
+  unseen: number;
   chunks: number;
   /** Pages whose recipes the pack removed. */
   empty: number;
@@ -104,14 +117,31 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'pages'), { recursive: true });
   const stats: Stats = {
-    categories: book.categories.length, entries: book.entries.length, pages: 0, texts: 0, untold: 0, chunks: 0, empty: 0,
+    categories: book.categories.length, entries: book.entries.length, pages: 0, texts: 0, untold: 0, unseen: 0, chunks: 0, empty: 0,
     recipes: {}, neiRecipes: 0, linked: 0, explained: [0, 0], quests: null, warnings: [], files: {},
   };
-  const write = (name: string, data: unknown) => {
-    const json = JSON.stringify(data);
-    writeFileSync(join(out, name), json);
-    stats.files[name] = Buffer.byteLength(json);
+  const save = (name: string, data: Buffer) => {
+    writeFileSync(join(out, name), data);
+    stats.files[name] = data.length;
   };
+  const write = (name: string, data: unknown) => save(name, Buffer.from(JSON.stringify(data)));
+  /** Texture name -> the site's file. */
+  const pictures = new Map<string, string>();
+  if (book.pageText === true) {
+    const notice = join(src, 'NOTICE.txt');
+    if (!existsSync(notice)) throw new Error('the texts have no NOTICE.txt');
+    save('NOTICE.txt', readFileSync(notice));
+    mkdirSync(join(out, 'pictures'));
+    for (const [texture, file] of Object.entries(book.pictures ?? {})) {
+      if (!/^pictures\/(\w+\/)+\w+\.png$/.test(file) || !existsSync(join(src, file))) {
+        stats.warnings.push(`${texture} isn't in the export`);
+        continue;
+      }
+      const data = readFileSync(join(src, file)), name = `pictures/${createHash('sha1').update(data).digest('hex').slice(0, 20)}.png`;
+      save(name, data);
+      pictures.set(texture, name);
+    }
+  }
   const textOf = (t: Text | undefined) => (book.pageText === true && t?.text?.trim() ? t.text : undefined);
 
   let read: ReturnType<typeof readTabs> | null = null;
@@ -154,6 +184,8 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
   };
   const pageOf = (p: Page, e: Entry, page: number): Out => {
     const key = shortKey(e.key), text = textOf(p);
+    // The reader names one author for an entry.
+    for (const t of [p, p.top]) if (textOf(t) && t!.by !== e.by) stats.warnings.push(`${key}: page ${page} has a text of ${t!.by ?? 'Botania'}, the entry is of ${e.by ?? 'Botania'}`);
     if (TEXTS.includes(p.t)) {
       stats.texts++;
       if (!text) stats.untold++;
@@ -168,7 +200,11 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
       return filled({ t: p.t, text, top: textOf(p.top), recipes, removed: recipes.length || unread ? undefined : 1 });
     }
     switch (p.t) {
-      case 'image': return filled({ t: p.t, text });
+      case 'image': {
+        const pic = pictures.get(p.texture ?? '');
+        if (!pic) stats.unseen++;
+        return filled({ t: p.t, text, pic });
+      }
       case 'entity': case 'shedding': return filled({ t: p.t, text, entity: p.entity, item: stackOf(p.item ?? null) });
       case 'multiblock': return filled({ t: p.t, text, size: p.size, blocks: stacks(p.blocks) });
     }
@@ -219,12 +255,17 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
   }
   stats.linked = Object.values(shownIn).reduce((n, list) => n + Object.keys(list).length, 0);
 
+  // Those of the categories and pages are named there; the rest is the book itself.
+  const placed = new Set([...book.categories.map((c) => c.icon), ...sorted.flatMap((e) => e.pages.map((p) => p.texture))]);
   const index = filled({
     format: FORMAT,
     botaniaVersion: book.botaniaVersion,
     language: book.language ?? 'en_us',
+    sources: book.pageText === true ? Object.fromEntries(Object.entries(book.sources ?? {})
+      .map(([id, { name, author, license, licenseUrl, url }]) => [id, { name, author, license, licenseUrl, url }])) : undefined,
+    pictures: Object.fromEntries([...pictures].filter(([texture]) => !placed.has(texture)).map(([texture, file]) => [pictureName(texture), file])),
     chunks,
-    categories: book.categories.map(({ key, name }) => ({ key: shortKey(key), name })),
+    categories: book.categories.map(({ key, name, icon }) => filled({ key: shortKey(key), name, pic: pictures.get(icon ?? '') })),
     start: (book.start ?? []).flatMap((key) => {
       if (place.has(key)) return [place.get(key)!];
       stats.warnings.push(`the tutorial names ${shortKey(key)}, which isn't there`);
@@ -233,7 +274,7 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
     stations: Object.fromEntries(Object.entries(book.stations ?? {}).map(([k, i]) => [k, stackOf(i)])),
     entries: sorted.map((e) => filled({
       key: shortKey(e.key), cat: e.cat, name: e.name, tagline: textOf(e.tagline), icon: e.icon && 'item' in e.icon ? keyOf(e.icon) : undefined, type: e.type,
-      first: e.first ? 1 : undefined, hidden: e.hidden ? 1 : undefined, from: e.from, items: items.get(e.key), extra: stacks(e.extra),
+      first: e.first ? 1 : undefined, hidden: e.hidden ? 1 : undefined, from: e.from, by: book.pageText === true ? e.by : undefined, items: items.get(e.key), extra: stacks(e.extra),
       chunk: chunkOf.get(shortKey(e.key)), pages: e.pages.length || undefined,
     })),
   });
@@ -250,7 +291,7 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
   }
   write('previews.json', {
     categories: Object.fromEntries(book.categories.map((c) => [shortKey(c.key), plain(c.name)])),
-    entries: Object.fromEntries(sorted.map((e) => [shortKey(e.key), [plain(e.name), textOf(e.tagline) ?? '', shortKey(book.categories[e.cat].key)]])),
+    entries: Object.fromEntries(sorted.map((e) => [shortKey(e.key), [plain(e.name), bare(textOf(e.tagline) ?? ''),shortKey(book.categories[e.cat].key)]])),
   });
   stats.warnings = [...new Set(stats.warnings)];
   // Last: a version with this file is one with a Lexica Botania (move-versions.ts).
@@ -259,11 +300,12 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
 }
 
 export function report(s: Stats): string {
-  const sizes = Object.entries(s.files);
+  const sizes = Object.entries(s.files), pictures = sizes.filter(([n]) => n.startsWith('pictures/'));
   return [
     `**Lexica Botania**: ${s.categories} categories, ${s.entries} entries, ${s.pages} pages in ${s.chunks} chunks; ${sizes.length} files, ${kb(sizes.reduce((a, [, n]) => a + n, 0))} ` +
-      `(${sizes.filter(([n]) => !n.startsWith('pages/')).map(([n, b]) => `${n} ${kb(b)}`).join(', ')}, largest chunk ${kb(Math.max(0, ...sizes.filter(([n]) => n.startsWith('pages/')).map(([, b]) => b)))}).`,
+      `(${sizes.filter(([n]) => !/^(pages|pictures)\//.test(n)).map(([n, b]) => `${n} ${kb(b)}`).join(', ')}, largest chunk ${kb(Math.max(0, ...sizes.filter(([n]) => n.startsWith('pages/')).map(([, b]) => b)))}).`,
     `- ${s.texts} text pages, ${s.untold} of them only in the game; ${s.empty} recipe pages whose recipes the pack removed`,
+    ...(pictures.length ? [`- ${pictures.length} pictures, ${kb(pictures.reduce((a, [, n]) => a + n, 0))}; ${s.unseen} pages whose picture isn't there`] : []),
     `Its recipes among NEI's ${s.neiRecipes}:`,
     ...Object.entries(s.recipes).map(([type, r]) => `- ${type}: ${r.matched} of ${r.all} matched` +
       Object.entries(r.why).map(([why, at]) => `; ${why}: ${at.length}`).join('')),

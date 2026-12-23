@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -95,6 +96,8 @@ test('tags: the order of one of NEI\'s items, and only of simple tags', () => {
 });
 
 const TEXT = 'Made-up page text&0 that must never leave the export.', TAGLINE = 'A made-up tagline';
+const MAKER = { name: 'Made Up', author: 'Nobody', license: 'None', licenseUrl: 'https://example.com/license', url: 'https://example.com' };
+const picture = (content: string) => `pictures/${createHash('sha1').update(content).digest('hex').slice(0, 20)}.png`;
 const made = () => ({
   format: 'nh-quest-editor.books.lexica.v1', botaniaVersion: '1', language: 'en_us', pageText: false as unknown,
   categories: [
@@ -215,23 +218,52 @@ test('build: texts and taglines come along when the export has them, without the
   const root = temp();
   const { src, neiDir, out } = fixture(root, (b) => {
     b.pageText = true;
+    Object.assign(b, {
+      sources: { Botania: { ...MAKER, version: '1' }, Addon: MAKER },
+      pictures: { 'botania:textures/gui/frame.png': 'pictures/botania/gui/frame.png', 'botania:textures/wet.png': 'pictures/botania/wet.png', 'botania:textures/gui/lost.png': 'pictures/botania/gui/lost.png', 'x:y.png': '../lexica.json' },
+    });
+    Object.assign(b.entries[0], { by: 'Addon' });
+    Object.assign(b.entries[0].pages[0], { text: 'Zed words', by: 'Addon' });
     Object.assign(b.entries[1].pages[0], { text: TEXT });
     Object.assign(b.entries[1].pages[2], { text: 'Calm caption' });
     Object.assign((b.entries[1].pages[2] as { top: object }).top, { text: 'Calm words' });
     Object.assign(b.entries[1].pages[3], { text: ' ' });
-    Object.assign(b.entries[2].pages[0], { text: 'Pond caption' });
-    Object.assign(b.entries[2].tagline!, { text: TAGLINE });
+    Object.assign(b.entries[2].pages[0], { text: 'Pond caption', texture: 'botania:textures/wet.png' });
+    Object.assign(b.entries[2].tagline!, { text: `&o${TAGLINE}<br>` });
   });
+  assert.throws(() => buildLexica(src, out, neiDir), /NOTICE/);
+  mkdirSync(join(src, 'pictures/botania/gui'), { recursive: true });
+  for (const f of ['gui/frame', 'wet']) writeFileSync(join(src, `pictures/botania/${f}.png`), f);
+  writeFileSync(join(src, 'NOTICE.txt'), 'By a made-up maker.');
   const stats = buildLexica(src, out, neiDir);
+  const frame = picture('gui/frame'), wet = picture('wet');
+  assert.deepEqual(readdirSync(join(out, 'pictures')).map((f) => `pictures/${f}`).sort(), [frame, wet].sort());
+  assert.deepEqual([readFileSync(join(out, frame), 'utf8'), readFileSync(join(out, 'NOTICE.txt'), 'utf8')], ['gui/frame', 'By a made-up maker.']);
+  assert.deepEqual(stats.warnings.filter((w) => /export/.test(w)), ['botania:textures/gui/lost.png isn\'t in the export', 'x:y.png isn\'t in the export']);
+  assert.match(report(stats), /- 2 pictures, 0 KiB; 0 pages/);
   const index = json(out, 'index.json');
   const { entries } = json(out, index.chunks[0]);
-  assert.deepEqual([index.entries[2].tagline, index.entries[3].tagline], [TAGLINE, undefined]);
+  assert.deepEqual([index.entries[2].tagline, index.entries[3].tagline], [`&o${TAGLINE}<br>`, undefined]);
+  assert.deepEqual([index.sources, index.pictures], [{ Botania: MAKER, Addon: MAKER }, { frame }]);
+  assert.deepEqual(index.categories.map((c: { pic?: string }) => c.pic), [wet, undefined]);
+  assert.deepEqual(index.entries.map((e: { by?: string }) => e.by), [undefined, undefined, undefined, undefined, 'Addon']);
   assert.deepEqual(entries.reeds[0], { t: 'text', text: TEXT });
   assert.deepEqual([entries.reeds[2].text, entries.reeds[2].top, entries.reeds[3].text], ['Calm caption', 'Calm words', undefined]);
-  assert.deepEqual([entries.pond[0], entries.pond[4]], [{ t: 'image', text: 'Pond caption' }, { t: 'lore' }]);
+  assert.deepEqual([entries.pond[0], entries.pond[4]], [{ t: 'image', text: 'Pond caption', pic: wet }, { t: 'lore' }]);
   assert.equal(json(out, 'previews.json').entries.pond[1], TAGLINE);
   assert.deepEqual([stats.texts, stats.untold], [3, 2]);
-  for (const [f, text] of raw(out)) assert.doesNotMatch(text, /botania\.(page|tagline)|addon\.page|"lang"|textures|\.png/, f);
+  for (const [f, text] of raw(out)) assert.doesNotMatch(text, /botania\.(page|tagline)|addon\.page|"lang"|textures/, f);
+  rmSync(root, { recursive: true });
+});
+
+test('build: a text that isn\'t by the entry\'s mod is warned of', () => {
+  const root = temp();
+  const { src, neiDir, out } = fixture(root, (b) => {
+    b.pageText = true;
+    Object.assign(b.entries[1].pages[0], { text: TEXT, by: 'Addon' });
+  });
+  writeFileSync(join(src, 'NOTICE.txt'), 'By a made-up maker.');
+  assert.ok(buildLexica(src, out, neiDir).warnings.includes('reeds: page 1 has a text of Addon, the entry is of Botania'));
   rmSync(root, { recursive: true });
 });
 

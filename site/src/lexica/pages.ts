@@ -26,6 +26,8 @@ export interface Page {
   t: string;
   /** A text page's, or what stands under a recipe or picture. Only there when the data has the book's texts. */
   text?: string;
+  /** A picture's file. */
+  pic?: string;
   /** What a brew has over it. */
   top?: string;
   /** The pack has taken the page's recipe out. */
