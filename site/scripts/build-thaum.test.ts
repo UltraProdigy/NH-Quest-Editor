@@ -1,0 +1,283 @@
+// All of the data here is made up.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildThaum, FORMAT, report, stackOf } from './build-thaum.ts';
+import { keyOf, NeiRecipes, type BookRecipe } from './thaum-match.ts';
+import type { NeiHandler, NeiItems, NeiRecipe, Slot } from '../src/nei/model.ts';
+
+const sha = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 8);
+const JAR = '{Holds:"water"}';
+const keys = [
+  'Mod:Plank@0', 'Mod:Plank@1', 'Mod:Gem@0', 'Mod:Wand@0', `Mod:Jar@0#${sha(JAR)}`, 'Mod:Ingot@0', 'Other:Ingot@0', `aspectrecipeindex:aspect@0#${sha('{Aspect:"aqua"}')}`,
+  `aspectrecipeindex:aspect@0#${sha('{Aspect:"ignis"}')}`, 'Mod:Helm@0', 'Mod:Helm@50', 'Mod:Named@0#12345678', 'Mod:Dust@0',
+];
+const at = (key: string) => keys.findIndex((k) => k.startsWith(key));
+const [PLANK, GEM, WAND, INGOT, OTHER, AQUA, IGNIS, HELM, WORN, NAMED, DUST] =
+  ['Mod:Plank@0', 'Mod:Gem', 'Mod:Wand', 'Mod:Ingot', 'Other:Ingot', `${keys[7]}`, `${keys[8]}`, 'Mod:Helm@0', 'Mod:Helm@50', 'Mod:Named', 'Mod:Dust'].map(at);
+const items = { format: 2, generatedAt: '', source: { dailyTag: '' }, keys, names: keys, mods: [], modNames: [], icons: [], sheets: [], ore: [['plankWood', [0, 1]]] } as unknown as NeiItems;
+
+const generic = (out: Slot, inputs: [x: number, y: number, s: Slot][], aspects: [Slot, number][] = [], instability?: number): NeiRecipe => ({
+  ps: [
+    ...inputs.map(([x, y, s]) => ({ x, y, r: 0, s })), { x: 75, y: 5, r: 1, s: out },
+    ...aspects.map(([i, n], k) => ({ x: 28 + k * 19, y: 122, r: 2, s: { i: i as number, n } })),
+  ],
+  tx: [['Research', 0, 2, 0, 0, 1], ...(instability === undefined ? [] : [[`Instability: ${instability}`, 53, 120, 0, 0, 1] as [string, number, number, number, number, number]])],
+});
+const table: Record<string, { kind: NeiHandler['kind']; recipes: NeiRecipe[] }> = {
+  'crafting.shaped': { kind: 'shaped', recipes: [
+    { w: 2, g: [{ o: 0 }, null, GEM, { o: 0 }], o: WAND },
+    { w: 3, g: [null, DUST, null, null, DUST], o: { i: INGOT, n: 2 } },
+  ] },
+  'crafting.shapeless': { kind: 'shapeless', recipes: [{ g: [GEM, 4], o: DUST }, { g: [PLANK, GEM], o: NAMED }] },
+  smelting: { kind: 'smelting', recipes: [{ i: DUST, o: INGOT }] },
+  'thaumcraft.arcane.shaped': { kind: 'generic', recipes: [
+    generic(WAND, [[47, 38, GEM], [103, 38, DUST]], [[AQUA, 5]]),
+    generic(WAND, [[47, 38, DUST], [103, 38, GEM]], [[AQUA, 5]]),
+  ] },
+  'thaumcraft.arcane.shapeless': { kind: 'generic', recipes: [generic(DUST, [[47, 38, GEM], [75, 38, GEM]], [[IGNIS, 1]])] },
+  'thaumcraft.alchemy': { kind: 'generic', recipes: [generic({ i: INGOT, n: 3 }, [[54, 27, DUST], [64, 76, { i: AQUA, n: 2 }], [84, 76, { i: IGNIS, n: 4 }]])] },
+  'thaumcraft.infusion': { kind: 'generic', recipes: [
+    generic(WAND, [[75, 63, GEM], [75, 23, { i: [INGOT, OTHER] }], [75, 103, DUST], [55, 130, { i: AQUA, n: 8 }]], [], 3),
+    // A recipe that only adds a tag: NEI shows the same item, new and worn.
+    generic({ i: [HELM, WORN] }, [[75, 63, HELM], [75, 23, GEM], [55, 130, { i: IGNIS, n: 8 }]], [], 1),
+    generic(NAMED, [[75, 63, GEM], [75, 23, GEM], [55, 130, { i: AQUA, n: 1 }]], [], 1),
+    generic(NAMED, [[75, 63, GEM], [75, 23, { i: [GEM, DUST] }], [55, 130, { i: AQUA, n: 1 }]], [], 1),
+    generic(DUST, []),
+  ] },
+};
+const handlerOf = (id: string, chunks: [number, number][]) => ({ id, name: id, kind: table[id]?.kind ?? 'gt', count: 0, chunks, catalysts: [], height: 65, yShift: 0 }) as NeiHandler;
+const ores = { plankWood: [{ item: 'mod:plank@32767' }], ingotAny: [{ item: 'mod:ingot' }, { item: 'other:ingot' }] };
+const nei = new NeiRecipes(items, Object.entries(table).map(([id, { recipes }]) => ({ handler: handlerOf(id, []), recipes })), ores, ['aqua', 'ignis']);
+const find = (r: BookRecipe) => {
+  const m = nei.find(r);
+  return 'why' in m ? m.why : `${m.handler} ${m.recipe}`;
+};
+const item = (name: string, more = {}) => ({ item: `mod:${name}`, ...more });
+
+test('matching: grids by shape, ore names and lists, wherever they sit in the grid', () => {
+  const wand: BookRecipe = { type: 'crafting', out: item('wand'), size: [2, 2], in: [{ ore: 'plankWood' }, null, item('gem'), { ore: 'plankWood' }] };
+  assert.equal(find(wand), 'crafting.shaped 0');
+  // Any meta, a list of all of them, and the same grid in a bigger one.
+  assert.equal(find({ ...wand, size: [3, 3], in: [null, null, null, null, item('plank@32767'), null, null, item('gem'), { any: [item('plank'), item('plank@1')] }] }), 'crafting.shaped 0');
+  assert.equal(find({ ...wand, in: [{ ore: 'plankWood' }, null, item('gem'), item('plank')] }), 'other ingredients in NEI');
+  assert.equal(find({ ...wand, in: [null, { ore: 'plankWood' }, { ore: 'plankWood' }, item('gem')] }), 'other ingredients in NEI');
+  assert.equal(find({ ...wand, size: undefined }), 'other ingredients in NEI');
+  assert.equal(find({ type: 'crafting', out: item('ingot', { n: 2 }), size: [1, 2], in: [item('dust'), item('dust')] }), 'crafting.shaped 1');
+  assert.equal(find({ type: 'crafting', out: item('ingot'), size: [1, 2], in: [item('dust'), item('dust')] }), 'other aspects or amounts in NEI');
+  assert.equal(find({ type: 'crafting', out: item('nothing'), in: [item('dust')] }), 'nothing in NEI makes it');
+  assert.equal(find({ type: 'smelting', in: item('dust'), out: item('ingot') }), 'smelting 0');
+});
+
+test('matching: item data has to be the same, except where the export cut the lore', () => {
+  const dust: BookRecipe = { type: 'crafting', out: item('dust'), in: [item('jar', { nbt: JAR }), item('gem')] };
+  assert.equal(find(dust), 'crafting.shapeless 0');
+  assert.equal(find({ ...dust, in: [item('jar', { nbt: '{Holds:"lava"}' }), item('gem')] }), 'other ingredients in NEI');
+  assert.equal(find({ ...dust, in: [item('jar'), item('gem')] }), 'other ingredients in NEI');
+  assert.equal(find({ type: 'crafting', out: item('named', { nbt: '{display:{Name:"N"}}' }), in: [item('gem'), item('plank')] }), 'crafting.shapeless 1');
+  assert.equal(find({ type: 'crafting', out: item('named', { nbt: '{Name:"N"}' }), in: [item('gem'), item('plank')] }), 'nothing in NEI makes it');
+});
+
+test('matching: arcane, crucible and infusion recipes by their aspects too', () => {
+  const arcane: BookRecipe = { type: 'arcane', out: item('wand'), size: [3, 1], in: [item('gem'), null, item('dust')], aspects: { aqua: 5 } };
+  assert.equal(find(arcane), 'thaumcraft.arcane.shaped 0');
+  assert.equal(find({ ...arcane, in: [item('dust'), null, item('gem')] }), 'thaumcraft.arcane.shaped 1');
+  assert.equal(find({ ...arcane, aspects: { aqua: 4 } }), 'other aspects or amounts in NEI');
+  assert.equal(find({ ...arcane, aspects: { aqua: 5, ignis: 1 } }), 'other aspects or amounts in NEI');
+  assert.equal(find({ type: 'arcane', out: item('dust'), in: [item('gem'), item('gem')], aspects: { ignis: 1 } }), 'thaumcraft.arcane.shapeless 0');
+  assert.equal(find({ type: 'crucible', out: item('ingot', { n: 3 }), catalyst: item('dust'), aspects: { ignis: 4, aqua: 2 } }), 'thaumcraft.alchemy 0');
+  const infusion: BookRecipe = { type: 'infusion', out: item('wand'), in: item('gem'), components: [item('dust'), item('ingot')], aspects: { aqua: 8 }, instability: 3 };
+  assert.equal(find(infusion), 'thaumcraft.infusion 0');
+  assert.equal(find({ ...infusion, instability: 4 }), 'other aspects or amounts in NEI');
+  assert.equal(find({ ...infusion, in: item('dust'), components: [item('gem'), item('ingot')] }), 'other ingredients in NEI');
+  assert.equal(find({ ...infusion, components: [item('dust'), item('ingot'), item('ingot')] }), 'other ingredients in NEI');
+  assert.equal(find({ ...infusion, components: [item('dust')], registered: false }), 'not registered in the game');
+});
+
+test('matching: a recipe that adds a tag, and no guess when two fit', () => {
+  const tag: BookRecipe = { type: 'infusion', outTag: { name: 'mask', value: '1b' }, in: item('helm@32767'), components: [item('gem')], aspects: { ignis: 8 }, instability: 1 };
+  assert.equal(find(tag), 'thaumcraft.infusion 1');
+  assert.equal(find({ ...tag, components: [item('dust')] }), 'other ingredients in NEI');
+  assert.equal(find({ type: 'infusion', out: item('named', { nbt: '{display:{}}' }), in: item('gem'), components: [item('gem')], aspects: { aqua: 1 }, instability: 1 }), 'more than one fits');
+});
+
+test('stacks: a key as NEI has it, more only when needed', () => {
+  assert.equal(stackOf(item('gem')), 'mod:gem@0');
+  assert.equal(stackOf(item('Jar@2', { nbt: JAR })), `mod:jar@2#${sha(JAR)}`);
+  assert.equal(keyOf(item('jar', { nbt: '{}' })), 'mod:jar@0');
+  assert.deepEqual(stackOf({ any: [item('gem', { n: 2 }), { ore: 'x' }, null], n: 3 }), { any: [{ item: 'mod:gem@0', n: 2 }, { ore: 'x' }, null], n: 3 });
+});
+
+const TEXT = 'Made-up page text that must never leave the export.';
+function fixture(root: string, change: (b: ReturnType<typeof made>) => void = () => {}) {
+  const src = join(root, 'thaum'), neiDir = join(root, 'nei');
+  mkdirSync(src, { recursive: true });
+  mkdirSync(join(neiDir, 'recipes'), { recursive: true });
+  const b = made();
+  change(b);
+  writeFileSync(join(src, 'thaum.json'), JSON.stringify(b));
+  // A recipe tab in two files, and one the book can't use, whose file isn't even there.
+  const files: NeiRecipe[][] = [], handlers = [handlerOf('gt.recipe.mixer', [[99, 1]])];
+  for (const [id, { recipes }] of Object.entries(table)) {
+    handlers.push(handlerOf(id, recipes.map((r) => [files.push([r]) - 1, 1])));
+  }
+  files.forEach((r, i) => writeFileSync(join(neiDir, 'recipes', `${i}.json`), JSON.stringify({ h: 0, r })));
+  writeFileSync(join(neiDir, 'handlers.json'), JSON.stringify({ format: 1, handlers }));
+  writeFileSync(join(neiDir, 'items.json'), JSON.stringify(items));
+  return { src, neiDir, out: join(root, 'out') };
+}
+const made = () => ({
+  format: 'nh-quest-editor.books.thaum.v1', thaumcraftVersion: '4', language: 'en_US', pageText: false as unknown, warnings: [TEXT],
+  tabs: [
+    { key: 'ONE', name: '§6First', icon: 'thaumcraft:textures/a.png', background: 'thaumcraft:textures/b.png', bounds: [0, 0, 5, 5] },
+    { key: 'TWO', name: 'Second', icon: 'thaumcraft:textures/a.png', background: 'thaumcraft:textures/b.png', bounds: [0, 0, 1, 1] },
+  ],
+  research: [
+    { key: 'COPY', tab: 1, at: [0, 0], name: 'Copy', icon: item('gem'), complexity: 1, sameAs: 'COPY2' },
+    { key: 'COPY2', tab: 1, at: [1, 0], name: 'Copy', complexity: 1, sameAs: 'A' },
+    { key: 'A', tab: 0, at: [2, -1], name: '§lEntry A', about: { lang: 'tc.research_text.A', length: 9, text: TEXT }, icon: item('jar', { nbt: JAR }), parents: ['B'], siblings: [], flags: ['round'],
+      complexity: 2, aspects: { aqua: 3 }, warp: 1, triggers: { items: [item('gem')], kills: ['Bat'] }, pages: [
+        { t: 'text', lang: 'tc.research_page.A.1', length: 400, codes: { BR: 2 }, text: TEXT },
+        { t: 'crucible', recipes: [{ type: 'crucible', out: item('ingot', { n: 3 }), catalyst: item('dust'), aspects: { ignis: 4, aqua: 2 }, research: 'A' }] },
+        { t: 'crafting', recipes: [
+          { type: 'crafting', out: item('wand'), size: [2, 2], in: [{ ore: 'plankWood' }, null, item('gem'), { ore: 'plankWood' }] },
+          { type: 'crafting', out: item('wand'), size: [2, 1], in: [{ ore: 'plankWood' }, null] },
+        ] },
+        { t: 'text', needs: 'B', literal: true, length: 10 },
+      ] },
+    { key: 'B', tab: 0, at: [0, 0], name: 'Entry B', iconTexture: 'thaumcraft:textures/misc/r_b.png', complexity: 1, pages: [
+      { t: 'enchant', recipes: [{ type: 'enchant', enchantment: 0 }] },
+      { t: 'smelting', in: item('dust'), out: item('ingot') },
+      { t: 'compound', size: [1, 1, 2], blocks: [item('gem'), null], aspects: { aqua: 1 } },
+      { t: 'infusion', recipes: [{ type: 'infusion', out: item('wand'), in: item('dust'), components: [item('gem')], aspects: { aqua: 1 }, instability: 2, research: 'NOBODY', registered: false }] },
+      { t: 'crucible', recipes: [{ type: 'crucible', out: item('ingot', { n: 3 }), catalyst: item('dust'), aspects: { ignis: 4, aqua: 2 }, research: 'A' }] },
+    ] },
+    { key: 'EMPTY', tab: 0, at: [3, 0], name: 'Empty', complexity: 1 },
+  ],
+  enchantments: [{ id: 7, lang: 'x', name: 'Glow', maxLevel: 3, xp: 2, instability: 1, aspects: { aqua: 1 }, components: [item('gem')], research: 'B' }],
+  aspects: [{ tag: 'aqua', name: 'Aqua', color: '#00f', texture: 'thaumcraft:textures/aqua.png' }, { tag: 'ignis', name: 'Ignis', color: '#f00', parts: ['aqua', 'aqua'], texture: 'x.png' }],
+  ores,
+});
+const json = (dir: string, name: string) => JSON.parse(readFileSync(join(dir, name), 'utf8'));
+const all = (dir: string) => readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.json')).sort();
+
+test('build: the index has the map, chunks the pages per tab, and copies point at the pages they show', () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
+  const { src, neiDir, out } = fixture(root);
+  mkdirSync(out);
+  writeFileSync(join(out, 'stale.json'), 'old');
+  const stats = buildThaum(src, out, neiDir, { A: 'Our own words.' });
+  const index = json(out, 'index.json');
+  assert.equal(index.format, FORMAT);
+  assert.deepEqual(index.tabs[1], { key: 'TWO', name: 'Second', bounds: [0, 0, 1, 1] });
+  assert.deepEqual(index.aspects, [{ tag: 'aqua', name: 'Aqua', color: '#00f' }, { tag: 'ignis', name: 'Ignis', color: '#f00', parts: ['aqua', 'aqua'] }]);
+  assert.deepEqual(index.research, [
+    { key: 'A', tab: 0, at: [2, -1], name: '§lEntry A', icon: `mod:jar@0#${sha(JAR)}`, parents: [1], flags: ['round'], complexity: 2, aspects: { aqua: 3 }, warp: 1, triggers: { items: ['mod:gem@0'], kills: ['Bat'] }, chunk: 0, pages: 4 },
+    { key: 'B', tab: 0, at: [0, 0], name: 'Entry B', mark: 1, chunk: 0, pages: 5 },
+    { key: 'EMPTY', tab: 0, at: [3, 0], name: 'Empty' },
+    { key: 'COPY', tab: 1, at: [0, 0], name: 'Copy', icon: 'mod:gem@0', from: 'A', chunk: 0, pages: 4 },
+    { key: 'COPY2', tab: 1, at: [1, 0], name: 'Copy', from: 'A', chunk: 0, pages: 4 },
+  ]);
+  const { research, ores: named } = json(out, index.chunks[0]);
+  assert.deepEqual(Object.keys(research), ['A', 'B']);
+  assert.deepEqual(named, { plankWood: ['mod:plank@32767'] });
+  assert.deepEqual(research.A, { words: 'Our own words.', pages: [
+    { t: 'text' }, { t: 'crucible', recipes: [['thaumcraft.alchemy', 0]] },
+    { t: 'crafting', recipes: [['crafting.shaped', 0], { out: 'mod:wand@0', size: [2, 1], in: [{ ore: 'plankWood' }, null] }] }, { t: 'text', needs: 'B' },
+  ] });
+  assert.deepEqual(research.B.pages, [
+    { t: 'enchant', recipes: [{ id: 7, name: 'Glow', maxLevel: 3, xp: 2, instability: 1, aspects: { aqua: 1 }, components: ['mod:gem@0'] }] },
+    { t: 'smelting', recipes: [['smelting', 0]] },
+    { t: 'compound', size: [1, 1, 2], blocks: ['mod:gem@0', null], aspects: { aqua: 1 } },
+    { t: 'infusion', recipes: [{ out: 'mod:wand@0', in: 'mod:dust@0', components: ['mod:gem@0'], aspects: { aqua: 1 }, instability: 2 }] },
+    { t: 'crucible', recipes: [['thaumcraft.alchemy', 0]] },
+  ]);
+  assert.deepEqual(json(out, 'recipes.json'), { 'thaumcraft.alchemy': { 0: [['A', 2], ['B', 5]] }, 'crafting.shaped': { 0: [['A', 3]] }, smelting: { 0: [['B', 2]] } });
+  assert.deepEqual(json(out, 'previews.json'), { tabs: { ONE: 'First', TWO: 'Second' }, research: {
+    A: ['Entry A', 'Our own words.', 'ONE'], B: ['Entry B', '', 'ONE'], EMPTY: ['Empty', '', 'ONE'], COPY: ['Copy', 'Our own words.', 'TWO'], COPY2: ['Copy', 'Our own words.', 'TWO'],
+  } });
+  assert.deepEqual([stats.pages, stats.warnings, all(out).length], [9, [], 4]);
+  assert.match(report(stats), /- crafting: 1 of 2 matched; other ingredients in NEI: 1\n/);
+  assert.match(report(stats), /- infusion: 0 of 1 matched; not registered in the game: 1$/m);
+  rmSync(root, { recursive: true });
+});
+
+test('build: no page text, text keys or picture names in any file, and an export with page text is refused', () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
+  const { src, neiDir, out } = fixture(root);
+  buildThaum(src, out, neiDir);
+  for (const f of all(out)) assert.doesNotMatch(readFileSync(join(out, f), 'utf8'), /Made-up page text|tc\.research|textures|\.png/, f);
+  assert.deepEqual(readdirSync(out).sort(), ['index.json', 'pages', 'previews.json', 'recipes.json']);
+  for (const pageText of [true, undefined]) {
+    const bad = fixture(root, (b) => void (b.pageText = pageText));
+    assert.throws(() => buildThaum(bad.src, bad.out, bad.neiDir), /page text/);
+  }
+  rmSync(root, { recursive: true });
+});
+
+test('build: without NEI recipes every recipe is kept as it is, and odd data gives warnings', () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
+  const { src, out } = fixture(root, (b) => {
+    b.research[1].sameAs = 'COPY';
+    b.research[2].parents = ['B', 'GONE'];
+    (b.research[3].pages as unknown[]).push({ t: 'picture' });
+  });
+  const stats = buildThaum(src, out, join(root, 'nowhere'), { NOPE: 'x' });
+  const index = json(out, 'index.json');
+  assert.deepEqual(index.research[0].parents, [1]);
+  assert.deepEqual([index.research[3].from, index.research[3].chunk], [undefined, undefined]);
+  const { research } = json(out, index.chunks[0]);
+  assert.deepEqual(research.A.pages[1].recipes, [{ out: { item: 'mod:ingot@0', n: 3 }, catalyst: 'mod:dust@0', aspects: { ignis: 4, aqua: 2 } }]);
+  assert.deepEqual(research.B.pages[5], { t: 'unknown' });
+  assert.deepEqual(json(out, 'recipes.json'), {});
+  assert.equal(Object.values(stats.recipes).reduce((a, r) => a + r.matched, 0), 0);
+  for (const w of [/^no NEI recipes to match with/, /^our own words name an unknown research: NOPE$/, /^B: page 6 is of an unknown kind$/, /^A: a link to GONE/, /^COPY: a copy of/]) assert.ok(stats.warnings.some((s) => w.test(s)), String(w));
+  rmSync(root, { recursive: true });
+});
+
+const yml = readFileSync(new URL('../../.github/workflows/build-site.yml', import.meta.url), 'utf8');
+const steps = yml.split('- name: ');
+const run = (script: string, args: string[], summary: string) =>
+  spawnSync(process.execPath, [fileURLToPath(new URL(script, import.meta.url)), ...args, '--summary'], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: summary } });
+
+test('build: either book failing leaves nothing of its own behind, says so, and leaves the other', () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
+  const { src, neiDir } = fixture(root);
+  const books = join(root, 'books'), summary = join(root, 'summary');
+  const guide = join(books, 'guide'), thaum = join(books, 'thaumonomicon');
+  mkdirSync(guide, { recursive: true });
+  writeFileSync(join(guide, 'index.json'), '{}');
+  assert.equal(run('build-thaum.ts', [src, thaum, neiDir], summary).status, 0);
+  assert.ok(existsSync(join(thaum, 'index.json')));
+  assert.match(readFileSync(summary, 'utf8'), /\*\*Thaumonomicon\*\*: 2 tabs, 5 entries/);
+
+  writeFileSync(join(src, 'thaum.json'), '{ cut short');
+  const r = run('build-thaum.ts', [src, thaum, neiDir], summary);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^::error title=Thaumonomicon not built::.+$/m);
+  assert.match(readFileSync(summary, 'utf8'), /\*\*Thaumonomicon\*\*: not built, so the site has none\. .+/);
+  assert.deepEqual([existsSync(thaum), existsSync(join(guide, 'index.json')), existsSync(join(neiDir, 'items.json'))], [false, true, true]);
+
+  mkdirSync(thaum);
+  writeFileSync(join(thaum, 'index.json'), '{}');
+  assert.equal(run('build-guide.ts', [join(root, 'no-guide'), guide], summary).status, 1);
+  assert.deepEqual([existsSync(guide), existsSync(join(thaum, 'index.json'))], [false, true]);
+  rmSync(root, { recursive: true });
+});
+
+test('build: the site build makes the Thaumonomicon after NEI\'s recipes and goes on without it', () => {
+  const at = (name: string) => steps.findIndex((s) => s.startsWith(name));
+  assert.ok(at('Build Thaumonomicon data') > at('Build recipe data') && at('Build recipe data') > 0);
+  assert.ok(at('List versions') > at('Build Thaumonomicon data'));
+  assert.match(steps[at('Build Thaumonomicon data')], /^ +continue-on-error: true$/m);
+});
+
+test('our own words are texts by research key', () => {
+  const words = JSON.parse(readFileSync(new URL('../thaum-words.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+  assert.ok(!Array.isArray(words) && Object.values(words).every((w) => typeof w === 'string' && w));
+});

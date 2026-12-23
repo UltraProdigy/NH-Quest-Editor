@@ -142,6 +142,17 @@ jobs:
           path: site/public/data/latest/nei
           key: ${{ steps.nei.outputs.cache-primary-key }}
 
+      - name: Build Thaumonomicon data
+        # After NEI's recipes, which its pages point into. Like the guide, it can be missing or fail on its own.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        run: |
+          if [ -f ../game-data/books/thaum/thaum.json ]; then
+            node scripts/build-thaum.ts ../game-data/books/thaum public/data/latest/books/thaumonomicon public/data/latest/nei --summary
+          else
+            echo "No Thaumonomicon in the game data."
+          fi
+
       - name: Count the guide's recipes
         # A report only: a tag without a recipe shows a note.
         if: steps.gamedata.outputs.found == 'true' && hashFiles('site/public/data/latest/books/guide/index.json') != ''
@@ -187,7 +198,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: site/public/data/v
-          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/build-saved.sh', 'site/scripts/game-data.ts', 'site/scripts/deploy-target.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package.json', 'site/package-lock.json', '!site/scripts/build-guide.ts', '!site/scripts/*.test.ts') }}
+          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/build-saved.sh', 'site/scripts/game-data.ts', 'site/scripts/deploy-target.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package.json', 'site/package-lock.json', '!site/scripts/build-guide.ts', '!site/scripts/build-thaum.ts', '!site/scripts/*.test.ts') }}
 
       - name: Build saved versions
         id: saved-build
