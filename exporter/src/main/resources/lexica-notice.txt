@@ -4,8 +4,10 @@ The Lexica Botania is the book of the Minecraft mod Botania by Vazkii (https://b
 GT New Horizons (https://github.com/GTNewHorizons/Botania). Its text and pictures are used under the Botania License,
 https://botaniamod.net/license.html. This is an unofficial fan project; neither Vazkii nor the other authors endorse it.
 
-What was changed: the text is reformatted for the web, its words are as the game shows them. The picture files are
-unchanged copies from the mods; the site may show them cut out, scaled or beside its own artwork.
+What was changed: the text is reformatted for the web and some of its colours are darker, its words are as the game
+shows them. The picture files are unchanged copies from the mods. The site cuts the book, its paper and its ribbons into
+parts and repeats some of them to fill a window, cuts the other pictures to what the game shows of them, scales them and
+darkens the book's arrows. A leaf and two small marks beside entries are the site's own drawings.
 
 You may use, share and adapt this material under the same terms: credit Vazkii as the creator of Botania, say what you
 changed, don't claim you made it, don't charge for it or make money through it, advertisements included, and keep a
