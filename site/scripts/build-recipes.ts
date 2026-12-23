@@ -117,6 +117,8 @@ interface ListExport {
   items?: ListItemExport[];
   /** NEI's item subsets: full name and [start, length] runs of positions in items. */
   subsets?: { name?: string; items?: number[] }[];
+  /** Items not listed that the site draws: the icons of Thaumcraft's research. */
+  extras?: Res[];
 }
 
 /** A generically captured handler (domain "nei", generic): see exporter NeiGenericCapture. */
@@ -199,6 +201,12 @@ function genomeSpecies(nbt: string): string | undefined {
   return undefined;
 }
 
+/** Older exports name aspects the player hadn't found "Unknown Aspect": Thaumcraft's own name is the tag capitalised. */
+function aspectName(r: Res): string | undefined {
+  const tag = /unknown aspect/i.test(r.displayName ?? '') ? /^\{Aspect:"(\w+)"\}$/.exec(r.nbt ?? '')?.[1] : undefined;
+  return tag && tag[0].toUpperCase() + tag.slice(1).toLowerCase();
+}
+
 /** Key of an item or fluid resource; registers it. Wildcard metas register nothing. */
 function itemKeyOf(r: Res): string | null {
   if (r.kind === 'fluid') {
@@ -216,7 +224,7 @@ function itemKeyOf(r: Res): string | null {
   const prev = items.get(key);
   if (!prev) {
     items.set(key, {
-      key, name: r.displayName ?? key, mod: r.modId ?? reg.slice(0, reg.indexOf(':')), icon: r.icon,
+      key, name: aspectName(r) ?? r.displayName ?? key, mod: r.modId ?? reg.slice(0, reg.indexOf(':')), icon: r.icon,
       ...(key !== base ? { nbt: r.nbt } : {}),
     });
     const species = key !== base ? genomeSpecies(r.nbt!) : undefined;
@@ -521,6 +529,7 @@ for (const [pos, it] of (listExport?.items ?? []).entries()) {
   const rarity = /^\u00a7([0-9a-fk-or])$/i.exec(it.rarity ?? '')?.[1];
   if (rarity && rarity.toLowerCase() !== 'f') rarityOf.set(k, rarity.toLowerCase());
 }
+for (const it of listExport?.extras ?? []) itemKeyOf(it);
 
 // Stacks of the generically captured handlers, by the capture's item numbers.
 const genericKeys = (genericExport?.items ?? []).map((r) => itemKeyOf(r));

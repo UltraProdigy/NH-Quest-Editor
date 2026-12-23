@@ -542,7 +542,6 @@ public final class GtnhCalcOracleExporter {
         }
 
         try {
-            unlockThaumcraftKnowledgeForOracle();
             neiLayoutsBySignature = exportThaumcraftNeiLayoutsBySignature(adapters);
             Class<?> api = Class.forName("thaumcraft.api.ThaumcraftApi");
             for (Field field : api.getDeclaredFields()) {
@@ -3350,103 +3349,6 @@ public final class GtnhCalcOracleExporter {
         }
         Collections.sort(keys);
         return keys.isEmpty() ? "" : keys.toString();
-    }
-
-    private void unlockThaumcraftKnowledgeForOracle() {
-        try {
-            String username = thaumcraftOracleUsername();
-            int aspectCount = unlockThaumcraftAspects(username);
-            int researchCount = unlockThaumcraftResearch(username);
-            GtnhCalcOracleMod.LOG.info(
-                "GTNH calculation oracle unlocked {} Thaumcraft aspect(s) and {} research entry/entries for {}.",
-                Integer.valueOf(aspectCount),
-                Integer.valueOf(researchCount),
-                username
-            );
-        } catch (Throwable t) {
-            GtnhCalcOracleMod.LOG.warn("Could not pre-unlock Thaumcraft knowledge for oracle export.", t);
-        }
-    }
-
-    private String thaumcraftOracleUsername() {
-        String configured = System.getProperty("gtnh.oracle.thaumcraftPlayer");
-        if (configured != null && configured.trim().length() > 0) {
-            return configured.trim();
-        }
-
-        try {
-            Class<?> minecraftClass = Class.forName("net.minecraft.client.Minecraft");
-            Object minecraft = minecraftClass.getMethod("getMinecraft").invoke(null);
-            Object player = readField(minecraft, "thePlayer");
-            String playerName = invokeString(player, "getCommandSenderName");
-            if (playerName != null && playerName.trim().length() > 0) {
-                return playerName.trim();
-            }
-        } catch (Throwable ignored) {
-        }
-
-        return "GTNHPlannerOracle";
-    }
-
-    private int unlockThaumcraftAspects(String username) throws Exception {
-        Class<?> aspectClass = Class.forName("thaumcraft.api.aspects.Aspect");
-        Class<?> researchManager = Class.forName("thaumcraft.common.lib.research.ResearchManager");
-        Method completeAspect = researchManager.getMethod(
-            "completeAspectUnsaved",
-            String.class,
-            aspectClass,
-            Short.TYPE
-        );
-        Object rawAspects = readStaticField(aspectClass, "aspects");
-        int count = 0;
-        for (Object aspect : mapValuesOrIterable(rawAspects)) {
-            if (aspect == null) {
-                continue;
-            }
-            completeAspect.invoke(null, username, aspect, Short.valueOf(Short.MAX_VALUE));
-            count++;
-        }
-
-        try {
-            Object proxy = readStaticField(Class.forName("thaumcraft.common.Thaumcraft"), "proxy");
-            Object knowledge = readField(proxy, "playerKnowledge");
-            invokeBest(knowledge, "addDiscoveredPrimalAspects", new Object[] { username });
-            for (Object aspect : mapValuesOrIterable(rawAspects)) {
-                invokeBest(knowledge, "addDiscoveredAspect", new Object[] { username, aspect });
-            }
-        } catch (Throwable ignored) {
-        }
-
-        return count;
-    }
-
-    private int unlockThaumcraftResearch(String username) throws Exception {
-        Class<?> categoriesClass = Class.forName("thaumcraft.api.research.ResearchCategories");
-        Class<?> researchManager = Class.forName("thaumcraft.common.lib.research.ResearchManager");
-        Method completeResearch = researchManager.getMethod("completeResearchUnsaved", String.class, String.class);
-        Object rawCategories = readStaticField(categoriesClass, "researchCategories");
-        int count = 0;
-        for (Object category : mapValuesOrIterable(rawCategories)) {
-            Object rawResearch = readField(category, "research");
-            if (!(rawResearch instanceof Map)) {
-                continue;
-            }
-            for (Object key : ((Map<?, ?>) rawResearch).keySet()) {
-                if (key == null) {
-                    continue;
-                }
-                completeResearch.invoke(null, username, String.valueOf(key));
-                count++;
-            }
-        }
-        return count;
-    }
-
-    private Iterable<?> mapValuesOrIterable(Object value) {
-        if (value instanceof Map) {
-            return ((Map<?, ?>) value).values();
-        }
-        return iterable(value);
     }
 
     private Integer thaumcraftDurationTicks(
