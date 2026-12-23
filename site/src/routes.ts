@@ -34,6 +34,8 @@ export const ROUTES = {
   guide: { book: 'guide', path: 'guide' },
   // A tab, a research key and a page, as the game writes them.
   thaumonomicon: { book: 'thaumonomicon', path: 'thaumonomicon' },
+  // A category, an entry and a page.
+  lexica: { book: 'lexica', path: 'lexica' },
   compare: { book: null, path: 'compare' },
   settings: { book: null, path: 'settings' },
 } as const satisfies RouteTable;

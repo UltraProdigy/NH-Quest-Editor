@@ -1,0 +1,71 @@
+// An entry's pages: which ones show, by which number, and their texts. No browser.
+
+import type { Ores } from '../book/stacks.ts';
+import { onlyInGame } from '../book/words.ts';
+import type { Entry } from './model.ts';
+
+/** A page as the build writes it; what the kinds have besides is for the code that draws them (page.ts). */
+export interface Page {
+  t: string;
+  /** A text page's, or what stands under a recipe or picture. Only there when the data has the book's texts. */
+  text?: string;
+  /** What a brew has over it. */
+  top?: string;
+  /** The pack has taken the page's recipe out. */
+  removed?: 1;
+}
+export interface Body {
+  pages: Page[];
+  /** The items of the ore names its stacks use. */
+  ores?: Ores;
+}
+
+/** Pages that are only a text in the game: without it they don't show. */
+const TEXTS = new Set(['text', 'lore', 'tutorial', 'guide']);
+/** The other kinds, by name. */
+export const KINDS: Record<string, string> = {
+  petal: 'Petal Apothecary',
+  rune: 'Runic Altar',
+  mana: 'Mana Pool',
+  elven: 'Elven Trade',
+  brew: 'Brewing',
+  crafting: 'Crafting',
+  extreme: 'Extreme Crafting',
+  terrasteel: 'Terrestrial Agglomeration',
+  image: 'Picture',
+  entity: 'Creature',
+  shedding: 'Shedding',
+  multiblock: 'Multiblock',
+};
+
+/** A side of the book: a page by the game's number, counted from 1, or 0 for our first page. */
+export interface Leaf {
+  number: number;
+  page: Page | null;
+}
+const OPENING: Leaf = { number: 0, page: null };
+
+const told = (p: Page | null) => typeof p?.text === 'string' && p.text !== '';
+/** Our first page and those with something to show; only the first until the pages have loaded. */
+export const leavesOf = (body: Body | null): Leaf[] => [
+  OPENING, ...(body?.pages ?? []).flatMap((page, i) => (page && (told(page) || Object.hasOwn(KINDS, page.t)) ? [{ number: i + 1, page }] : [])),
+];
+
+/** The leaf a page number opens: the first when that page doesn't show. */
+export const leafAt = (leaves: Leaf[], number: number) => Math.max(0, leaves.findIndex((l) => l.number === number));
+
+/** What the first page says of the texts that aren't in the data. */
+export const missingText = (body: Body) => onlyInGame(body.pages.filter((p) => p && TEXTS.has(p.t) && !told(p)).length);
+
+/** Dark colours are for the game's light paper; each has a lighter one, and black is just text here. */
+const LIGHTER: Record<string, string> = { 0: 'r', 1: '9', 2: 'a', 3: 'b', 4: 'c', 5: 'd', 6: 'e', 8: '7' };
+/** A text of the book with the codes this site draws. */
+export const pageText = (s: string) => s.replace(/<br\s*\/?>/gi, '\n').replace(/[&§]([0-9a-fk-or])/gi, (_, c: string) => `§${LIGHTER[c] ?? c}`);
+
+/** An entry's pages from the chunk that holds them. */
+export function bodyFrom(chunk: unknown, e: Entry): Body {
+  const { entries, ores } = (chunk ?? {}) as { entries?: Record<string, unknown>; ores?: Ores };
+  const pages = entries && Object.hasOwn(entries, e.key) ? entries[e.key] : null;
+  if (!Array.isArray(pages)) throw new Error(`The pages of ${e.key} are not where the index says.`);
+  return { pages, ...(ores ? { ores } : {}) };
+}

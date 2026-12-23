@@ -210,6 +210,7 @@ async function start() {
   // The books' readers load with their first use.
   const guideReader = () => import('./guide/screen.ts');
   const thaumReader = () => import('./thaum/screen.ts');
+  const lexicaReader = () => import('./lexica/screen.ts');
   installBooks({
     questbook: (from) => host.show(new QuestLinesScreen(from)),
     nei: openNeiInventory,
@@ -227,6 +228,13 @@ async function start() {
           if (host.screen === from) host.show(new ThaumScreen(from));
         },
         () => location.assign(addressFor('#/thaumonomicon')),
+      ),
+    lexica: (from) =>
+      void lexicaReader().then(
+        ({ LexicaScreen }) => {
+          if (host.screen === from) host.show(new LexicaScreen(from));
+        },
+        () => location.assign(addressFor('#/lexica')),
       ),
   });
   const openResearch = (from: Screen, key: string, page: number) =>
@@ -343,6 +351,9 @@ async function start() {
     thaumonomicon: async (args) => shownBooks().includes('thaumonomicon') && withReader(thaumReader, ({ thaumAt }) => {
       if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(thaumAt(host.screen, map, args), false);
     }, () => (sorry = 'The Thaumonomicon could not load. Try its tab again in a moment.')),
+    lexica: async (args) => shownBooks().includes('lexica') && withReader(lexicaReader, ({ lexicaAt }) => {
+      if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(lexicaAt(host.screen, map, args), false);
+    }, () => (sorry = 'The Lexica Botania could not load. Try its tab again in a moment.')),
     compare: ([arg]) => {
       if (host.screen instanceof CompareScreen) return true;
       if (arg === 'recipes' || arg === 'changelog') compareUi.tab = arg;

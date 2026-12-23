@@ -38,6 +38,9 @@ const ADDRESSES: [string, string][] = [
   ['/thaumonomicon/ALCHEMY', '#/thaumonomicon/ALCHEMY'],
   ['/thaumonomicon/TB/The%20One%20Ring/2', '#/thaumonomicon/TB/The%20One%20Ring/2'],
   ['/thaumonomicon/M/@VIS', '#/thaumonomicon/M/%40VIS'],
+  ['/lexica', '#/lexica'],
+  ['/lexica/mana', '#/lexica/mana'],
+  ['/lexica/generationFlowers/tile.botania:flower.beegonia.name/2', '#/lexica/generationFlowers/tile.botania%3Aflower.beegonia.name/2'],
 ];
 const QUERIES = ['', '?v=2.9.3', '?v=2.9.3&vs=2.9.0', '?preview=1', '?pr=12'];
 const UNKNOWN = ['/nope', '/neii', '/Nei', '/guides', '/data/latest/nope.json', '/home', '/constructor', '/toString/x', '/%72ecipe/x', '/n%65i', '/quest%2Fx'];
@@ -199,6 +202,4 @@ test('a tab shows only when its version has data for it', () => {
   assert.deepEqual(booksWithData(), ['questbook', 'nei']);
   assert.deepEqual(booksWithData([]), ['questbook', 'nei']);
   assert.deepEqual(booksWithData(['lexica', 'guide', 'nope']), ['questbook', 'nei', 'guide', 'lexica']);
-  // Books without a reader have no pages yet, so none of their addresses opens an empty one.
-  assert.equal(matchPath('/lexica'), null);
 });
