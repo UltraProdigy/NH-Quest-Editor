@@ -1,11 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName, thaumTags, type ThaumPreviews } from '../worker/meta.ts';
+import { keepNoMiss, previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName, thaumTags, type ThaumPreviews } from '../worker/meta.ts';
 import { hostRedirect } from '../src/routes.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 import { shardOf } from '../src/nei/model.ts';
 
 const params = (u: string) => previewParams(new URL(u, 'https://questbook.gtnh.app'))?.toString() ?? null;
+
+test('a missing file is never kept, a found one as its headers say', async () => {
+  const kept = { 'cache-control': 'public, max-age=31536000, immutable' };
+  const miss = keepNoMiss(new Response('gone', { status: 404, headers: kept }));
+  assert.equal(miss.status, 404);
+  assert.equal(miss.headers.get('cache-control'), 'no-store');
+  assert.equal(await miss.text(), 'gone');
+  assert.equal(keepNoMiss(new Response('', { headers: kept })).headers.get('cache-control'), kept['cache-control']);
+});
 
 test('recipe pages get preview parameters, other addresses none', () => {
   assert.equal(params('/recipe/gregtech:gt.metaitem.01@32702/gt.recipe.assembler/3?v=2.9.2&pr=5'),

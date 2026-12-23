@@ -16,6 +16,14 @@ const decode = (s: string) => {
   }
 };
 
+/** A 404 gets its folder's headers, a year's keeping for /app/: a file asked for during a deploy would stay missing. */
+export function keepNoMiss(res: Response): Response {
+  if (res.status !== 404) return res;
+  const out = new Response(res.body, res);
+  out.headers.set('cache-control', 'no-store');
+  return out;
+}
+
 /**
  * A preview page's parameters from its path (/recipe/<item>/<handler>/<page>, /usage/...,
  * /quest/<id>, with ?v=<version>) or, for the picture, the query. Null when the address isn't one

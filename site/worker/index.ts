@@ -12,7 +12,7 @@
 
 import puppeteer from '@cloudflare/puppeteer';
 import {
-  previewParams, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, tabIndex, tabAllows, guidePageOf, GUIDE_DIR,
+  keepNoMiss, previewParams, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, tabIndex, tabAllows, guidePageOf, GUIDE_DIR,
   thaumPageOf, thaumTags, THAUM_DIR, type QuestIndex, type TabIndex, type GuidePreviews, type ThaumPreviews,
 } from './meta.ts';
 import {
@@ -49,7 +49,7 @@ const CRAWLER_WAIT_MS = 8000;
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const res = await respond(request, env, ctx);
+    const res = keepNoMiss(await respond(request, env, ctx));
     if (!env.NOINDEX) return res;
     const out = new Response(res.body, res);
     out.headers.set('x-robots-tag', 'noindex');
