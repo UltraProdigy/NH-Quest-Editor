@@ -5,7 +5,7 @@ import { handlerList, slotItems } from '../nei/data.ts';
 import { aspectRows, BRIGHT, button, column, DIM, gap, heading, link, text, type Block, type PageEnv } from './leaf.ts';
 import { neiRecipe, retryRecipes } from './neiRecipes.ts';
 import { KINDS, type Page, type PageRecipe, type RawRecipe, type Stack } from './pages.ts';
-import { neiBlock, ownBlock, resultOf, takenBy, takeTurns } from './recipeDraw.ts';
+import { itemsIn, neiBlock, ownBlock, resultOf, takenBy, takeTurns } from './recipeDraw.ts';
 import { stackRow, titleOf, whatOf, type What } from './stacks.ts';
 
 /** Loads what a page shown needs; changes when it has more to show than when it was laid out. */
@@ -61,9 +61,10 @@ function recipes(page: Page, list: PageRecipe[], env: PageEnv): Block[] {
   if (states.includes('loading')) return [text('Loading the recipe...', env, DIM, true)];
   const failed = states.includes('failed'), gone = states.filter((s) => s === 'gone').length;
   const parts = list.map((r) => (Array.isArray(r) ? neiPart(page, r, env) : ownPart(page, r, env))).filter((b) => b !== null);
+  const found = list.length < 2 ? [] : list.map((r) => (Array.isArray(r) ? neiRecipe(r) : r)).filter((r) => typeof r !== 'string');
   const which = parts.length ? 'Some of its recipes' : list.length > 1 ? 'Its recipes' : 'The recipe';
   return [
-    ...(parts.length ? [takeTurns(page, parts, env), gap(6)] : []),
+    ...(parts.length ? [takeTurns(page, parts, env, itemsIn(page.t, found, env.body?.ores ?? {})), gap(6)] : []),
     ...(failed ? [text(`${which} could not load.`, env), button('Try again', env, () => {
       retryRecipes();
       env.refresh();

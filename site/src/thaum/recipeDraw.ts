@@ -4,7 +4,7 @@
 import type { Gfx } from '../gui/core.ts';
 import { animating, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
-import { cycleTime, drawStackLabel, itemKeyAt, slotAmount, slotItem, slotItems } from '../nei/data.ts';
+import { cycleTime, drawStackLabel, itemKeyAt, preloadNeiItems, slotAmount, slotItem, slotItems } from '../nei/data.ts';
 import { inside } from '../nei/draw.ts';
 import { drawRecipeWidget, recipeHeight, recipeSlots, type PlacedSlot } from '../nei/handlers.ts';
 import type { NeiHandler, NeiRecipe } from '../nei/model.ts';
@@ -191,8 +191,12 @@ export function ownBlock(kind: string, r: RawRecipe, env: PageEnv): Block {
 const PACE = 1000;
 const ROW = 18;
 
-/** A page's recipes in turn, with arrows to step and a word to stop. The tallest gives the height, so nothing jumps. */
-export function takeTurns(page: Page, blocks: Block[], env: PageEnv): Block {
+/** Every item the recipes can show. */
+export const itemsIn = (kind: string, list: ({ h: NeiHandler; rec: NeiRecipe } | RawRecipe)[], ores: Ores): number[] => [...new Set(list.flatMap((r) =>
+  ('rec' in r ? recipeSlots(r.h, r.rec, 0).map((s) => s.slot) : planOf(kind, r, ores).cells.map((c) => c.what?.slot)).flatMap((s) => slotItems(s))))].filter((i) => i >= 0);
+
+/** A page's recipes in turn, with arrows to step and a word to stop. The tallest gives the height, so nothing jumps. `items`: all they show, to load before their turn. */
+export function takeTurns(page: Page, blocks: Block[], env: PageEnv, items: number[]): Block {
   const n = blocks.length;
   if (n < 2) return blocks[0];
   let turn = env.turns.get(page)!;
@@ -217,6 +221,7 @@ export function takeTurns(page: Page, blocks: Block[], env: PageEnv): Block {
     h: ROW + Math.max(...blocks.map((b) => b.h)),
     draw(gfx, mx, my) {
       if (!turn.still) animating();
+      preloadNeiItems(items);
       const i = now();
       for (const r of [back, on]) drawArrow(gfx, r.x, r.y, r.w, r.h, r === on, inside(r, mx, my));
       const says = `${i + 1} / ${n}`;
