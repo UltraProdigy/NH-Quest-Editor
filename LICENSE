@@ -19,3 +19,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+Botania material
+
+The MIT License above covers this project's own code. It does not cover the
+Botania material that the project exports and the site shows: the text and art
+of the Lexica Botania, the book of the mod Botania. These are by Vazkii and
+Botania's contributors (https://botaniamod.net) and are used under the Botania
+License, https://botaniamod.net/license.html. They were reformatted for the web.
+
+You are free to use, share and adapt this material as long as you follow the
+same terms:
+
+- Attribution: give appropriate credit to Vazkii as the creator of Botania or
+  the parts of it you're using, and say so if you change anything. Don't claim
+  that you made it.
+- Non-monetary: don't charge for access to it or gain money through it. This
+  includes any type of advertisement and any paywall.
+- Open source: a project that uses it must be open source (its source visible,
+  redistribution and modification allowed) and include a clause similar to this
+  one in its license.
+
+Text and pictures that addons put into the book are under their own licenses:
+
+- Botanic Horizons, by Marcel "(com)buster" Sondaar: Creative Commons
+  Attribution-NonCommercial-ShareAlike 4.0
+  (https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Avaritia, Copyright (c) 2015-2018 Spiteful Fox: MIT License
+- Magic Bees, by MysteriousAges, and Forbidden Magic, by Spiteful Fox: WTFPL
+
+exporter/src/main/resources/lexica-notice.txt lists every picture with its
+author, and holds Avaritia's license notice in full.

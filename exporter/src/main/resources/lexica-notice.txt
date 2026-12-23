@@ -1,0 +1,79 @@
+THE LEXICA BOTANIA'S TEXT AND PICTURES
+
+The Lexica Botania is the book of the Minecraft mod Botania by Vazkii (https://botaniamod.net), here as shipped with
+GT New Horizons (https://github.com/GTNewHorizons/Botania). Its text and pictures are used under the Botania License,
+https://botaniamod.net/license.html. This is an unofficial fan project; neither Vazkii nor the other authors endorse it.
+
+What was changed: the text is reformatted for the web, its words are as the game shows them. The picture files are
+unchanged copies from the mods; the site may show them cut out, scaled or beside its own artwork.
+
+You may use, share and adapt this material under the same terms: credit Vazkii as the creator of Botania, say what you
+changed, don't claim you made it, don't charge for it or make money through it, advertisements included, and keep a
+project that uses it open source with a clause like this one in its license.
+
+
+TEXT OF OTHER MODS
+
+Entries that addons put into the book have their own authors and licenses. In lexica.json "by" names the mod.
+
+Botanic Horizons, by Marcel "(com)buster" Sondaar
+  Creative Commons Attribution-NonCommercial-ShareAlike 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/
+  https://github.com/GTNewHorizons/Botanic-horizons
+Magic Bees, by MysteriousAges
+  WTFPL 2, https://github.com/GTNewHorizons/MagicBees
+Forbidden Magic, by Spiteful Fox
+  WTFPL 2, https://github.com/GTNewHorizons/ForbiddenMagic
+Avaritia, by Spiteful Fox
+  MIT License (below), https://github.com/GTNewHorizons/Avaritia
+
+
+PICTURES
+
+In assets/botania/textures/gui, added to Botania's repository by Vazkii unless named otherwise:
+  lexicon.png                      the book, its buttons and ribbons (on the layout of Minecraft's own book)
+  paper.png                        the paper of the lore pages
+  craftingOverlay.png, manaInfusionOverlay.png, petalOverlay.png, terrasteelOverlay.png, elvenTradeOverlay.png,
+  multiblockOverlay.png            what recipes and structures stand on
+  sheddingOverlay.png              the same for shedding, by SoundLogic and Vazkii
+  manaHud.png                      the mana bar
+  categories/*.png                 the category icons (alfhomancy, basics, baubles, devices, ender, functionalFlowers,
+                                   generationFlowers, index, mana, misc, tools): by Lorc of https://game-icons.net,
+                                   CC BY 3.0, https://creativecommons.org/licenses/by/3.0/, coloured by Vazkii
+  entries/*.png                    pictures on pages (apothecary, azulejos, banners, craftCrate, elvenGarde, flowers,
+                                   hydroangeas, metamorphicStones, pureDaisy, unstableBlock). Most show the game, with
+                                   textures by Vazkii, dylan4ever, wiiv, Tovlyn and others, and Minecraft's own
+In assets/botanichorizons/textures/gui, by Marcel "(com)buster" Sondaar, under Botanic Horizons' license above:
+  mechanisation.png                the icon of its category
+In assets/avaritia/textures/gui, by Spiteful Fox, under Avaritia's license below:
+  lexiconCraftingOverlay.png       what its 9x9 recipe stands on
+
+Left out, as they show other people's work: entries/baubles.png (the inventory of Baubles, by Azanor),
+entries/unstableBeacon.png and entries/spreader.png (mostly particles by Azanor). None of the pictures here is known to
+use Enterbrain's RPG Maker resources, which Botania's credits also name.
+
+Minecraft is a trademark of Mojang Studios; this project isn't associated with Mojang or Microsoft.
+
+
+AVARITIA'S LICENSE
+
+The MIT License (MIT)
+
+Copyright (c) 2015-2018 Spiteful Fox
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
