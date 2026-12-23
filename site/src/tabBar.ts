@@ -160,4 +160,6 @@ export function installTabBar(host: Host) {
     menu.draw();
   };
   new ResizeObserver(draw).observe(app);
+  // Its height, before a screen is laid out in what it leaves.
+  draw();
 }

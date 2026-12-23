@@ -5,6 +5,7 @@
 import { Gfx } from './gui/core.ts';
 import type { Host, Screen } from './gui/screen.ts';
 import { drawString, fontReady, stringWidth } from './gui/font.ts';
+import { splitString } from './gui/text.ts';
 import { BOOKS, bookOf, openBook, shownBooks } from './books.ts';
 import type { BookId } from './routes.ts';
 
@@ -20,6 +21,10 @@ const ANIM_MS = 200;
 const ROW = 22;
 const PAD = 8;
 const TOP = 6;
+/** Where the names of a screen's own tabs start. */
+const NAME_X = PAD + 20;
+/** Screen pixels per GUI pixel. */
+const scaleAt = (dpr: number) => Math.max(1, Math.round(2 * dpr));
 const SHARE = 'Share';
 const COPIED = 'Copied';
 
@@ -90,7 +95,7 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
     const key = [W, H, dpr, ids, now, shareable, copied, fontReady(), top, own.map((r) => r.name + r.here)].join();
     if (key === drawn) return;
     drawn = key;
-    scale = Math.max(1, Math.round(2 * dpr));
+    scale = scaleAt(dpr);
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== H) canvas.height = H;
     const w = Math.ceil(W / scale);
@@ -120,7 +125,9 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
         const { here, name, icon } = r.id;
         if (here) gfx.fill(0, r.y, w, ROW, 0xff3a3a42);
         icon(gfx, PAD + 2, r.y + 5);
-        if (fontReady()) drawString(gfx, name, PAD + 20, ty, here ? 0xffffffff : 0xffa0a0a0, true);
+        // On two lines where even the widest menu is too narrow.
+        const lines = fontReady() ? splitString(name, w - NAME_X - PAD, true).slice(0, 2) : [];
+        lines.forEach((l, i) => drawString(gfx, l, NAME_X, ty + i * 9 - (lines.length - 1) * 4, here ? 0xffffffff : 0xffa0a0a0, true));
         continue;
       }
       if (r.id === 'share') {
@@ -186,7 +193,11 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
   };
 
   const prepare = () => {
-    width = Math.min(240, Math.round(window.innerWidth * 0.8));
+    // As wide as the longest name asks for; draw() has about 2 CSS pixels to a GUI pixel.
+    const names = fontReady() ? rowsOf(host.screen).map((r) => stringWidth(r.name) + 1) : [];
+    const dpr = window.devicePixelRatio || 1;
+    const want = Math.ceil(((Math.max(0, ...names) + NAME_X + PAD) * scaleAt(dpr)) / dpr);
+    width = Math.min(Math.max(240, want), Math.round(window.innerWidth * 0.8));
     body.style.setProperty('--menu-w', `${width}px`);
     drawn = '';
   };
