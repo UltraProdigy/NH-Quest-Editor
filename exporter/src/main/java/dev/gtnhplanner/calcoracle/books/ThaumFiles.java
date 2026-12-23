@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 /**
  * The parts of the Thaumonomicon export that don't need the game, and the check of a book's output, which the
  * Lexica Botania shares: the books' pictures and page text belong to their authors and everything this
- * repository publishes is public.
+ * repository publishes is public. What the Lexica's authors allow is in LexicaRights.
  */
 public final class ThaumFiles {
 
@@ -179,6 +179,13 @@ public final class ThaumFiles {
         }
         if (!json.isJsonObject()) found.add(name + ": not a JSON object");
         values(name, json, format, textAllowed, texts, found);
+    }
+
+    /** The check of one file's content as if no text were allowed. */
+    static void values(String where, JsonElement e, Format format, Collection<String> texts, List<String> found) {
+        List<String> long_ = new ArrayList<String>();
+        for (String t : texts) if (words(t) >= format.textWords) long_.add(t);
+        values(where, e, format, false, long_, found);
     }
 
     private static void values(String where, JsonElement e, Format format, boolean textAllowed, List<String> texts, List<String> found) {

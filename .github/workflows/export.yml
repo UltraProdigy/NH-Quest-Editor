@@ -14,7 +14,7 @@ name: Export game data
 #
 # "stages" picks what the exporter does: data (recipes and NEI), items (item and fluid icons; needs
 # data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships, and the
-# Thaumonomicon's and Lexica Botania's structure without their pictures or page text; dropped for a saved
+# Thaumonomicon's structure without its pictures or page text and the Lexica Botania; dropped for a saved
 # version) and structures (no exporter yet). The run writes stages.json to the results saying what it holds. A partial
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
@@ -623,6 +623,8 @@ jobs:
             (.recipesPerType | table("Recipes per type"; "Type")),
             (.deadPerType | table("Recipes the game no longer has"; "Type")),
             (.textCodes | table("Pages and taglines with a code"; "Code")),
+            (.textsPerMod // {} | table("Texts written per mod"; "Mod")),
+            (.picturesLeftOut // {} | table("Pictures named but not exported"; "Picture")),
             (.entryClasses + .pageClasses + .unknownRecipes | table("Classes of entries, and of pages and recipes that aren'"'"'t Botania'"'"'s own"; "Class"))' \
             "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
 
@@ -758,7 +760,12 @@ jobs:
             tar -C "$WORK/oracle" -czf "$WORK/books.thaum.tar.gz" books/thaum/thaum.json
           fi
           if [ "$LEXICA_DONE" = true ] && [ -f "$WORK/oracle/books/lexica/lexica.json" ]; then
-            tar -C "$WORK/oracle" -czf "$WORK/books.lexica.tar.gz" books/lexica/lexica.json
+            # What the exporter checked and nothing else; without texts there is only the first.
+            files=(books/lexica/lexica.json)
+            for f in NOTICE.txt pictures; do
+              if [ -e "$WORK/oracle/books/lexica/$f" ]; then files+=("books/lexica/$f"); fi
+            done
+            tar -C "$WORK/oracle" -czf "$WORK/books.lexica.tar.gz" "${files[@]}"
           fi
           rm -f "$out/client.log"
           ls -la "$out"

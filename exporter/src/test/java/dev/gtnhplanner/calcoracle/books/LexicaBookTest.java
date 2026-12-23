@@ -471,9 +471,13 @@ class LexicaBookTest {
     private final FakeGame game = new FakeGame();
 
     private LexicaBook book;
+    private LexicaRights rights;
 
     private JsonObject build(boolean withText, Entry... entries) throws Exception {
-        book = new LexicaBook(game, withText);
+        LexicaRightsTest.FakeJars jars = new LexicaRightsTest.FakeJars();
+        jars.langs.put("Botania", game.lang);
+        rights = withText ? new LexicaRights(jars) : null;
+        book = new LexicaBook(game, rights);
         return book.build(Collections.singletonList(new Category("madeup.category.a", 1, entries)), Arrays.asList(entries));
     }
 
@@ -490,7 +494,8 @@ class LexicaBookTest {
     }
 
     private int write(JsonObject built, boolean withText) throws Exception {
-        return ThaumFiles.write(folder(), "lexica.json", built, LexicaBook.TEXT, withText, book.textsRead());
+        if (withText) return rights.write(folder(), "lexica.json", built, LexicaRightsTest.NOTICE, book.textsRead());
+        return ThaumFiles.write(folder(), "lexica.json", built, LexicaBook.TEXT, false, book.textsRead());
     }
 
     @Test
@@ -499,7 +504,7 @@ class LexicaBookTest {
         pond.first = true;
         pond.extraDisplayedRecipes.add("algae");
         Entry lake = new AddonEntry("lake"), dam = new Entry("dam"), lost = new Entry("lost");
-        book = new LexicaBook(game, false);
+        book = new LexicaBook(game, null);
         JsonObject built = book.build(
             Arrays.asList(new Category("madeup.category.a", 1, pond, lake), new Category("madeup.category.b", 9, dam)), Arrays.asList(pond, lake, dam, lost));
         assertEquals(json("[{'key':'madeup.category.b','name':'Streams','icon':'somemod:textures/gui/9.png','priority':9},"
@@ -617,7 +622,6 @@ class LexicaBookTest {
 
     @Test
     void withTheSwitchOffNoTextIsWritten() throws Exception {
-        assertFalse(LexicaBookExporter.EXPORT_PAGE_TEXT);
         JsonObject built = build(false, new Entry("pond", new PageText("madeup.page.pond0"), new PageText("Words where a key belongs")));
         assertTrue(write(built, false) > 0);
         String file = new String(Files.readAllBytes(new File(folder(), "lexica.json").toPath()), StandardCharsets.UTF_8);
@@ -635,6 +639,22 @@ class LexicaBookTest {
         assertEquals(TEXT, page(read, 0).get("text").getAsString());
         assertEquals("Caption.", page(read, 1).get("text").getAsString());
         assertEquals(TAGLINE, read.getAsJsonArray("entries").get(0).getAsJsonObject().getAsJsonObject("tagline").get("text").getAsString());
+        assertFalse(read.getAsJsonArray("entries").get(0).getAsJsonObject().has("by"));
+    }
+
+    @Test
+    void anAddonsEntrySaysWhoseItIs() throws Exception {
+        LexicaRightsTest.FakeJars jars = new LexicaRightsTest.FakeJars();
+        jars.langs.put("Avaritia", game.lang);
+        rights = new LexicaRights(jars);
+        book = new LexicaBook(game, rights);
+        Entry pond = new Entry("pond", new PageText("madeup.page.pond1"), new PageImage("madeup.page.pond1"));
+        JsonObject built = book.build(Collections.singletonList(new Category("madeup.category.a", 1, pond)), Collections.singletonList(pond));
+        assertEquals("Avaritia", built.getAsJsonArray("entries").get(0).getAsJsonObject().get("by").getAsString());
+        assertEquals(json("{'t':'text','lang':'madeup.page.pond1','length':8,'text':'Caption.','by':'Avaritia'}"), page(built, 0));
+        assertEquals(Arrays.asList("somemod:textures/gui/1.png", "somemod:textures/gui/entries/pond.png"),
+            LexicaRights.named(built.getAsJsonArray("categories"), built.getAsJsonArray("entries")));
+        write(built, true);
     }
 
     @Test

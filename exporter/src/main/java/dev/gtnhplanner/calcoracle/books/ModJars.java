@@ -1,0 +1,83 @@
+package dev.gtnhplanner.calcoracle.books;
+
+import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.ModContainer;
+import net.minecraft.util.StringTranslate;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/** The jars of the loaded mods, read as files. */
+final class ModJars implements LexicaRights.Jars {
+
+    /** The keys found by elsewhere, once it was asked. */
+    private Set<String> others;
+
+    private static ModContainer mod(String id) {
+        for (ModContainer mod : Loader.instance().getModList()) if (id.equalsIgnoreCase(mod.getModId())) return mod;
+        return null;
+    }
+
+    @Override
+    public String version(String mod) {
+        return BookStacks.modVersion(mod);
+    }
+
+    @Override
+    public Map<String, String> lang(String mod) throws Exception {
+        File source = mod(mod).getSource();
+        Map<String, String> lang = source != null && source.isFile() ? lang(source) : new HashMap<String, String>();
+        if (lang.isEmpty()) throw new ThaumFiles.Problem(mod + ": no English lang file in its jar");
+        return lang;
+    }
+
+    @Override
+    public boolean elsewhere(String key, Set<String> these) throws Exception {
+        if (others == null) {
+            Set<File> known = new HashSet<File>();
+            for (String id : these) known.add(mod(id).getSource());
+            others = new HashSet<String>();
+            for (ModContainer mod : Loader.instance().getModList()) {
+                File source = mod.getSource();
+                if (source != null && source.isFile() && known.add(source)) others.addAll(lang(source).keySet());
+            }
+        }
+        return others.contains(key);
+    }
+
+    @Override
+    public byte[] file(String mod, String path) throws Exception {
+        try (ZipFile zip = new ZipFile(mod(mod).getSource())) {
+            ZipEntry entry = zip.getEntry(path);
+            return entry == null ? null : read(zip, entry);
+        }
+    }
+
+    private static Map<String, String> lang(File jar) throws IOException {
+        Map<String, String> lang = new HashMap<String, String>();
+        try (ZipFile zip = new ZipFile(jar)) {
+            for (Enumeration<? extends ZipEntry> all = zip.entries(); all.hasMoreElements();) {
+                ZipEntry entry = all.nextElement();
+                if (!entry.getName().matches("assets/[^/]+/lang/en_US\\.lang")) continue;
+                try (InputStream in = zip.getInputStream(entry)) {
+                    lang.putAll(StringTranslate.parseLangFile(in));
+                }
+            }
+        }
+        return lang;
+    }
+
+    private static byte[] read(ZipFile zip, ZipEntry entry) throws IOException {
+        try (InputStream in = zip.getInputStream(entry)) {
+            return BookFiles.readAll(in);
+        }
+    }
+}

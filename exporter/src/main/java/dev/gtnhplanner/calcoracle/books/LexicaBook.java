@@ -88,7 +88,8 @@ final class LexicaBook {
     }
 
     private final Game game;
-    private final boolean withText;
+    /** Null when no text is to be written. */
+    private final LexicaRights rights;
     private final List<String> read = new ArrayList<String>();
     private final List<String> names = new ArrayList<String>();
     private final Map<String, Map<Object, Boolean>> live = new HashMap<String, Map<Object, Boolean>>();
@@ -107,9 +108,9 @@ final class LexicaBook {
     int failedEntries, failedPages, failedRecipes;
     long textLength;
 
-    LexicaBook(Game game, boolean withText) {
+    LexicaBook(Game game, LexicaRights rights) {
         this.game = game;
-        this.withText = withText;
+        this.rights = rights;
     }
 
     void warn(String message) {
@@ -129,7 +130,7 @@ final class LexicaBook {
             c.addProperty("key", key);
             c.addProperty("name", name(key));
             Object icon = call(category, "getIcon");
-            // A texture's name; the picture itself stays in the client.
+            // A texture's name, as on image pages; LexicaRights has the pictures.
             if (icon != null) c.addProperty("icon", String.valueOf(icon));
             c.addProperty("priority", (Number) call(category, "getSortingPriority"));
             int n = 0;
@@ -161,7 +162,7 @@ final class LexicaBook {
         if (failedPages * 2 > pages) throw new ThaumFiles.Problem(failedPages + " of " + pages + " pages could not be read.");
         JsonObject root = new JsonObject();
         root.addProperty("format", FORMAT);
-        root.addProperty("pageText", Boolean.valueOf(withText));
+        root.addProperty("pageText", Boolean.valueOf(rights != null));
         root.add("categories", cats);
         root.add("entries", list);
         return root;
@@ -200,6 +201,7 @@ final class LexicaBook {
         o.addProperty("key", key);
         o.addProperty("cat", Integer.valueOf(category));
         o.addProperty("name", name(key));
+        if (rights != null) rights.by(o, key);
         Object tagline = call(entry, "getTagline");
         if (tagline != null) {
             JsonObject text = text(String.valueOf(tagline));
@@ -296,14 +298,14 @@ final class LexicaBook {
         return null;
     }
 
-    private JsonObject pageText(Object key) {
+    private JsonObject pageText(Object key) throws Exception {
         JsonObject o = text(key == null ? null : String.valueOf(key));
         if (!o.has("missing")) texts++;
         return o;
     }
 
-    /** {lang | literal, length, codes[, text]}; {lang, missing} when nothing is behind the key. */
-    private JsonObject text(String key) {
+    /** {lang | literal, length, codes} and what LexicaRights.add says; {lang, missing} when nothing is behind the key. */
+    private JsonObject text(String key) throws Exception {
         String text = key == null ? null : game.translate(key);
         if (text == null || (text.equals(key) && ThaumFiles.isLangKey(key))) {
             JsonObject o = new JsonObject();
@@ -314,7 +316,8 @@ final class LexicaBook {
         }
         read.add(text);
         textLength += text.length();
-        JsonObject o = ThaumFiles.textInfo(TEXT, key, text, withText);
+        JsonObject o = ThaumFiles.textInfo(TEXT, key, text, false);
+        if (rights != null) rights.add(o, key, text);
         if (o.has("literal")) literalTexts++;
         for (String code : ThaumFiles.codes(TEXT, text).keySet()) ThaumFiles.count(codes, code);
         return o;

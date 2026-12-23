@@ -20,6 +20,7 @@ import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.util.StatCollector;
 
 import java.io.File;
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -35,13 +36,13 @@ import java.util.Set;
  * The Lexica Botania as Botania and its addons registered it, with every recipe on its pages written out,
  * since NEI's data has no mana: read from the live registry in a loaded world into one lexica.json.
  *
- * No pictures and no page text: textures are named, texts are described by lang key, length and codes.
- * ThaumFiles.problems checks that before anything counts as written. Runs on the client thread.
+ * Texts and pictures only as far as LexicaRights lets them through; the rest is named, texts by lang key,
+ * length and codes. The output is checked before anything counts as written. Runs on the client thread.
  */
 public final class LexicaBookExporter implements LexicaBook.Game {
 
-    /** Off until the owner says the book's text (taglines included) may be published. */
-    static final boolean EXPORT_PAGE_TEXT = false;
+    /** Off writes neither texts (taglines included) nor pictures. */
+    static final boolean EXPORT_PAGE_TEXT = true;
 
     private static final String API = "vazkii.botania.api.";
     private static final String BLOCKS = "vazkii.botania.common.block.ModBlocks";
@@ -51,7 +52,8 @@ public final class LexicaBookExporter implements LexicaBook.Game {
 
     private final File out;
     private final BookStacks stacks = new BookStacks();
-    private final LexicaBook book = new LexicaBook(this, EXPORT_PAGE_TEXT);
+    private LexicaRights rights;
+    private LexicaBook book;
     private final Map<String, Collection<?>> live = new HashMap<String, Collection<?>>();
     private final Map<Object, JsonArray> items = new IdentityHashMap<Object, JsonArray>();
     private int itemCount, mappings, mappingsWithoutItem;
@@ -75,6 +77,8 @@ public final class LexicaBookExporter implements LexicaBook.Game {
     private Map<String, Object> write(long started) throws Exception {
         String version = BookStacks.modVersion("Botania");
         if (version == null) throw new ThaumFiles.Problem("Botania is not loaded.");
+        if (EXPORT_PAGE_TEXT) rights = new LexicaRights(new ModJars());
+        book = new LexicaBook(this, rights);
         Collection<?> categories = (Collection<?>) callStatic(API + "BotaniaAPI", "getAllCategories");
         Collection<?> entries = (Collection<?>) callStatic(API + "BotaniaAPI", "getAllEntries");
         if (categories.isEmpty()) throw new ThaumFiles.Problem("Botania has no categories.");
@@ -103,6 +107,11 @@ public final class LexicaBookExporter implements LexicaBook.Game {
         root.addProperty("botaniaVersion", version);
         root.addProperty("language", "en_us");
         root.add("pageText", built.get("pageText"));
+        if (rights != null) {
+            root.add("sources", rights.sources());
+            root.add("pictures", rights.pictures(LexicaRights.named(built.getAsJsonArray("categories"), built.getAsJsonArray("entries"))));
+            for (String note : rights.notes) book.warn(note);
+        }
         root.add("categories", built.get("categories"));
         root.add("start", start);
         root.add("stations", stations());
@@ -110,7 +119,8 @@ public final class LexicaBookExporter implements LexicaBook.Game {
         JsonObject ores = stacks.ores();
         root.add("ores", ores);
         root.add("warnings", book.warnings);
-        int bytes = ThaumFiles.write(out, "lexica.json", root, LexicaBook.TEXT, EXPORT_PAGE_TEXT, book.textsRead());
+        int bytes = rights == null ? ThaumFiles.write(out, "lexica.json", root, LexicaBook.TEXT, false, book.textsRead())
+            : rights.write(out, "lexica.json", root, notice(), book.textsRead());
 
         Map<String, Object> info = new LinkedHashMap<String, Object>();
         info.put("botaniaVersion", version);
@@ -134,6 +144,13 @@ public final class LexicaBookExporter implements LexicaBook.Game {
         info.put("textCodes", book.codes);
         info.put("missingTexts", Integer.valueOf(book.missingTexts));
         info.put("literalTexts", Integer.valueOf(book.literalTexts));
+        if (rights != null) {
+            info.put("textsPerMod", rights.textsPerMod);
+            info.put("withheldTexts", Integer.valueOf(rights.withheld));
+            info.put("editedTexts", Integer.valueOf(rights.edited));
+            info.put("pictures", Integer.valueOf(rights.pictures));
+            info.put("picturesLeftOut", rights.picturesLeftOut);
+        }
         info.put("items", Integer.valueOf(itemCount));
         info.put("mappings", Integer.valueOf(mappings));
         info.put("mappingsWithoutItem", Integer.valueOf(mappingsWithoutItem));
@@ -152,6 +169,13 @@ public final class LexicaBookExporter implements LexicaBook.Game {
         info.put("bytes", Integer.valueOf(bytes));
         info.put("seconds", Long.valueOf((System.currentTimeMillis() - started) / 1000L));
         return info;
+    }
+
+    private static byte[] notice() throws Exception {
+        try (InputStream in = LexicaBookExporter.class.getResourceAsStream("/lexica-notice.txt")) {
+            if (in == null) throw new ThaumFiles.Problem("lexica-notice.txt is not in the exporter's jar.");
+            return BookFiles.readAll(in);
+        }
     }
 
     private static Collection<?> list(Object found) {
