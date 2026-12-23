@@ -121,7 +121,7 @@ function manaCost(mana: number, env: PageEnv): Block[] {
         }
       },
     },
-    text(`The whole bar is a full Mana Pool, ${amount(POOL)}. This is ${partOfPool(mana)} of it.`, env, INK.dim, true), gap(6),
+    text(`The whole bar is a full Mana Pool, ${amount(POOL)}. This is ${partOfPool(mana)}.`, env, INK.dim, true), gap(6),
   ];
 }
 
