@@ -102,7 +102,7 @@ test('texts that are in the data are pages like the others', () => {
   assert.equal(missingText({ pages: [told[0], told[2]] }), '');
   // The game's dark colours are for light paper; its breaks leave a line empty and end the codes.
   assert.equal(pageText(told[0].text!), 'One.§r\n\n§cTwo§r.');
-  assert.equal(pageText('a &lb&r & c<br/>§1d<br>'), 'a §lb§r & c§r\n\n§9d');
+  assert.equal(pageText('a &lb&r & c<br/>§1d<br>'), 'a §lb§r & c§r\n\n§bd');
   assert.equal(pageText('<b>a</b> &amp; b'), '<b>a</b> §amp; b');
 });
 
