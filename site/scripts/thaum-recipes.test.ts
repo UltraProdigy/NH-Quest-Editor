@@ -255,8 +255,10 @@ test('a recipe that can\'t load can be asked for again, and the others stay', as
   list.find((h) => h.press && !h.tip)!.press!();
   knownOf(p);
   await quiet();
-  const again = hits(recipePage(p, env));
-  assert.ok(!again.some((h) => h.press && !h.tip));
+  // Only two recipes take turns.
+  assert.equal(env.turns.has(p), false);
+  assert.ok(hits(recipePage(p, env)).some((h) => h.item));
+  assert.equal(env.turns.has(p), true);
   // Pages without recipes still make a page.
   for (const odd of [{ t: 'arcane', recipes: [] }, { t: 'crucible' }, { t: 'infusion', recipes: [{}] }] as Page[]) {
     assert.ok(Array.isArray(await page(odd)));

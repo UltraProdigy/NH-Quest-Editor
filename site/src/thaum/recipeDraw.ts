@@ -83,15 +83,15 @@ export function ringOf(n: number): [number, number][] {
 /** Stacks around the one in the middle, each with a line to it. */
 function ringPlan(m: Made): Plan {
   const at = ringOf(m.list.length);
-  const half = Math.max(BIG / 2, ...at.flat().map((v) => Math.abs(v) + SLOT / 2));
+  const [mx, my] = [0, 1].map((k) => Math.max(BIG / 2, ...at.map((p) => Math.abs(p[k]) + SLOT / 2)));
   return {
-    w: half * 2, h: half * 2,
+    w: mx * 2, h: my * 2,
     cells: [
-      { x: half, y: half, what: m.kind === 'enchant' ? ENCHANTED : (m.middle ?? null), kind: 'middle' },
-      ...m.list.map((what, i): Cell => ({ x: half + at[i][0], y: half + at[i][1], what, kind: 'slot' })),
+      { x: mx, y: my, what: m.kind === 'enchant' ? ENCHANTED : (m.middle ?? null), kind: 'middle' },
+      ...m.list.map((what, i): Cell => ({ x: mx + at[i][0], y: my + at[i][1], what, kind: 'slot' })),
     ],
     under(gfx, { accent }) {
-      for (const [x, y] of at) gfx.line(half, half, half + x, half + y, Math.max(1, 1.5 * gfx.s), faint(accent, 0x70));
+      for (const [x, y] of at) gfx.line(mx, my, mx + x, my + y, Math.max(1, 1.5 * gfx.s), faint(accent, 0x70));
     },
   };
 }
