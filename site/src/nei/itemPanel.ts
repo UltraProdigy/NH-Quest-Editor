@@ -488,7 +488,11 @@ export class ItemPanelOverlay {
       neiButton(gfx, b.next, !paged ? Btn.DISABLED : inside(b.next, mx, my) ? Btn.HOVER : Btn.NORMAL, '>');
       if (list!.groups.length) neiButton(gfx, b.groups, inside(b.groups, mx, my) ? Btn.HOVER : Btn.NORMAL, 'G');
       const label = `${state.page + 1}/${Math.max(1, this.numPages(s.items.length))}`;
-      drawString(gfx, label, b.label[0] - Math.trunc(stringWidth(label) / 2), b.label[1], 0xffffffff, true);
+      // Centred on the panel as in NEI, or between the buttons where that would run into one.
+      const w = stringWidth(label), left = b.prev.x + b.prev.w, right = (list!.groups.length ? b.groups : b.next).x;
+      let x = b.label[0] - Math.trunc(w / 2);
+      if (x + w > right - 1 || x < left + 1) x = left + Math.trunc((right - left - w) / 2);
+      drawString(gfx, label, x, b.label[1], 0xffffffff, true);
     }
 
     // The grid.
