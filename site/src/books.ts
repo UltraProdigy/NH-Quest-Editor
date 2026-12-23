@@ -17,6 +17,9 @@ export const BOOKS: Record<BookId, { name: string; short: string }> = {
   lexica: { name: 'Lexica Botania', short: 'Lexica' },
 };
 
+/** The Thaumonomicon's own item. */
+export const isThaumonomicon = (key: string) => /^thaumcraft:itemthaumonomicon(@|$)/i.test(key);
+
 /** Opens a tab's first screen over another. */
 type Reader = (from: Screen) => void;
 const readers: Partial<Record<BookId, Reader>> = {};

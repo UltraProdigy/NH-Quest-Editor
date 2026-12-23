@@ -36,7 +36,7 @@ import { installTouchBar } from './touchbar.ts';
 import { currentRoute, addressFor, showsRoute, normRoute, routeParts, previewMode } from './address.ts';
 import { neiPageUnder, type HistoryState } from './tabs.ts';
 import type { Page } from './routes.ts';
-import { installBooks, bookOf, eKey, openBook, questGuide, shownBooks, tabMemory, typing } from './books.ts';
+import { installBooks, bookOf, eKey, isThaumonomicon, openBook, questGuide, shownBooks, tabMemory, typing } from './books.ts';
 import { NeiOptions } from './screens/neiOptions.ts';
 import { installTabBar } from './tabBar.ts';
 import { watchLoading, installPreview, PREVIEW_SCALE } from './preview.ts';
@@ -235,7 +235,7 @@ async function start() {
   itemLookup.guide = (key) => {
     const from = host.screen;
     // The Thaumonomicon opens itself, rather than the guide's page about it.
-    if (from && /^thaumcraft:itemthaumonomicon(@|$)/i.test(key) && shownBooks().includes('thaumonomicon')) return openBook(from, 'thaumonomicon');
+    if (from && isThaumonomicon(key) && shownBooks().includes('thaumonomicon')) return openBook(from, 'thaumonomicon');
     if (!from || !shownBooks().includes('guide')) return;
     void Promise.all([guideReader(), import('./guide/data.ts')]).then(async ([{ openPage }, { loadGuide, itemPage }]) => {
       const to = itemPage(await loadGuide(), key);

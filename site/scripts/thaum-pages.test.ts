@@ -8,8 +8,8 @@ import { bodyFrom, childrenOf, leafAt, leavesOf, missingText, openAt, turned, ty
 import type { Screen } from '../src/gui/screen.ts';
 import { siteModules } from './site-modules.ts';
 
-const index = () => ({
-  chunks: ['pages/a.json', 'pages/gone.json'],
+const index = (moved = 'pages/before.json') => ({
+  chunks: ['pages/a.json', 'pages/gone.json', moved],
   tabs: [{ key: 'ONE', name: 'First' }, { key: 'Two', name: 'Second' }],
   aspects: [{ tag: 'aqua', name: 'Aqua', color: '#3cd4fc' }],
   research: [
@@ -19,6 +19,7 @@ const index = () => ({
     { key: 'LOST', tab: 1, at: [2, 0], name: 'Lost', pages: 2, chunk: 1, parents: [0, 4] },
     { key: 'BARE', tab: 1, at: [4, 0], name: 'Bare' },
     { key: 'ODD', tab: 0, at: [4, 0], name: 'Odd', pages: 1, chunk: 0 },
+    { key: 'MOVED', tab: 0, at: [6, 0], name: 'Moved', pages: 2, chunk: 2 },
   ],
 });
 const raw = (t: string): Page => ({ t, recipes: [{ out: 'a:b@0' }] });
@@ -54,9 +55,12 @@ test('a copy has the original\'s pages, and a chunk without the entry is an erro
 });
 
 test('the open book: addresses, history steps, links, a missing chunk and closing', async () => {
-  let there = false;
-  const src = siteModules(async (url) => {
-    if (url.endsWith('thaumonomicon/index.json')) return Response.json(index());
+  let there = false, deployed = false;
+  const asked: string[] = [];
+  const src = siteModules(async (url, init) => {
+    asked.push(`${url.replace(/.*thaumonomicon\//, '')} ${init?.cache ?? ''}`.trim());
+    if (url.endsWith('thaumonomicon/index.json')) return Response.json(index(deployed ? 'pages/after.json' : undefined));
+    if (deployed && url.endsWith('pages/after.json')) return Response.json({ research: { MOVED: { pages: [raw('crafting'), raw('smelting')] } } });
     if (url.endsWith('pages/a.json') || (there && url.endsWith('pages/gone.json'))) {
       return Response.json(there && url.endsWith('gone.json') ? { research: { LOST: { pages: [raw('crafting'), raw('smelting')] } } } : chunk);
     }
@@ -128,6 +132,20 @@ test('the open book: addresses, history steps, links, a missing chunk and closin
   key('Escape');
   assert.deepEqual([past, place()], [[at('ONE')], spot]);
 
+  // G on the book's own item goes to the map too, on another one to the guide.
+  const { itemLookup } = await src<typeof import('../src/gui/widgets.ts')>('gui/widgets.ts');
+  const guided: string[] = [];
+  itemLookup.guide = (k) => void guided.push(k);
+  const over = (item: string) => Object.assign(host.screen!, { item });
+  inner().openEntry(e('ROOT'));
+  inner().env(100).open(e('CHILD'));
+  over('A:gem@0');
+  key('g');
+  assert.deepEqual([guided, host.screen!.route()], [['A:gem@0'], at('ONE', 'CHILD')]);
+  over('Thaumcraft:ItemThaumonomicon@0');
+  key('g');
+  assert.deepEqual([guided.length, past, place(), inner().entry.key], [1, [at('ONE')], spot, 'CHILD']);
+
   // Forward again: over the map that is there.
   const map = host.screen;
   assert.equal(thaumAt(map, () => null as never, ['ONE', 'CHILD']).parent, map);
@@ -155,6 +173,14 @@ test('the open book: addresses, history steps, links, a missing chunk and closin
   // Closed, the map has the entry in its middle.
   key('Escape');
   assert.deepEqual([place(), inner().entry.key], [[2 * 24 + 12, 12, 1], 'LOST']);
+
+  // A deploy since the index loaded gave the chunk another name: a fresh index has it.
+  deployed = true;
+  asked.length = 0;
+  open('ONE', 'MOVED', '2');
+  await quiet();
+  assert.deepEqual([inner().failed, inner().leaves.length, past.at(-1)], [false, 3, at('ONE', 'MOVED', '2')]);
+  assert.deepEqual(asked.filter((a) => /^(pages|index)/.test(a)), ['pages/before.json', 'index.json reload', 'pages/after.json']);
 
   // An entry the chunk doesn't have fails by itself.
   open('ONE', 'ODD');
@@ -212,6 +238,15 @@ test('opened from NEI or a quest: Back and Escape return there, the cross leads 
   (host.screen as unknown as { close(): void }).close();
   assert.ok(host.screen instanceof ThaumScreen);
   assert.deepEqual([past, host.screen.parent], [['#/nei', '#/thaumonomicon/ONE'], from]);
+
+  // G on the book's own item is the same way out.
+  host.screen = from;
+  past.length = 1;
+  await openResearch(from, 'ROOT', 0);
+  Object.assign(host.screen, { item: 'Thaumcraft:ItemThaumonomicon@0' });
+  key('g');
+  assert.ok(host.screen instanceof ThaumScreen);
+  assert.deepEqual(past, ['#/nei', '#/thaumonomicon/ONE']);
 
   host.screen = from;
   past.length = 1;

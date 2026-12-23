@@ -1,5 +1,6 @@
 // An entry's pages: our own book, open over the map. Two pages side by side where there is room for them.
 
+import { isThaumonomicon } from '../books.ts';
 import { Screen } from '../gui/screen.ts';
 import { contains, mouseButtons, Rect, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
@@ -229,7 +230,7 @@ export class BookScreen extends Screen {
       if (turned(this.leaves.length, this.leaf, d, this.paired) === null) continue;
       const wide = size * 2;
       const r = new Rect(d < 0 ? x + 5 : x + w - 5 - wide, y + h - bar + 3, wide, size - 1);
-      this.root.add(new Press(r, (gfx, mx, my) => drawArrow(gfx, r.rx, r.ry, r.rw, r.rh, d > 0, contains(r, mx, my)), () => this.turn(d), d < 0 ? 'Previous page' : 'Next page'));
+      this.root.add(new Press(r, (gfx, mx, my) => drawArrow(gfx, r.rx, r.ry, r.rw, r.rh, d > 0, contains(r, mx, my)), () => this.turn(d)));
     }
   }
 
@@ -306,7 +307,10 @@ export class BookScreen extends Screen {
     const k = e.key.toLowerCase();
     if (this.item && (k === 'r' || k === 'u')) itemLookup.open(this.item, k === 'r' ? 'recipe' : 'usage');
     else if (this.item && k === 'a') itemLookup.bookmark(this.item, e.shiftKey);
-    else if (this.item && k === 'g') itemLookup.guide(this.item);
+    else if (this.item && k === 'g') {
+      if (isThaumonomicon(this.item)) this.close();
+      else itemLookup.guide(this.item);
+    }
     else if (k === 'escape') this.leave();
     else if (k === 'arrowleft' || k === 'pageup') this.turn(-1);
     else if (k === 'arrowright' || k === 'pagedown') this.turn(1);
