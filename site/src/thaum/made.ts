@@ -4,7 +4,7 @@
 import { itemKeyAt, slotAmount, slotItems } from '../nei/data.ts';
 import { recipeSlots, type PlacedSlot } from '../nei/handlers.ts';
 import type { NeiHandler, NeiRecipe } from '../nei/model.ts';
-import type { Ores, Stack, What } from '../book/stacks.ts';
+import { itemsOf, type Ores, type Stack, type What } from '../book/stacks.ts';
 import { aspectTag } from './neiRecipes.ts';
 import type { RawRecipe } from './pages.ts';
 import { whatOf } from './stacks.ts';
@@ -75,5 +75,4 @@ export function changes({ kind, middle, out }: Made): boolean {
 }
 
 /** Every item the recipes can show. */
-export const itemsIn = (list: Made[]): number[] =>
-  [...new Set(list.flatMap((m) => [m.out, m.middle, ...m.list]).flatMap((w) => slotItems(w?.slot)))].filter((i) => i >= 0);
+export const itemsIn = (list: Made[]) => itemsOf(list.flatMap((m) => [m.out, m.middle, ...m.list]));

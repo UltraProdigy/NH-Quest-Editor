@@ -4,17 +4,12 @@ import type { Tooltip } from '../gui/core.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { BRIGHT, DIM, gap, heading, LINK, type Block, type Room } from '../book/leaf.ts';
 import { trim } from '../book/parts.ts';
+import type { Turn } from '../book/recipe.ts';
 import { drawIcon } from './art.ts';
 import type { Book, Entry } from './model.ts';
 import type { Body, Page } from './pages.ts';
 import { aspectCell, aspectLine } from './parts.ts';
 import { aspectOf, aspectsOf } from './tip.ts';
-
-/** Which of a page's recipes shows: `at` is where they start from while they go round, or the one they stand still at. */
-export interface Turn {
-  still: boolean;
-  at: number;
-}
 
 /** What drawing a page may use. */
 export interface PageEnv extends Room {

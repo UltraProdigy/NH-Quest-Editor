@@ -76,6 +76,9 @@ export function whatOf(s: Stack | null | undefined, ores: Ores, special?: Specia
   return { slot: { i: -1, n }, name: 'ore' in s ? s.ore : 'Unknown item', tip: ['§7The site has no item for this'], glyph: UNKNOWN };
 }
 
+/** Every item that stacks can show. */
+export const itemsOf = (list: (What | null | undefined)[]): number[] => [...new Set(list.flatMap((w) => slotItems(w?.slot)))].filter((i) => i >= 0);
+
 /** The tab a stack's tooltip is told it is in: one without GregTech's chances. */
 const NO_TAB = { kind: 'generic', badges: false } as NeiHandler;
 
@@ -99,7 +102,7 @@ export function drawWhat(gfx: Gfx, w: What, x: number, y: number, over = false, 
 }
 
 /** The names a stack goes by, one at a time. */
-function namesOf(w: What, width: number, most: number) {
+export function namesOf(w: What, width: number, most: number) {
   const n = slotAmount(w.slot);
   const items = w.name ? [-1] : slotItems(w.slot).slice(0, 60);
   const lines = new Map(items.map((i) => [i, splitString((w.name ?? itemName(i)) + (n > 1 ? ` §7x${n}` : ''), width, true).slice(0, most)]));
