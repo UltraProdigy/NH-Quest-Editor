@@ -1,9 +1,9 @@
 // The phone menu: on phone-sized touch screens the tab bar gives way to a menu under the page. A
 // swipe right from the left edge slides the page away to show it; a swipe left, a tap on the page
-// or Back closes it.
+// or Back closes it. A screen with tabs of its own (menuRows) has them listed under the site's.
 
 import { Gfx } from './gui/core.ts';
-import type { Host } from './gui/screen.ts';
+import type { Host, Screen } from './gui/screen.ts';
 import { drawString, fontReady, stringWidth } from './gui/font.ts';
 import { BOOKS, bookOf, openBook, shownBooks } from './books.ts';
 import type { BookId } from './routes.ts';
@@ -29,7 +29,20 @@ export interface MenuShare {
   showLink: (url: string, top: number) => void;
 }
 
-type Row = { id: BookId | 'share'; y: number };
+/** A tab of the screen shown, for the menu to list. */
+export interface MenuRow {
+  name: string;
+  here: boolean;
+  /** Draws its 12-pixel icon. */
+  icon: (gfx: Gfx, x: number, y: number) => void;
+  pick: () => void;
+}
+const rowsOf = (s: Screen | null): MenuRow[] => (s as { menuRows?(): MenuRow[] } | null)?.menuRows?.() ?? [];
+
+/** Whether the menu stands in for the tab bar. */
+export const isPhone = () => document.body.classList.contains('phone');
+
+type Row = { id: BookId | 'share' | MenuRow; y: number };
 
 export function installPhoneMenu(host: Host, share: MenuShare) {
   const body = document.body;
@@ -54,6 +67,9 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
   let offset = 0;
   let rows: Row[] = [];
   let scale = 1;
+  /** How far the list is scrolled, and how far it can be (GUI pixels). */
+  let top = 0;
+  let topMax = 0;
   let drawn = '';
   let copiedUntil = 0;
   let settleTimer = 0;
@@ -70,7 +86,8 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
     const now = bookOf(host.screen);
     const shareable = !!share.link();
     const copied = performance.now() < copiedUntil;
-    const key = [W, H, dpr, ids, now, shareable, copied, fontReady()].join();
+    const own = rowsOf(host.screen);
+    const key = [W, H, dpr, ids, now, shareable, copied, fontReady(), top, own.map((r) => r.name + r.here)].join();
     if (key === drawn) return;
     drawn = key;
     scale = Math.max(1, Math.round(2 * dpr));
@@ -78,15 +95,34 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
     if (canvas.height !== H) canvas.height = H;
     const w = Math.ceil(W / scale);
     rows = ids.map((id, i) => ({ id, y: TOP + i * ROW }));
-    if (shareable) rows.push({ id: 'share', y: TOP + ids.length * ROW + 6 });
+    let end = TOP + ids.length * ROW + 6;
+    if (shareable) {
+      rows.push({ id: 'share', y: end });
+      end += ROW + 6;
+    }
+    for (const r of own) {
+      rows.push({ id: r, y: end });
+      end += ROW;
+    }
+    topMax = Math.max(0, end + TOP - Math.floor(H / scale));
+    top = Math.min(top, topMax);
     const g = gfx.g;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.imageSmoothingEnabled = false;
     gfx.ox = gfx.oy = 0;
     gfx.s = gfx.base = scale;
     gfx.fill(0, 0, w, Math.ceil(H / scale), 0xff121215);
+    gfx.oy = -Math.round(top * scale);
+    if (own.length) gfx.fill(PAD, rows[rows.length - own.length].y - 4, w - PAD * 2, 1, 0xff2c2c33);
     for (const r of rows) {
       const ty = r.y + Math.trunc((ROW - 8) / 2);
+      if (typeof r.id === 'object') {
+        const { here, name, icon } = r.id;
+        if (here) gfx.fill(0, r.y, w, ROW, 0xff3a3a42);
+        icon(gfx, PAD + 2, r.y + 5);
+        if (fontReady()) drawString(gfx, name, PAD + 20, ty, here ? 0xffffffff : 0xffa0a0a0, true);
+        continue;
+      }
       if (r.id === 'share') {
         gfx.fill(PAD, r.y - 4, w - PAD * 2, 1, 0xff2c2c33);
         if (fontReady()) drawString(gfx, copied ? COPIED : SHARE, PAD + 2, ty, copied ? 0xff55ff55 : 0xffa0a0a0, true);
@@ -163,7 +199,7 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
     void settle(v > FLICK || (v > -FLICK && offset > width * 0.4));
   };
 
-  const choose = async (id: BookId | 'share') => {
+  const choose = async (id: Row['id']) => {
     if (id === 'share') {
       const url = share.link();
       if (!url) return;
@@ -178,6 +214,7 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
       return;
     }
     await settle(false);
+    if (typeof id === 'object') return id.pick();
     const s = host.screen;
     if (!s || id === bookOf(s)) return;
     if (s.popup) s.closePopup();
@@ -251,16 +288,23 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
 
   /** Dragging the open menu or the page beside it back; a tap does `tap`. */
   const draggable = (el: HTMLElement, tap: (e: PointerEvent) => void) => {
-    let d: { id: number; x0: number; y0: number; claimed: boolean; trail: [number, number][] } | null = null;
+    let d: { id: number; x0: number; y0: number; top0: number; claimed: boolean; scrolls: boolean; trail: [number, number][] } | null = null;
     el.addEventListener('pointerdown', (e) => {
       if (d || !open) return;
-      d = { id: e.pointerId, x0: e.clientX, y0: e.clientY, claimed: false, trail: [[width, e.timeStamp]] };
+      d = { id: e.pointerId, x0: e.clientX, y0: e.clientY, top0: top, claimed: false, scrolls: false, trail: [[width, e.timeStamp]] };
       el.setPointerCapture?.(e.pointerId);
     });
     el.addEventListener('pointermove', (e) => {
       if (!d || e.pointerId !== d.id) return;
       const dx = e.clientX - d.x0, dy = e.clientY - d.y0;
-      if (!d.claimed && Math.abs(dx) > SLOP && Math.abs(dx) > Math.abs(dy)) d.claimed = true;
+      if (!d.claimed && !d.scrolls) {
+        if (Math.abs(dx) > SLOP && Math.abs(dx) > Math.abs(dy)) d.claimed = true;
+        else if (el === tray && topMax > 0 && Math.abs(dy) > SLOP) d.scrolls = true;
+      }
+      if (d.scrolls) {
+        top = Math.max(0, Math.min(topMax, d.top0 - (dy * (window.devicePixelRatio || 1)) / scale));
+        draw();
+      }
       if (!d.claimed) return;
       d.trail.push([width + dx, e.timeStamp]);
       if (d.trail.length > 8) d.trail.shift();
@@ -271,7 +315,7 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
       const was = d;
       d = null;
       if (was.claimed) release(was.trail);
-      else if (Math.hypot(e.clientX - was.x0, e.clientY - was.y0) < SLOP * 2) tap(e);
+      else if (!was.scrolls && Math.hypot(e.clientX - was.x0, e.clientY - was.y0) < SLOP * 2) tap(e);
     });
     el.addEventListener('pointercancel', (e) => {
       if (!d || e.pointerId !== d.id) return;
@@ -283,7 +327,7 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
   draggable(shade, () => void settle(false));
   draggable(tray, (e) => {
     const r = canvas.getBoundingClientRect();
-    const y = ((e.clientY - r.top) * (window.devicePixelRatio || 1)) / scale;
+    const y = ((e.clientY - r.top) * (window.devicePixelRatio || 1)) / scale + top;
     const row = rows.find((w) => y >= w.y && y < w.y + ROW);
     if (row) void choose(row.id);
   });

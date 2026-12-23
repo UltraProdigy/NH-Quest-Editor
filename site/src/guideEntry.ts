@@ -24,13 +24,13 @@ export function boundPages(questId: string, loaded: (has: (id: string) => boolea
   return of(questId);
 }
 
-/** Opens the reader; false when it can't load, after `failed`. */
+/** Opens a book's reader; false when it can't load, after `failed`. */
 export async function withReader<T>(load: () => Promise<T>, open: (reader: T) => void, failed: () => void): Promise<boolean> {
   let reader: T;
   try {
     reader = await load();
   } catch (e) {
-    console.warn('Guide:', e);
+    console.warn('Reader:', e);
     failed();
     return false;
   }

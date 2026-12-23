@@ -23,6 +23,7 @@ test('every page worth a link gets the public address the site writes', () => {
     ['#/compare', '/compare'],
     ['#/compare/recipes', '/compare/recipes'],
     ['#/guide/gregtech/multiblocks/vacuum_freezer', '/guide/gregtech/multiblocks/vacuum_freezer'],
+    ['#/thaumonomicon/TB/The%20One%20Ring/2', '/thaumonomicon/TB/The%20One%20Ring/2'],
   ];
   for (const [route, path] of cases) assert.equal(shareLink(route, ''), PUBLIC_ORIGIN + path, route);
 });
@@ -34,7 +35,7 @@ test('pages not worth a link get none', () => {
 
 test('every page of the route table is either shared or left out on purpose', () => {
   const shared = Object.keys(ROUTES).filter((p) => shareLink(`#/${p}/x`, '') || shareLink(`#/${p}`, ''));
-  assert.deepEqual(shared.sort(), ['compare', 'guide', 'line', 'nei', 'quest', 'recipe', 'search', 'usage']);
+  assert.deepEqual(shared.sort(), ['compare', 'guide', 'line', 'nei', 'quest', 'recipe', 'search', 'thaumonomicon', 'usage']);
 });
 
 test('the version and compared version stay, everything else goes', () => {

@@ -206,8 +206,9 @@ async function start() {
     }
   };
 
-  // The guide's reader loads with its first use.
+  // The books' readers load with their first use.
   const guideReader = () => import('./guide/screen.ts');
+  const thaumReader = () => import('./thaum/screen.ts');
   installBooks({
     questbook: (from) => host.show(new QuestLinesScreen(from)),
     nei: openNeiInventory,
@@ -218,6 +219,13 @@ async function start() {
         },
         // A page open since before an update asks for a file that is gone: start again from the address.
         () => location.assign(addressFor('#/guide')),
+      ),
+    thaumonomicon: (from) =>
+      void thaumReader().then(
+        ({ ThaumScreen }) => {
+          if (host.screen === from) host.show(new ThaumScreen(from));
+        },
+        () => location.assign(addressFor('#/thaumonomicon')),
       ),
   });
   // GuideNH's G key, which loads the guide's index, and its pages bound to quests, which don't.
@@ -320,6 +328,9 @@ async function start() {
     guide: async (args) => shownBooks().includes('guide') && withReader(guideReader, ({ GuideScreen }) => {
       if (!(host.screen instanceof GuideScreen && normRoute(host.screen.route()) === currentRoute())) host.show(new GuideScreen(map(), args), false);
     }, () => (sorry = 'The guide could not load. Try its tab again in a moment.')),
+    thaumonomicon: async (args) => shownBooks().includes('thaumonomicon') && withReader(thaumReader, ({ ThaumScreen }) => {
+      if (!(host.screen instanceof ThaumScreen && normRoute(host.screen.route()) === currentRoute())) host.show(new ThaumScreen(map(), args), false);
+    }, () => (sorry = 'The Thaumonomicon could not load. Try its tab again in a moment.')),
     compare: ([arg]) => {
       if (host.screen instanceof CompareScreen) return true;
       if (arg === 'recipes' || arg === 'changelog') compareUi.tab = arg;
