@@ -2,9 +2,9 @@
 
 import type { Gfx, Rect } from '../gui/core.ts';
 import { drawString } from '../gui/font.ts';
-import { drawItemKey, itemInfo } from '../gui/items.ts';
-import { itemIndexOf } from '../nei/data.ts';
-import { itemsReady, neiKey } from '../itemKeys.ts';
+import { drawItemKey } from '../gui/items.ts';
+import { itemsReady } from '../itemKeys.ts';
+import { iconKey, iconSeen, LIGHT_GROUND, TILE_GROUND } from './icons.ts';
 import { secretOf, shapeOf, type Shape } from './map.ts';
 import type { Aspect, Book, Entry } from './model.ts';
 import { GLYPHS, glyphOf, hasInkCount, MARKS, tabHue, tabPicture, TILE, tileOf, type Picture } from './pictures.ts';
@@ -171,8 +171,8 @@ export function drawEntry(gfx: Gfx, book: Book, e: Entry, x: number, y: number, 
     gfx.poly(outline(shape, 10.3), 0xff0b0c10);
   } else gfx.poly(outline(shape, 11), 0xff0b0c10);
   gfx.poly(outline(shape, 10), look.over || look.marked ? 0xffffffff : e.pages ? EDGE[shape] : mix(EDGE[shape], 0xff20232b, 0.55));
-  gfx.poly(outline(shape, 9), look.over ? 0xff5f6678 : 0xff414756);
-  drawIcon(gfx, book, e, -8, -8, 16);
+  gfx.poly(outline(shape, 9), look.over ? 0xff5f6678 : TILE_GROUND);
+  drawIcon(gfx, book, e, -8, -8, 16, () => gfx.poly(outline(shape, 8.5), look.over ? 0xffe2e5ec : LIGHT_GROUND));
   const secret = secretOf(e);
   if (secret) mark(gfx, MARKS[secret], -12, -12, { concealed: 0xffa9adb8, hidden: 0xff7fd4ff, lost: 0xffff9a4d }[secret]);
   if (e.warp) mark(gfx, MARKS.warp, 5, 5, 0xffff7bf0);
@@ -184,14 +184,6 @@ function mark(gfx: Gfx, p: Picture, x: number, y: number, color: number) {
   drawPicture(gfx, p, x + 1, y + 1, 5, color);
 }
 
-const metaOf = (key: string) => /@(\d+)/.exec(key)?.[1] ?? '0';
-/** The site's key for an icon; null when it has only another variant of the item, or none: a glyph then stands in. */
-export function iconKey(icon: string): string | null {
-  const key = neiKey(icon), want = metaOf(icon);
-  const known = itemInfo(key) || itemIndexOf(key) !== undefined;
-  return known && (want === '0' || want === '32767' || metaOf(key) === want) ? key : null;
-}
-
 /** An item with the inventory's light at any size; BetterQuesting's changes with the scale an item is drawn at. */
 export function drawItem(gfx: Gfx, key: string, x: number, y: number, size: number, text = '') {
   const base = gfx.base;
@@ -200,11 +192,15 @@ export function drawItem(gfx: Gfx, key: string, x: number, y: number, size: numb
   gfx.base = base;
 }
 
-/** An entry's item, or a glyph in the colour of its strongest aspect. */
-export function drawIcon(gfx: Gfx, book: Book, e: Entry, x: number, y: number, size: number) {
+/** An entry's item, on a light tile where it would hardly be seen, or a glyph in the colour of its strongest aspect. */
+export function drawIcon(gfx: Gfx, book: Book, e: Entry, x: number, y: number, size: number, lightTile = () => gfx.fill(x, y, size, size, LIGHT_GROUND)) {
   if (e.icon && !itemsReady) return;
-  const key = e.icon && !hasInkCount(e.icon) && iconKey(e.icon);
-  if (key) return drawItem(gfx, key, x, y, size);
+  const key = e.icon && !hasInkCount(e.icon) && iconKey(e.icon, e.plain);
+  const seen = key ? iconSeen(key, TILE_GROUND) : 'empty';
+  if (key && seen !== 'empty') {
+    if (seen === 'light') lightTile();
+    return drawItem(gfx, key, x, y, size);
+  }
   const main = Object.entries(e.aspects ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0];
   const color = main ? readable(aspectColor(book.aspects.get(main))) : accentOf(book.tabs[e.tab].key);
   drawPicture(gfx, GLYPHS[glyphOf(e)], x + size / 8, y + size / 8, size * 0.75, 0xffe6e6ea, color);

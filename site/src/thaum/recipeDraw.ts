@@ -10,6 +10,7 @@ import { drawRecipeWidget, recipeHeight, recipeSlots, type PlacedSlot } from '..
 import type { NeiHandler, NeiRecipe } from '../nei/model.ts';
 import { drawArrow, drawAspect } from './art.ts';
 import { LINK, type Block, type Hit, type PageEnv } from './leaf.ts';
+import { SLOT_GROUND } from './icons.ts';
 import type { Aspect } from './model.ts';
 import { aspectTag } from './neiRecipes.ts';
 import type { Ores, Page, RawRecipe, Stack } from './pages.ts';
@@ -58,14 +59,32 @@ export const resultOf = (h: NeiHandler, rec: NeiRecipe): What | null => {
 /** The items a recipe takes. */
 export const takenBy = (h: NeiHandler, rec: NeiRecipe) => recipeSlots(h, rec, 0).filter((s) => s.input && !s.other).map((s) => slotItems(s.slot));
 
-/** An aspect's amount; three digits are smaller, as they would run into the next one's. */
+/** Digits narrower than the game's, for amounts that would run into the next one's: tall ones and small ones. */
+const digits = (rows: string) => rows.split(' ').map((d) => d.match(rows.length > 200 ? /.{4}/g : /.{3}/g)!);
+const TALL = digits('.##.#..##..##..##..##..#.##. .#..##...#...#...#...#..###. .##.#..#...#..#..#..#...#### ###....#...#.##....#...####. #..##..##..#####...#...#...# #####...###....#...##..#.##. .##.#...#...###.#..##..#.##. ####...#...#..#..#...#...#.. .##.#..##..#.##.#..##..#.##. .##.#..##..#.###...#...#.##.');
+const SMALL = digits('####.##.##.#### .#.##..#..#.### ##...#.#.#..### ##...#.#...###. #.##.####..#..# ####..##...###. .###..####.#### ###..#.#..#..#. ####.#####.#### ####.####..###.');
+
+/** Which digits `n` of them get at `s` screen pixels per GUI pixel, and the screen pixels of one of their dots: whole, so that none is thinner. */
+export function digitsAt(n: number, s: number): { font: string[][]; dot: number } {
+  const dots = (font: string[][]) => Math.floor((18 * s) / (n * (font[0][0].length + 1) + 1));
+  return dots(TALL) >= 2 || dots(SMALL) < 2 ? { font: TALL, dot: Math.max(1, dots(TALL)) } : { font: SMALL, dot: dots(SMALL) };
+}
+
+/** An aspect's amount. */
 function drawAmount(gfx: Gfx, n: number, x: number, y: number) {
   const label = String(n);
   if (label.length < 3) return drawStackLabel(gfx, label, x, y);
+  const { font, dot } = digitsAt(label.length, gfx.s);
+  const step = font[0][0].length + 1, left = -label.length * step, top = -font[0].length - 1;
+  const at = [gfx.dx(x + 17), gfx.dy(y + 17)];
   gfx.push();
-  gfx.translate(x + 17, y + 17);
-  gfx.scale(2 / 3);
-  drawString(gfx, label, -stringWidth(label), -8, 0xffffffff, true);
+  [gfx.ox, gfx.oy] = at;
+  gfx.s = dot;
+  for (const [edge, color] of [[1, 0xff000000], [0, 0xffffffff]]) {
+    [...label].forEach((d, i) => font[+d].forEach((row, j) => {
+      for (const m of row.matchAll(/#+/g)) gfx.fill(left + i * step + m.index - edge, top + j - edge, m[0].length + edge * 2, 1 + edge * 2, color);
+    }));
+  }
   gfx.pop();
 }
 
@@ -172,7 +191,7 @@ export function ownBlock(kind: string, r: RawRecipe, env: PageEnv): Block {
     for (const c of plan.cells) {
       const size = c.kind === 'result' ? BIG : SLOT, x = c.x - size / 2, y = c.y - size / 2;
       gfx.fill(x, y, size, size, c.kind === 'slot' ? 0xff3a3f4c : env.accent);
-      gfx.fill(x + 1, y + 1, size - 2, size - 2, 0xff0f1116);
+      gfx.fill(x + 1, y + 1, size - 2, size - 2, SLOT_GROUND);
       if (c.what) drawWhat(gfx, c.what, c.x - 8, c.y - 8, c === over);
     }
     if (!plan.arrow) return;

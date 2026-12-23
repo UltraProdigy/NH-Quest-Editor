@@ -8,6 +8,7 @@ import { drawNeiItem, drawStackLabel, itemCount, itemIndexOf, itemKeyAt, itemNam
 import type { PlacedSlot } from '../nei/handlers.ts';
 import type { NeiHandler, Slot } from '../nei/model.ts';
 import { drawPicture } from './art.ts';
+import { iconSeen, LIGHT_GROUND, SLOT_GROUND } from './icons.ts';
 import { BRIGHT, LINK, type Block, type Hit, type PageEnv } from './leaf.ts';
 import type { Ores, Stack } from './pages.ts';
 import { GLYPHS, MARKS, ROD, type Picture } from './pictures.ts';
@@ -98,7 +99,11 @@ export function drawWhat(gfx: Gfx, w: What, x: number, y: number, over = false, 
   if (w.glyph) {
     drawPicture(gfx, w.glyph, x + 2, y + 2, 12, BRIGHT, 0xffb9a3ff);
     if (label) drawStackLabel(gfx, label, x, y);
-  } else drawNeiItem(gfx, slotItem(w.slot, gfx.now), x, y, label);
+  } else {
+    const i = slotItem(w.slot, gfx.now);
+    if (i >= 0 && iconSeen(itemKeyAt(i), SLOT_GROUND) === 'light') gfx.fill(x, y, 16, 16, LIGHT_GROUND);
+    drawNeiItem(gfx, i, x, y, label);
+  }
   if (over) gfx.fill(x, y, 16, 16, 0x60ffffff);
 }
 

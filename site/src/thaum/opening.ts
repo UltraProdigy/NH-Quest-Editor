@@ -3,7 +3,8 @@
 import { drawString } from '../gui/font.ts';
 import { splitString } from '../gui/text.ts';
 import { itemsReady } from '../itemKeys.ts';
-import { drawEntry, drawPicture, iconKey } from './art.ts';
+import { drawEntry, drawPicture } from './art.ts';
+import { iconKey } from './icons.ts';
 import { aspectRows, button, DIM, gap, heading, link, text, type Block, type PageEnv } from './leaf.ts';
 import type { Entry } from './model.ts';
 import { childrenOf, entriesAt, missingText } from './pages.ts';
@@ -18,7 +19,7 @@ function head(env: PageEnv): Block {
   const name = splitString(e.name, env.width - NAME_X, true);
   const tab = splitString(book.tabs[e.tab].name, env.width - NAME_X, true);
   const h = Math.max(32, (name.length + tab.length) * 10 + 8);
-  const item = () => (e.icon && itemsReady ? iconKey(e.icon) : null);
+  const item = () => (e.icon && itemsReady ? iconKey(e.icon, e.plain) : null);
   return {
     h,
     draw(gfx) {
