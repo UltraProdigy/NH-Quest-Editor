@@ -2,7 +2,8 @@
 
 import type { Gfx } from '../gui/core.ts';
 import { drawItemKey } from '../gui/items.ts';
-import { iconKey, iconSeen, LIGHT_GROUND, TILE_GROUND } from './icons.ts';
+import { drawNeiItem, itemIndexOf } from '../nei/data.ts';
+import { iconKey, iconSeen, LIGHT_GROUND, TILE_GROUND, type DrawItem } from './icons.ts';
 import type { Picture } from './pictures.ts';
 
 /** 0xffRRGGBB of a hue (degrees), saturation and lightness (0..1). */
@@ -40,13 +41,30 @@ export function drawItem(gfx: Gfx, key: string, x: number, y: number, size: numb
   gfx.base = base;
 }
 
-/** An entry's item, on a light tile where it would hardly be seen; false when the site has no icon to show for it. */
-export function drawEntryItem(gfx: Gfx, icon: string, name: string, x: number, y: number, size: number, lightTile = () => gfx.fill(x, y, size, size, LIGHT_GROUND)): boolean {
+/** An item as NEI draws it, which has icons for more of the items that differ only by their tag. */
+export function drawAsNei(gfx: Gfx, key: string, x: number, y: number, size: number) {
+  const i = itemIndexOf(key);
+  if (i === undefined) return drawItem(gfx, key, x, y, size);
+  const { base } = gfx;
+  gfx.push();
+  gfx.translate(x, y);
+  gfx.scale(size / 16);
+  gfx.base = gfx.s;
+  drawNeiItem(gfx, i, 0, 0);
+  gfx.base = base;
+  gfx.pop();
+}
+
+/** An entry's item, on a light tile where it would hardly be seen on the ground; false when the site has no icon to show for it. */
+export function drawEntryItem(
+  gfx: Gfx, icon: string, name: string, x: number, y: number, size: number,
+  { lightTile = () => gfx.fill(x, y, size, size, LIGHT_GROUND), ground = TILE_GROUND, draw = drawItem as DrawItem } = {},
+): boolean {
   const key = iconKey(icon, name);
-  const seen = key ? iconSeen(key, TILE_GROUND) : 'empty';
+  const seen = key ? iconSeen(key, ground, draw) : 'empty';
   if (!key || seen === 'empty') return false;
   if (seen === 'light') lightTile();
-  drawItem(gfx, key, x, y, size);
+  draw(gfx, key, x, y, size);
   return true;
 }
 

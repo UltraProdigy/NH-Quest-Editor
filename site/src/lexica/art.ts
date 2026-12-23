@@ -2,7 +2,7 @@
 
 import type { Gfx } from '../gui/core.ts';
 import { itemsReady, neiName } from '../itemKeys.ts';
-import { drawEntryItem, drawPicture, hsl, mix } from '../book/draw.ts';
+import { drawAsNei, drawEntryItem, drawPicture, hsl, mix } from '../book/draw.ts';
 import { standIn, type Entry } from './model.ts';
 import type { Box } from './layout.ts';
 import { categoryHue, categoryPicture, CORNER, LEAF, MARKS, SIGN } from './pictures.ts';
@@ -49,7 +49,7 @@ export function iconOf(e: Entry): string | null {
 export function drawEntry(gfx: Gfx, e: Entry, category: string, x: number, y: number, size: number) {
   if (!itemsReady) return;
   const icon = iconOf(e);
-  if (icon && drawEntryItem(gfx, icon, e.plain, x, y, size)) return;
+  if (icon && drawEntryItem(gfx, icon, e.plain, x, y, size, { ground: GROUND, draw: drawAsNei })) return;
   drawPicture(gfx, LEAF, x + size / 8, y + size / 8, size * 0.75, WHITE, accentOf(category));
 }
 

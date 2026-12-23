@@ -67,8 +67,9 @@ export function seenOn(px: ArrayLike<number>, ground: number): Seen {
 
 const SIZE = 32;
 let pen: Gfx | null = null;
+export type DrawItem = (gfx: Gfx, key: string, x: number, y: number, size: number) => void;
 /** An item's icon as it is drawn; null while pictures are still loading. */
-export function iconPixels(key: string): Uint8ClampedArray | null {
+export function iconPixels(key: string, draw: DrawItem = drawItemKey): Uint8ClampedArray | null {
   if (pendingImages()) return null;
   if (!pen) {
     const c = document.createElement('canvas');
@@ -79,19 +80,19 @@ export function iconPixels(key: string): Uint8ClampedArray | null {
     pen.s = pen.base = SIZE / 16;
   }
   pen.g.clearRect(0, 0, SIZE, SIZE);
-  drawItemKey(pen, key, 0, 0, 16);
+  draw(pen, key, 0, 0, 16);
   return pendingImages() ? null : pen.g.getImageData(0, 0, SIZE, SIZE).data;
 }
 
 const measured = new Map<string, Seen>();
-/** How an item's icon looks on a ground. Its pixels are looked at once, when they have loaded; until then it counts as fine. */
-export function iconSeen(key: string, ground: number): Seen {
+/** How an item's icon looks on a ground, which has one way to draw. Its pixels are looked at once, when they have loaded; until then it counts as fine. */
+export function iconSeen(key: string, ground: number, draw?: DrawItem): Seen {
   const at = `${ground} ${key}`;
   const known = measured.get(at);
   if (known) return known;
   let out: Seen = 'fine';
   try {
-    const px = iconPixels(key);
+    const px = iconPixels(key, draw);
     if (!px) return out;
     out = seenOn(px, ground);
   } catch (e) {

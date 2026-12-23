@@ -146,7 +146,7 @@ function mark(gfx: Gfx, p: Picture, x: number, y: number, color: number) {
 /** An entry's item, on a light tile where it would hardly be seen, or a glyph in the colour of its strongest aspect. */
 export function drawIcon(gfx: Gfx, book: Book, e: Entry, x: number, y: number, size: number, lightTile?: () => void) {
   if (e.icon && !itemsReady) return;
-  if (e.icon && !hasInkCount(e.icon) && drawEntryItem(gfx, e.icon, e.plain, x, y, size, lightTile)) return;
+  if (e.icon && !hasInkCount(e.icon) && drawEntryItem(gfx, e.icon, e.plain, x, y, size, { lightTile })) return;
   const main = Object.entries(e.aspects ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0];
   const color = main ? readable(aspectColor(book.aspects.get(main))) : accentOf(book.tabs[e.tab].key);
   drawPicture(gfx, GLYPHS[glyphOf(e)], x + size / 8, y + size / 8, size * 0.75, 0xffe6e6ea, color);
