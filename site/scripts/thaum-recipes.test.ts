@@ -130,9 +130,15 @@ test('no picture captured from the game: none is asked for, and the book\'s code
   for (const [t, id] of list) assert.ok((await page({ t, recipes: [at(id, 0)] })).some((h) => h.item), id);
   await page({ t: 'smelting', recipes: [{ out: 'a:rod@0', in: 'a:robe@0' }] });
   assert.deepEqual(pictures.filter((url) => !/\/icons\//.test(url)), []);
-  for (const dir of ['thaum', 'lexica', 'book'].map((d) => new URL(`../src/${d}/`, import.meta.url))) {
+  for (const d of ['thaum', 'lexica', 'book']) {
+    const dir = new URL(`../src/${d}/`, import.meta.url);
     for (const f of readdirSync(dir)) {
-      assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), /drawRecipe(Widget|Background|Foreground|Box)|drawMob|\bpicture\(|\btexture\(|\bimage\(|loadImage|\.(bg|fg|pics|anim)\b/, f);
+      const code = readFileSync(new URL(f, dir), 'utf8'), at = `${d}/${f}`;
+      assert.doesNotMatch(code, /drawRecipe(Widget|Background|Foreground|Box)|drawMob|\btexture\(|\.(bg|fg|pics|anim)\b/, at);
+      // The Lexica has its mod's own art, which only one file loads and only from the book's folder.
+      if (d === 'thaum') assert.doesNotMatch(code, /\bpicture\(|\bimage\(|book\/(art|grow)\.ts/, at);
+      if (d === 'lexica') assert.doesNotMatch(code, /dataUrl\((?!['`]books\/lexica\/)/, at);
+      if (at !== 'book/art.ts') assert.doesNotMatch(code, /loadImage|new Image\b/, at);
     }
   }
 });
