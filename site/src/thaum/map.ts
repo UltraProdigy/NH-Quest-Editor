@@ -40,14 +40,15 @@ export interface TabSlots {
   perSide: number;
 }
 
-/** The tabs down both sides, the left one first, in as many pages as the height asks for. */
+/** The tabs down both sides, half on each when all fit, else in as many pages as the height asks for. */
 export function tabSlots(count: number, height: number, page: number): TabSlots {
   const room = Math.max(2, Math.floor(height / TAB));
   const perSide = count <= room * 2 ? room : room - 1;
   const pages = Math.max(1, Math.ceil(count / (perSide * 2)));
   const now = Math.min(pages - 1, Math.max(0, page));
   const slots: TabSlot[] = [];
-  for (let i = 0; i < perSide * 2 && now * perSide * 2 + i < count; i++) slots.push({ tab: now * perSide * 2 + i, side: i < perSide ? 0 : 1, row: i % perSide });
+  const left = pages === 1 ? Math.ceil(count / 2) : perSide;
+  for (let i = 0; i < perSide * 2 && now * perSide * 2 + i < count; i++) slots.push({ tab: now * perSide * 2 + i, side: i < left ? 0 : 1, row: i < left ? i : i - left });
   return { pages, page: now, slots, perSide };
 }
 

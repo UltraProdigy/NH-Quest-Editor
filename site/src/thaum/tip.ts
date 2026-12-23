@@ -38,8 +38,7 @@ export function describe(book: Book, e: Entry, here: number, names: Names): TipP
   others('Needs', e.parents);
   others('Also needs, not shown in the game', e.hiddenParents);
   others('Comes with it', e.siblings);
-  const aspectOf = (tag: string): Aspect => book.aspects.get(tag) ?? { tag, name: tag, color: '#888888' };
-  const aspects = Object.entries(e.aspects ?? {}).sort((a, b) => b[1] - a[1]).map(([tag, n]): [Aspect, number] => [aspectOf(tag), n]);
+  const aspects = aspectsOf(book, e);
   if (aspects.length) out.push({ aspects });
   if (aspects.length) out.push(`§7Complexity: §f${e.complexity ?? 1}`);
   if (e.warp) out.push(`§dWarp: ${e.warp}`);
@@ -49,12 +48,16 @@ export function describe(book: Book, e: Entry, here: number, names: Names): TipP
     if (list?.length) out.push(`§b${what}: §f${listed([...new Set(list.map(name))])}`);
   };
   trigger('Discovered by scanning', [...(t.items ?? []).map(names.item), ...(t.entities ?? []).map(names.mob)], (s) => s);
-  trigger('Discovered by scanning something with', t.aspects, (a) => aspectOf(a).name);
+  trigger('Discovered by scanning something with', t.aspects, (a) => aspectOf(book, a).name);
   trigger('Discovered by killing', t.kills, names.mob);
   if (e.from) {
     const of = book.byKey.get(e.from);
     out.push(`§7Copied from: §f${of ? `${of.plain} (${tabName(of.tab)})` : e.from}`);
   }
-  out.push(e.pages ? `§8${e.pages} page${e.pages === 1 ? '' : 's'}, not on the site yet` : '§8No pages');
+  out.push(e.pages ? `§8Opens in the book (${e.pages} page${e.pages === 1 ? '' : 's'})` : '§8No pages');
   return out;
 }
+
+export const aspectOf = (book: Book, tag: string): Aspect => book.aspects.get(tag) ?? { tag, name: tag, color: '#888888' };
+/** An entry's aspects, most first. */
+export const aspectsOf = (book: Book, e: Entry) => Object.entries(e.aspects ?? {}).sort((a, b) => b[1] - a[1]).map(([tag, n]): [Aspect, number] => [aspectOf(book, tag), n]);

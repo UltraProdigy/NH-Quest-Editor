@@ -1,0 +1,166 @@
+// The Thaumonomicon's open book, on made-up research: which pages show and by which number, addresses, history steps,
+// links, copies, a missing chunk, and closing back to the map.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readBook } from '../src/thaum/model.ts';
+import { bodyFrom, childrenOf, leafAt, leavesOf, missingText, openAt, turned, type Page } from '../src/thaum/pages.ts';
+import type { Screen } from '../src/gui/screen.ts';
+import { siteModules } from './site-modules.ts';
+
+const index = () => ({
+  chunks: ['pages/a.json', 'pages/gone.json'],
+  tabs: [{ key: 'ONE', name: 'First' }, { key: 'Two', name: 'Second' }],
+  aspects: [{ tag: 'aqua', name: 'Aqua', color: '#3cd4fc' }],
+  research: [
+    { key: 'ROOT', tab: 0, at: [0, 0], name: 'Root', pages: 7, chunk: 0, aspects: { aqua: 2 }, warp: 1 },
+    { key: 'CHILD', tab: 0, at: [2, 0], name: 'Child', pages: 1, chunk: 0, parents: [0] },
+    { key: 'COPY', tab: 1, at: [0, 0], name: 'Root again', pages: 7, chunk: 0, from: 'ROOT', parents: [0] },
+    { key: 'LOST', tab: 1, at: [2, 0], name: 'Lost', pages: 2, chunk: 1, parents: [0, 4] },
+    { key: 'BARE', tab: 1, at: [4, 0], name: 'Bare' },
+    { key: 'ODD', tab: 0, at: [4, 0], name: 'Odd', pages: 1, chunk: 0 },
+  ],
+});
+const raw = (t: string): Page => ({ t, recipes: [{ out: 'a:b@0' }] });
+const pages: Page[] = [{ t: 'text' }, raw('arcane'), { t: 'text', needs: 'CHILD' }, raw('crucible'), { t: 'nonsense' }, raw('infusion'), { t: 'compound', size: [3, 2, 3] }];
+const chunk = { research: { ROOT: { words: 'Ours.', pages }, CHILD: { pages: [{ t: 'text' }] } } };
+const book = readBook(index());
+const get = (key: string) => book.byKey.get(key)!;
+
+test('pages keep the game\'s numbers, and only those with something to show are there', () => {
+  const body = bodyFrom(chunk, get('ROOT'));
+  const leaves = leavesOf(body);
+  assert.deepEqual(leaves.map((l) => l.number), [0, 2, 4, 6, 7]);
+  assert.deepEqual([2, 4, 7].map((n) => leafAt(leaves, n)), [1, 2, 4]);
+  // Text pages, unknown kinds and numbers past the end open the opening page.
+  for (const n of [0, 1, 3, 5, 8, 99]) assert.equal(leafAt(leaves, n), 0);
+  assert.equal(missingText(body), '2 pages of text are only in the game\'s book.');
+  assert.equal(missingText(bodyFrom(chunk, get('CHILD'))), '1 page of text is only in the game\'s book.');
+  assert.equal(missingText({ pages: [raw('arcane')] }), '');
+  assert.deepEqual(leavesOf(null).map((l) => l.number), [0]);
+  assert.deepEqual(leavesOf({ pages: [null, { t: 'constructor' }] as never }).length, 1);
+});
+
+test('pages turn one or two at a time and stop at the ends', () => {
+  assert.deepEqual([0, 1, 2, 3].map((i) => openAt(i, true)), [0, 0, 2, 2]);
+  assert.deepEqual([turned(5, 0, 1, false), turned(5, 4, 1, false), turned(5, 0, -1, false)], [1, null, null]);
+  assert.deepEqual([turned(5, 1, 1, true), turned(5, 3, 1, true), turned(5, 4, 1, true), turned(5, 3, -1, true), turned(5, 1, -1, true)], [2, 4, null, 0, null]);
+});
+
+test('a copy has the original\'s pages, and a chunk without the entry is an error', () => {
+  assert.deepEqual(bodyFrom(chunk, get('COPY')), { words: 'Ours.', pages });
+  for (const c of [null, {}, { research: {} }, chunk]) assert.throws(() => bodyFrom(c, get('LOST')), /not where/);
+  assert.deepEqual(childrenOf(book, get('ROOT')).map((e) => e.key), ['CHILD', 'COPY', 'LOST']);
+});
+
+test('the open book: addresses, history steps, links, a missing chunk and closing', async () => {
+  let there = false;
+  const src = siteModules(async (url) => {
+    if (url.endsWith('thaumonomicon/index.json')) return Response.json(index());
+    if (url.endsWith('pages/a.json') || (there && url.endsWith('pages/gone.json'))) {
+      return Response.json(there && url.endsWith('gone.json') ? { research: { LOST: { pages: [raw('crafting'), raw('smelting')] } } } : chunk);
+    }
+    return new Response('', { status: 404 });
+  });
+  Object.assign(document, { body: { classList: { contains: () => false } } });
+  const { ThaumScreen, thaumAt } = await src<typeof import('../src/thaum/screen.ts')>('thaum/screen.ts');
+  const { loadThaum } = await src<typeof import('../src/thaum/data.ts')>('thaum/data.ts');
+  await loadThaum();
+  const quiet = () => new Promise((r) => setTimeout(r, 20));
+  /** What the browser's history would hold. */
+  const past: string[] = [];
+  const host = {
+    screen: null as Screen | null, size: [400, 260],
+    show(s: Screen, push = true) {
+      s.host = host as never;
+      host.screen = s;
+      s.layout(host.size[0], host.size[1]);
+      if (push) past.push(s.route());
+      else host.notify(s);
+    },
+    back() {
+      const p = host.screen!.parent!;
+      host.screen = p;
+      p.layout(host.size[0], host.size[1]);
+      past.pop();
+    },
+    refresh: () => host.screen!.layout(host.size[0], host.size[1]),
+    notify: (s: Screen) => void past.splice(-1, 1, s.route()),
+  };
+  const inner = () => host.screen as unknown as {
+    openEntry(e: unknown): void; view: { place(): Record<string, number>;centre(x: number, y: number, z: number): void }; entry: { key: string };
+    paired: boolean; leaves: unknown[]; failed: boolean; env(w: number): { open(e: unknown): void; retry(): void }; menuRows(): { name: string; pick(): void }[];
+  };
+  const key = (k: string) => host.screen!.key({ key: k } as KeyboardEvent);
+  const thaum = await loadThaum();
+  const e = (k: string) => thaum.byKey.get(k)!;
+  const at = (...a: string[]) => '#/' + ['thaumonomicon', ...a].join('/');
+
+  // Opening is one step, turning none, and the map comes back as it was, with the entry marked.
+  host.show(new ThaumScreen(null, ['ONE']));
+  inner().view.centre(40, 10, 2);
+  const place = () => Object.values(inner().view.place()).map((v: number) => Math.round(v * 100) / 100);
+  const spot = place();
+  inner().openEntry(e('ROOT'));
+  assert.deepEqual(past, [at('ONE'), at('ONE', 'ROOT')]);
+  await quiet();
+  assert.equal(inner().paired, true);
+  key('ArrowRight');
+  assert.deepEqual(past, [at('ONE'), at('ONE', 'ROOT', '4')]);
+  key('End');
+  key('ArrowRight');
+  assert.deepEqual(past, [at('ONE'), at('ONE', 'ROOT', '7')]);
+  key('Escape');
+  assert.deepEqual(past, [at('ONE')]);
+  assert.deepEqual(place(), spot);
+  assert.equal(inner().entry.key, 'ROOT');
+
+  // A link is a step of its own; Backspace undoes one, Escape goes to the map from any depth.
+  inner().openEntry(e('ROOT'));
+  inner().env(100).open(e('CHILD'));
+  await quiet();
+  assert.deepEqual(past, [at('ONE'), at('ONE', 'ROOT'), at('ONE', 'CHILD')]);
+  // Nothing but its opening page: no empty page beside it.
+  assert.deepEqual([inner().paired, inner().leaves.length], [false, 1]);
+  key('Backspace');
+  assert.equal(host.screen!.route(), at('ONE', 'ROOT'));
+  inner().env(100).open(e('LOST'));
+  key('Escape');
+  assert.deepEqual([past, place()], [[at('ONE')], spot]);
+
+  // Forward again: over the map that is there.
+  const map = host.screen;
+  assert.equal(thaumAt(map, () => null as never, ['ONE', 'CHILD']).parent, map);
+
+  // One page at a time in a narrow window. An address opens its page; a text page's opens the opening page.
+  host.size = [250, 300];
+  const open = (...a: string[]) => host.show(thaumAt(null, () => null as never, a), false);
+  open('Two', 'COPY', '4');
+  await quiet();
+  assert.deepEqual([past.at(-1), inner().paired], [at('Two', 'COPY', '4'), false]);
+  key('ArrowRight');
+  assert.equal(past.at(-1), at('Two', 'COPY', '6'));
+  open('Two', 'COPY', '3');
+  await quiet();
+  assert.equal(past.at(-1), at('Two', 'COPY'));
+
+  // A chunk that isn't there leaves the opening page, keeps the page asked for, and can be tried again.
+  open('Two', 'LOST', '2');
+  await quiet();
+  assert.deepEqual([inner().failed, inner().leaves.length, past.at(-1)], [true, 1, at('Two', 'LOST', '2')]);
+  there = true;
+  inner().env(100).retry();
+  await quiet();
+  assert.deepEqual([inner().failed, inner().leaves.length, past.at(-1)], [false, 3, at('Two', 'LOST', '2')]);
+  // Closed, the map has the entry in its middle.
+  key('Escape');
+  assert.deepEqual([place(), inner().entry.key], [[2 * 24 + 12, 12, 1], 'LOST']);
+
+  // An entry the chunk doesn't have fails by itself.
+  open('ONE', 'ODD');
+  await quiet();
+  assert.equal(inner().failed, true);
+  // A tab from the phone's menu closes the book.
+  inner().menuRows()[1].pick();
+  assert.equal(host.screen!.route(), at('Two'));
+});

@@ -66,6 +66,8 @@ test('a tab opens at its middle, or at most of its entries when it is larger tha
 test('tabs go down both sides, in pages when the window is low', () => {
   const all = tabSlots(27, 14 * 24, 0);
   assert.deepEqual([all.pages, all.slots.length, all.slots[13], all.slots[14]], [1, 27, { tab: 13, side: 0, row: 13 }, { tab: 14, side: 1, row: 0 }]);
+  // The same in a tall window: half on each side.
+  assert.deepEqual(tabSlots(27, 30 * 24, 0).slots, all.slots);
   const seen: number[] = [];
   const { pages } = tabSlots(27, 6 * 24, 0);
   for (let p = 0; p < pages; p++) {
@@ -121,7 +123,7 @@ test('the box over an entry says what the map can\'t', () => {
   const child = said('CHILD');
   const text = child.filter((l) => typeof l === 'string').join('\n');
   assert.equal(child[0], '§4§lGreen §rTea');
-  for (const s of ['Needs: §fRoot of it, Teapot (Second)', 'Complexity: §f2', 'Warp: 1', 'Hidden:', 'Concealed:', 'item a:b@0, mob X.Bat', 'with: §fAqua', 'killing: §fmob Ghast', '1 page,']) assert.ok(text.includes(s), s);
+  for (const s of ['Needs: §fRoot of it, Teapot (Second)', 'Complexity: §f2', 'Warp: 1', 'Hidden:', 'Concealed:', 'item a:b@0, mob X.Bat', 'with: §fAqua', 'killing: §fmob Ghast', 'Opens in the book (1 page)'])assert.ok(text.includes(s), s);
   // The hidden parent without a name isn't listed.
   assert.ok(!text.includes('Also needs') && !text.includes('tc.research_name'));
   assert.deepEqual(child.filter((l) => typeof l !== 'string').map((l) => l.aspects.map(([a, n]) => [a.name, n])), [[['odd', 9], ['Aqua', 3]]]);
@@ -155,7 +157,8 @@ test('our own pictures: one per tab, all square, and backgrounds that repeat', (
     assert.ok(t.includes(1) && t.filter((v) => v === 0).length > t.length * 0.7, k);
   }
   const kind = (key: string, plain: string) => glyphOf({ key, plain });
-  assert.deepEqual([kind('A', 'Enchantment: B'), kind('B', 'Focus Upgrades'), kind('C', 'Auras and Nodes'), kind('D', 'Anything')], ['enchantment', 'upgrade', 'aura', 'notes']);
+  assert.deepEqual(['thaumcraft:iteminkwell@0', 'thaumcraft:itemthaumometer@0'].map((icon) => glyphOf({ key: 'X', plain: 'X', icon })), ['quill', 'notes']);
+  assert.deepEqual([kind('A', 'Enchantment: B'),kind('B', 'Focus Upgrades'), kind('C', 'Auras and Nodes'), kind('D', 'Anything')], ['enchantment', 'upgrade', 'aura', 'notes']);
 });
 
 test('the screen keeps its address while loading, says when the index is gone, and finds an entry once it is there', async () => {
@@ -166,17 +169,25 @@ test('the screen keeps its address while loading, says when the index is gone, a
     asked++;
     return index ? Response.json(index) : new Response('', { status: 404 });
   });
-  const { ThaumScreen } = await src<typeof import('../src/thaum/screen.ts')>('thaum/screen.ts');
+  const { ThaumScreen, thaumAt } = await src<typeof import('../src/thaum/screen.ts')>('thaum/screen.ts');
   const { loadThaum } = await src<typeof import('../src/thaum/data.ts')>('thaum/data.ts');
+  const at = (...args: string[]) => thaumAt(null, () => null as never, args);
   assert.equal(asked, 0);
-  const screen = new ThaumScreen(null, ['ONE', 'CHILD']);
+  const screen = at('ONE', 'CHILD');
+  assert.ok(screen instanceof ThaumScreen);
   assert.equal(normRoute(screen.route()), '#/thaumonomicon/ONE/CHILD');
   await assert.rejects(loadThaum(), /HTTP 404/);
   // Asked for again, not remembered as missing.
   index = make();
   await loadThaum();
-  const again = new ThaumScreen(null, ['nope', '@odd key: 1/2', '2']);
+  const again = at('nope', '@odd key: 1/2', '2');
   assert.equal(pathOf('thaumonomicon', matchPath(again.route().slice(1))!.args.map(decodeURIComponent)), '/thaumonomicon/Two/@odd%20key:%201%2F2/2');
   assert.equal(again.title(), 'Teapot');
-  assert.deepEqual(again.menuRows().map((r) => [r.name, r.here]), [['First', false], ['Second', true], ['Empty', false]]);
+  const map = again.parent as InstanceType<typeof ThaumScreen>;
+  assert.deepEqual([map.route(), map.title()], ['#/thaumonomicon/Two', 'Second · Thaumonomicon']);
+  assert.deepEqual(map.menuRows().map((r) => [r.name, r.here]), [['First', false], ['Second', true], ['Empty', false]]);
+  // One without pages has no book: the map, marked, at its own address.
+  const bare = at('ONE', 'CAP');
+  assert.ok(bare instanceof ThaumScreen);
+  assert.deepEqual([bare.route(), bare.title()], ['#/thaumonomicon/ONE/CAP', 'Cap']);
 });

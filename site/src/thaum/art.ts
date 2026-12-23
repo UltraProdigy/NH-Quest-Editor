@@ -1,12 +1,12 @@
 // Draws the Thaumonomicon's frame, tabs, map and aspects.
 
-import type { Gfx } from '../gui/core.ts';
+import type { Gfx, Rect } from '../gui/core.ts';
 import { drawItemKey, itemInfo } from '../gui/items.ts';
 import { itemIndexOf } from '../nei/data.ts';
 import { itemsReady, neiKey } from '../itemKeys.ts';
 import { secretOf, shapeOf, type Shape } from './map.ts';
 import type { Aspect, Book, Entry } from './model.ts';
-import { GLYPHS, glyphOf, MARKS, tabHue, tabPicture, TILE, tileOf, type Picture } from './pictures.ts';
+import { GLYPHS, glyphOf, hasInkCount, MARKS, tabHue, tabPicture, TILE, tileOf, type Picture } from './pictures.ts';
 
 /** 0xffRRGGBB of a hue (degrees), saturation and lightness (0..1). */
 function hsl(h: number, s: number, l: number): number {
@@ -65,6 +65,27 @@ export function drawFrame(gfx: Gfx, x: number, y: number, w: number, h: number, 
   }
 }
 
+/** The open book: one plate per page, joined by clasps, with a bar over and under them. */
+export function drawBook(gfx: Gfx, x: number, y: number, w: number, h: number, bar: number, plates: readonly Rect[], key: string) {
+  const accent = accentOf(key), dim = mix(accent, 0xff23262e, 0.55);
+  gfx.fill(x - 3, y - 3, w + 6, h + 6, 0x60000000);
+  drawFrame(gfx, x, y, w, h, bar, key);
+  gfx.fill(x + 3, y + h - bar, w - 6, bar - 3, 0xff23262e);
+  gfx.fill(x + 3, y + h - bar, w - 6, 1, dim);
+  for (const { rx, ry, rw, rh } of plates) {
+    gfx.fill(rx, ry, rw, rh, dim);
+    gfx.fill(rx + 1, ry + 1, rw - 2, rh - 2, 0xff1b1e26);
+  }
+  if (plates.length < 2) return;
+  const cx = plates[1].rx - 4, top = plates[0].ry, room = plates[0].rh;
+  for (const at of [0.18, 0.5, 0.82]) {
+    const cy = Math.round(top + room * at) - 4;
+    gfx.fill(cx - 3, cy, 10, 8, 0xff0b0c10);
+    gfx.fill(cx - 2, cy + 1, 8, 6, 0xff454a58);
+    gfx.fill(cx + 1, cy + 3, 2, 2, accent);
+  }
+}
+
 /** A tab's button at the left (0) or right (1) of the frame. */
 export function drawTab(gfx: Gfx, key: string, x: number, y: number, side: 0 | 1, here: boolean, over: boolean) {
   const w = 24, h = 23;
@@ -81,6 +102,14 @@ export function drawArrow(gfx: Gfx, x: number, y: number, w: number, h: number, 
   gfx.fill(x + 1, y + 1, w - 2, h - 2, over ? 0xff454a58 : 0xff2b2f39);
   const cx = Math.floor(x + w / 2) - 2, cy = Math.floor(y + h / 2);
   for (let i = 0; i < 4; i++) gfx.fill(cx + (right ? 3 - i : i), cy - i, 1, i * 2 + 1, 0xffe6e6ea);
+}
+
+/** A button with a cross. */
+export function drawClose(gfx: Gfx, x: number, y: number, w: number, h: number, over: boolean) {
+  gfx.fill(x, y, w, h, 0xff0b0c10);
+  gfx.fill(x + 1, y + 1, w - 2, h - 2, over ? 0xff454a58 : 0xff2b2f39);
+  const cx = Math.floor(x + w / 2) - 4, cy = Math.floor(y + h / 2) - 3;
+  for (let i = 0; i < 7; i++) for (const dx of [i, 6 - i]) gfx.fill(cx + dx, cy + i, 2, 1, 0xffe6e6ea);
 }
 
 const tiles = new Map<string, HTMLCanvasElement>();
@@ -154,24 +183,25 @@ function mark(gfx: Gfx, p: Picture, x: number, y: number, color: number) {
 
 const metaOf = (key: string) => /@(\d+)/.exec(key)?.[1] ?? '0';
 /** The site's key for an icon; null when it has only another variant of the item, or none: a glyph then stands in. */
-function iconKey(icon: string): string | null {
+export function iconKey(icon: string): string | null {
   const key = neiKey(icon), want = metaOf(icon);
   const known = itemInfo(key) || itemIndexOf(key) !== undefined;
   return known && (want === '0' || want === '32767' || metaOf(key) === want) ? key : null;
 }
 
+/** An item with the inventory's light at any size; BetterQuesting's changes with the scale an item is drawn at. */
+export function drawItem(gfx: Gfx, key: string, x: number, y: number, size: number, text = '') {
+  const base = gfx.base;
+  gfx.base = (gfx.s * size) / 16;
+  drawItemKey(gfx, key, x, y, size, text);
+  gfx.base = base;
+}
+
 /** An entry's item, or a glyph in the colour of its strongest aspect. */
 export function drawIcon(gfx: Gfx, book: Book, e: Entry, x: number, y: number, size: number) {
   if (e.icon && !itemsReady) return;
-  const key = e.icon && iconKey(e.icon);
-  if (key) {
-    // The inventory's light at any size; BetterQuesting's changes with the scale an item is drawn at.
-    const base = gfx.base;
-    gfx.base = (gfx.s * size) / 16;
-    drawItemKey(gfx, key, x, y, size);
-    gfx.base = base;
-    return;
-  }
+  const key = e.icon && !hasInkCount(e.icon) && iconKey(e.icon);
+  if (key) return drawItem(gfx, key, x, y, size);
   const main = Object.entries(e.aspects ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0];
   const color = main ? readable(aspectColor(book.aspects.get(main))) : accentOf(book.tabs[e.tab].key);
   drawPicture(gfx, GLYPHS[glyphOf(e)], x + size / 8, y + size / 8, size * 0.75, 0xffe6e6ea, color);

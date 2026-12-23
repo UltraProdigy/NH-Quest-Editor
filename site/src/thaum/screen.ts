@@ -1,96 +1,26 @@
 // The Thaumonomicon: its research map, a tab at a time, in a frame as large as the window. Loaded when its
 // tab is first opened (main.ts).
 
-import { drawHoveringText, Screen } from '../gui/screen.ts';
+import { Screen } from '../gui/screen.ts';
 import { BasePanel, CanvasEmpty, Rect, contains, pointer, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
 import { CanvasScrolling, FloatIO, PanelButton } from '../gui/widgets.ts';
 import { PanelTextField } from '../gui/textfield.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
-import { splitString } from '../gui/text.ts';
 import { invalidate } from '../gui/frame.ts';
-import { entityName } from '../screens/taskPanels.ts';
-import { itemsReady, loadItemKeys, neiName } from '../itemKeys.ts';
+import { loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
+import { BookScreen } from './book.ts';
 import { loadThaum, thaum } from './data.ts';
-import { argsOf, entryAt, placeOf, searchBook, type Aspect, type Book, type Entry, type Tab } from './model.ts';
+import { argsOf, entryAt, placeOf, searchBook, type Book, type Entry, type Tab } from './model.ts';
 import { areaOf, boxAt, CELL, cellAt, centreOf, startOf, TAB, tabSlots, type TabSlots } from './map.ts';
-import { describe } from './tip.ts';
-import { drawArrow, drawAspect, drawEntry, drawFrame, drawIcon, drawLink, drawPaper, drawTab, drawTabIcon } from './art.ts';
+import { drawTip, Paint, Press, tipOf, tipScale, trim } from './parts.ts';
+import { drawArrow, drawEntry, drawFrame, drawIcon, drawLink, drawPaper, drawTab, drawTabIcon } from './art.ts';
 
-const TIP_W = 200;
 const ROW = 14;
 const LINE = 0xffc2c6d2, HIDDEN_LINE = 0xb0a7a0c8, TO_PARENT = 0xffffc845, TO_MANY = 0x60ffc845, TO_CHILD = 0xff7fd4ff;
 
 /** The map as it was left: the tab, and each tab's middle and zoom. */
 const left = { tab: 0, views: new Map<string, { x: number; y: number; zoom: number }>() };
-
-function trim(s: string, w: number) {
-  if (stringWidth(s) <= w) return s;
-  while (s && stringWidth(s + '...') > w) s = s.slice(0, -1);
-  return s + '...';
-}
-
-/** Two aspects side by side in the hover box. */
-const aspectLine = (book: Book, list: [Aspect, number][], cell: number): TipLine => ({
-  width: cell * list.length, height: 10,
-  draw(gfx, x, y) {
-    list.forEach(([a, n], i) => {
-      drawAspect(gfx, book, a, x + i * cell, y, 8);
-      drawString(gfx, `${a.name} §7${n}`, x + i * cell + 11, y, 0xffffffff, true);
-    });
-  },
-});
-
-const names = {
-  item: (key: string) => (itemsReady ? neiName(key) : undefined) ?? key.replace(/@.*$/, ''),
-  mob: entityName,
-};
-
-function tipOf(book: Book, e: Entry, here: number): (string | TipLine)[] {
-  return describe(book, e, here, names).flatMap((p): (string | TipLine)[] => {
-    if (typeof p === 'string') return splitString(p, TIP_W, true);
-    const cell = Math.max(...p.aspects.map(([a, n]) => stringWidth(`${a.name} ${n}`))) + 18;
-    const rows: TipLine[] = [];
-    for (let i = 0; i < p.aspects.length; i += 2) rows.push(aspectLine(book, p.aspects.slice(i, i + 2), cell));
-    return rows;
-  });
-}
-
-class Paint extends BasePanel {
-  private paint: (gfx: Gfx, mx: number, my: number) => void;
-  constructor(r: Rect, paint: (gfx: Gfx, mx: number, my: number) => void) {
-    super(r);
-    this.paint = paint;
-  }
-  draw(gfx: Gfx, mx: number, my: number) {
-    this.paint(gfx, mx, my);
-  }
-}
-
-/** Something to press. */
-class Press extends Paint {
-  private press: () => void;
-  private tip: string | null;
-  constructor(r: Rect, paint: (gfx: Gfx, mx: number, my: number) => void, press: () => void, tip: string | null = null) {
-    super(r, paint);
-    this.press = press;
-    this.tip = tip;
-  }
-  mouseDown(mx: number, my: number, b: number) {
-    if (b !== 0 || !contains(this.transform, mx, my)) return false;
-    this.press();
-    return true;
-  }
-  scroll(mx: number, my: number) {
-    return contains(this.transform, mx, my);
-  }
-  touchDrag(mx: number, my: number) {
-    return contains(this.transform, mx, my) ? null : undefined;
-  }
-  tooltip(mx: number, my: number): Tooltip {
-    return this.tip && contains(this.transform, mx, my) ? [this.tip] : null;
-  }
-}
 
 /** The map's view: any entry can be brought to its middle. */
 class MapView extends CanvasScrolling {
@@ -252,9 +182,10 @@ export class ThaumScreen extends Screen {
   private book: Book | null = null;
   private failed = false;
   private tab = 0;
-  /** The entry the address names, and its page (0: none named). */
+  /** The entry marked: the one the address names, or that was open last. */
   private entry: Entry | null = null;
-  private page = 0;
+  /** The page the address names, until the book opens at it. */
+  private wanted: number | null = null;
   /** Set to bring the entry to the middle when the map is next built. */
   private find = false;
   /** Touch: the entry whose box the last tap opened. */
@@ -290,23 +221,37 @@ export class ThaumScreen extends Screen {
     }
     // Loading may be done before the screen is first shown.
     if (!this.host || this.host.screen !== this) return;
+    const open = this.opened();
+    if (open) return this.host.show(open, false);
     this.host.refresh();
     this.host.notify(this);
   }
 
   private arrive(book: Book) {
     this.book = book;
-    ({ tab: this.tab, entry: this.entry, page: this.page } = placeOf(book, this.args, left.tab));
+    const place = placeOf(book, this.args, left.tab);
+    this.tab = place.tab;
+    this.entry = place.entry;
+    this.wanted = place.entry?.pages ? place.page : null;
     this.find = !!this.entry;
     void loadItemKeys().then(invalidate);
   }
 
+  /** The book over this map, once, when the address names an entry with pages. */
+  opened(): BookScreen | null {
+    const { book, entry, wanted } = this;
+    this.wanted = null;
+    return book && entry && wanted !== null ? new BookScreen(this, this, book, entry, wanted) : null;
+  }
+
+  /** An entry's address is its book's; the map has it only for one without pages. */
   route() {
-    const args = this.book ? argsOf(this.book, { tab: this.tab, entry: this.entry, page: this.page }) : this.args;
+    const args = this.book ? argsOf(this.book, { tab: this.tab, entry: this.entry?.pages ? null : this.entry, page: 0 }) : this.args;
     return ['#/thaumonomicon', ...args.map(encodeURIComponent)].join('/');
   }
   title() {
-    return this.entry?.plain ?? (this.book ? `${this.book.tabs[this.tab].name} · Thaumonomicon` : 'Thaumonomicon');
+    if (this.entry && !this.entry.pages) return this.entry.plain;
+    return this.book ? `${this.book.tabs[this.tab].name} · Thaumonomicon` : 'Thaumonomicon';
   }
 
   // ---------------------------------------------------------------- going places
@@ -315,26 +260,32 @@ export class ThaumScreen extends Screen {
     if (tab === this.tab) return;
     this.tab = tab;
     this.entry = null;
-    this.page = 0;
     this.moved();
+  }
+
+  /** Marks an entry when its tab is the one shown. */
+  mark(e: Entry) {
+    if (e.tab === this.tab) this.entry = e;
+  }
+  shows(tab: number) {
+    return this.book !== null && this.tab === tab;
   }
 
   /** Shows an entry in the middle of its tab's map. */
   goTo(e: Entry) {
     this.tab = e.tab;
     this.entry = e;
-    this.page = 0;
     this.find = true;
     this.field.setText('');
     this.field.unfocus();
     this.moved();
   }
 
-  /** What a click on an entry does: 6e's place to open its pages (from `page`), when it has any. Until then it is marked. */
+  /** Marks an entry and opens its pages, when it has any. */
   private openEntry(e: Entry) {
     this.entry = e;
-    this.page = 0;
     this.host.notify(this);
+    if (e.pages) this.host.show(new BookScreen(this, this, this.book!, e));
   }
 
   private moved() {
@@ -524,22 +475,27 @@ export class ThaumScreen extends Screen {
     const [cx, cy] = centreOf(e);
     const at = { x: view.transform.x() + (cx - CELL / 2 - view.lsx) * z, y: view.transform.y() + (cy - CELL / 2 - view.lsy) * z, size: CELL * z };
     const lines = tipOf(this.book, e, this.tab);
-    const k = this.tipScale();
+    const k = tipScale();
     const w = Math.max(...lines.map((l) => (typeof l === 'string' ? stringWidth(l) : l.width)));
     const h = lines.reduce((n, l) => n + (typeof l === 'string' ? 10 : l.height), 0);
     const [tx, ty] = boxAt({ x: at.x / k, y: at.y / k, size: at.size / k }, w, h, this.width / k, this.height / k);
     this.drawTooltip(gfx, lines, tx * k, ty * k);
   }
 
-  /** Text for reading is larger on phones. */
-  private tipScale() {
-    return isPhone() ? 1.4 : 1;
-  }
   drawTooltip(gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number) {
-    const k = this.tipScale();
-    gfx.push();
-    gfx.scale(k);
-    drawHoveringText(gfx, lines, mx / k, my / k, this.width / k, this.height / k);
-    gfx.pop();
+    drawTip(gfx, lines, mx, my, this.width, this.height);
   }
+}
+
+/** The screen for an address: the map, with the book open over it when it names an entry with pages. */
+export function thaumAt(from: Screen | null, under: () => Screen, args: readonly string[]): Screen {
+  const at = thaum && placeOf(thaum, args);
+  // Forward to an entry again: over the map that is open already, which stays where it was.
+  for (let s = from; s && at?.entry?.pages; s = s.parent) {
+    if (!(s instanceof ThaumScreen) || !s.shows(at.tab)) continue;
+    s.mark(at.entry);
+    return new BookScreen(s, s, thaum!, at.entry, at.page);
+  }
+  const map = new ThaumScreen(under(), args);
+  return map.opened() ?? map;
 }

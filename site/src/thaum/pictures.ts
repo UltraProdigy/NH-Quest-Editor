@@ -552,6 +552,21 @@ export const GLYPHS = {
     '....#..#....',
     '...##..##...',
   ],
+  // A feather over a line of ink.
+  quill: [
+    '.........##.',
+    '.......####.',
+    '......####..',
+    '.....####...',
+    '....####....',
+    '....###.....',
+    '...###......',
+    '...#........',
+    '..#.........',
+    '..#.........',
+    '.a..........',
+    '.aaaaaaaaaa.',
+  ],
   // A written sheet.
   notes: [
     '.#########..',
@@ -581,8 +596,13 @@ const KINDS: [Glyph, RegExp][] = [
   ['body', /human|skin|heart|finger|clone|reincarnation|infusion|spider|armor/i],
 ];
 
+/** Scribing tools: their exported icons have Duradisplay's count of the ink left drawn over them. */
+const SCRIBING = /^(thaumcraft:iteminkwell|forbiddenmagic:(crystal|prime|blood)well|witchinggadgets:item\.wg_advancedscribingtools|emt:electricscribingtools)@/;
+export const hasInkCount = (icon: string | undefined) => !!icon && SCRIBING.test(icon);
+
 /** What an entry without an icon is about, by its key and name. */
-export const glyphOf = (e: Pick<Entry, 'key' | 'plain'>): Glyph => KINDS.find(([, words]) => words.test(`${e.key} ${e.plain}`))?.[0] ?? 'notes';
+export const glyphOf = (e: Pick<Entry, 'key' | 'plain' | 'icon'>): Glyph =>
+  hasInkCount(e.icon) ? 'quill' : (KINDS.find(([, words]) => words.test(`${e.key} ${e.plain}`))?.[0] ?? 'notes');
 
 /** The small marks on an entry, 5 pixels across. */
 export const MARKS = {

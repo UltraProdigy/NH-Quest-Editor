@@ -328,8 +328,8 @@ async function start() {
     guide: async (args) => shownBooks().includes('guide') && withReader(guideReader, ({ GuideScreen }) => {
       if (!(host.screen instanceof GuideScreen && normRoute(host.screen.route()) === currentRoute())) host.show(new GuideScreen(map(), args), false);
     }, () => (sorry = 'The guide could not load. Try its tab again in a moment.')),
-    thaumonomicon: async (args) => shownBooks().includes('thaumonomicon') && withReader(thaumReader, ({ ThaumScreen }) => {
-      if (!(host.screen instanceof ThaumScreen && normRoute(host.screen.route()) === currentRoute())) host.show(new ThaumScreen(map(), args), false);
+    thaumonomicon: async (args) => shownBooks().includes('thaumonomicon') && withReader(thaumReader, ({ thaumAt }) => {
+      if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(thaumAt(host.screen, map, args), false);
     }, () => (sorry = 'The Thaumonomicon could not load. Try its tab again in a moment.')),
     compare: ([arg]) => {
       if (host.screen instanceof CompareScreen) return true;
