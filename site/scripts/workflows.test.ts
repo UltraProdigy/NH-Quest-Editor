@@ -176,7 +176,8 @@ test('the saved versions\' cache key covers every file that builds them', () => 
   }
   assert.ok(seen.has('scripts/build-time.ts') && seen.has('src/lib/questbook.ts'));
   // The books are built apart: their scripts must not rebuild every saved version.
-  for (const f of ['build-guide.ts', 'build-thaum.ts', 'thaum-match.ts', 'thaum-quests.ts']) assert.ok(!covered(`scripts/${f}`) && existsSync(join(site, 'scripts', f)), f);
+  const books = ['build-guide.ts', 'build-thaum.ts', 'thaum-match.ts', 'thaum-quests.ts', 'build-lexica.ts', 'lexica-match.ts', 'lexica-quests.ts', 'book-data.ts', 'book-match.ts', 'book-quests.ts'];
+  for (const f of books) assert.ok(!covered(`scripts/${f}`) && existsSync(join(site, 'scripts', f)), f);
   assert.match(step('build-site.yml', 'Build saved versions'), /^ +run: bash scripts\/build-saved\.sh$/m);
 });
 

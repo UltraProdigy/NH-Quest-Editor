@@ -5,15 +5,15 @@
 // becomes a mark the reader draws. Our own descriptions go in thaum-words.json (research key -> text).
 // Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--quests <questbook.json>] [--summary]
 
-import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chunkName, filled, firstLine, kb, keyOf, oresIn, plain, stackOf, stacks, type Ingredient, type Ores, type Out } from './book-data.ts';
+import { readTabs } from './book-match.ts';
+import { readQuests, show, type ShownIn } from './book-quests.ts';
 import { chunkPages } from './build-guide.ts';
-import { keyOf, NeiRecipes, wanted, type BookRecipe, type Ingredient, type Ores } from './thaum-match.ts';
-import { questResearch, type ShownIn } from './thaum-quests.ts';
-import type { NeiHandlers, NeiIndexShard, NeiItems, NeiRecipeChunk } from '../src/nei/model.ts';
-import type { Quest } from '../src/lib/model.ts';
+import { NeiRecipes, wanted, type BookRecipe } from './thaum-match.ts';
+import { questResearch } from './thaum-quests.ts';
 
 export const FORMAT = 'nh-quest-editor.thaumonomicon.v1';
 
@@ -56,26 +56,6 @@ interface ThaumJson {
   aspects: { tag: string; name: string; color: string; parts?: string[] }[];
   ores: Ores;
 }
-type Out = Record<string, unknown>;
-
-/** A stack as the reader gets it: NEI's key in lower case, or an object when there is more to say. */
-type Stack = string | { item: string; n: number } | { ore: string; n?: number } | { any: (Stack | null)[]; n?: number };
-export function stackOf(i: Ingredient): Stack | null {
-  if (!i) return null;
-  const n = i.n !== undefined && i.n !== 1 ? { n: i.n } : {};
-  if ('ore' in i) return { ore: i.ore, ...n };
-  if ('any' in i) return { any: i.any.map(stackOf), ...n };
-  return 'n' in n ? { item: keyOf(i), n: n.n! } : keyOf(i);
-}
-const stacks = (list: Ingredient[] | undefined) => (list ?? []).map(stackOf);
-
-/** Only the fields that are filled. */
-const filled = (o: Out): Out => Object.fromEntries(Object.entries(o).filter(([, v]) =>
-  v !== undefined && v !== null && !(typeof v === 'object' && Object.keys(v).length === 0)));
-
-const firstLine = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0];
-const sha1 = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 20);
-const plain = (s: string) => s.replace(/§./g, '').trim();
 
 export interface Stats {
   tabs: number;
@@ -93,21 +73,8 @@ export interface Stats {
 
 /** NEI's recipes from its built data, for the tabs the book's recipes can be in. */
 function neiRecipes(dir: string, book: ThaumJson): NeiRecipes {
-  const json = <T>(path: string) => JSON.parse(readFileSync(join(dir, path), 'utf8')) as T;
-  const handlers = json<NeiHandlers>('handlers.json').handlers.filter(wanted)
-    .map((handler) => ({ handler, recipes: handler.chunks.flatMap(([file]) => json<NeiRecipeChunk>(`recipes/${file}.json`).r) }));
-  return new NeiRecipes(json<NeiItems>('items.json'), handlers, book.ores, book.aspects.map((a) => a.tag));
-}
-
-/** The quests' links to research (thaum-quests.ts). */
-function questLinks(questbook: string, neiDir: string, shownIn: ShownIn) {
-  const json = <T>(path: string) => JSON.parse(readFileSync(path, 'utf8')) as T;
-  const shards = new Map<number, NeiIndexShard>();
-  const shard = (n: number) => {
-    if (!shards.has(n)) shards.set(n, json(join(neiDir, 'index', `${n}.json`)));
-    return shards.get(n)!;
-  };
-  return questResearch(json<{ quests: Record<string, Quest> }>(questbook).quests, shard, json<NeiHandlers>(join(neiDir, 'handlers.json')).handlers.map((h) => h.id), shownIn);
+  const { items, tabs } = readTabs(dir, wanted);
+  return new NeiRecipes(items, tabs, book.ores, book.aspects.map((a) => a.tag));
 }
 
 export function buildThaum(src: string, out: string, neiDir: string, words: Record<string, string> = {}, questbook?: string): Stats {
@@ -139,8 +106,7 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
     const m = nei ? nei.find(r) : { why: 'no NEI data' };
     if ('handler' in m) {
       count.matched++;
-      const at = ((shownIn[m.handler] ??= {})[m.recipe] ??= []);
-      if (!at.some(([k]) => k === key)) at.push([key, page, plain(byKey.get(key)!.name)]);
+      show(shownIn, m.handler, m.recipe, [key, page, plain(byKey.get(key)!.name)]);
       return [m.handler, m.recipe, r.registered === false ? 1 : 0, m.sum];
     }
     (count.why[m.why] ??= []).push(`${key}#${page}`);
@@ -177,20 +143,12 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   }
   for (const key of Object.keys(words)) if (!byKey.has(key)) stats.warnings.push(`our own words name an unknown research: ${key}`);
 
-  /** The ore names stacks use, with their items. */
-  const oresIn = (v: unknown, found: Out = {}): Out => {
-    if (!v || typeof v !== 'object') return found;
-    const ore = (v as { ore?: unknown }).ore;
-    if (typeof ore === 'string') found[ore] = stacks(book.ores[ore]);
-    for (const x of Object.values(v)) oresIn(x, found);
-    return found;
-  };
   const chunks: string[] = [];
   const chunkOf = new Map<string, number>();
   for (const chunk of chunkPages(bodies)) {
     const research = Object.fromEntries(chunk.map((b) => [b.key, b.body]));
-    const data = filled({ research, ores: oresIn(research) });
-    const name = `pages/${sha1(JSON.stringify(data))}.json`;
+    const data = filled({ research, ores: oresIn(research, book.ores) });
+    const name = chunkName(data);
     write(name, data);
     for (const b of chunk) chunkOf.set(b.key, chunks.length);
     chunks.push(name);
@@ -241,7 +199,8 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   write('recipes.json', shownIn);
   if (questbook) {
     try {
-      const quests = questLinks(questbook, neiDir, shownIn);
+      const { quests: all, shard, tabs } = readQuests(questbook, neiDir);
+      const quests = questResearch(all, shard, tabs, shownIn);
       stats.quests = Object.keys(quests).length;
       write('quests.json', quests);
     } catch (e) {
@@ -257,8 +216,6 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   write('index.json', index);
   return stats;
 }
-
-const kb = (n: number) => `${(n / 1024).toFixed(0)} KiB`;
 
 export function report(s: Stats): string {
   const sizes = Object.entries(s.files);

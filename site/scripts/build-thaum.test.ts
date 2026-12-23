@@ -7,9 +7,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildThaum, FORMAT, report, stackOf } from './build-thaum.ts';
-import { keyOf, NeiRecipes, type BookRecipe } from './thaum-match.ts';
-import { questResearch, researchFor, type ShownIn } from './thaum-quests.ts';
+import { keyOf, stackOf } from './book-data.ts';
+import type { ShownIn } from './book-quests.ts';
+import { buildThaum, FORMAT, report } from './build-thaum.ts';
+import { NeiRecipes, type BookRecipe } from './thaum-match.ts';
+import { questResearch, researchFor } from './thaum-quests.ts';
 import { shardOf, type NeiHandler, type NeiIndexShard, type NeiItems, type NeiRecipe, type Slot } from '../src/nei/model.ts';
 import type { TaskData } from '../src/lib/model.ts';
 import { sumOf } from '../src/thaum/sum.ts';
