@@ -51,10 +51,9 @@ export function openBook(from: Screen, id: BookId) {
 /** The E key's tab switch: NEI from a book, the last book from NEI. */
 export const eTarget = (s: Screen) => tabMemory.eTarget(bookOf(s), shownBooks());
 
-/** The guide's pages bound to a quest: none until their list has loaded. Installed by main.ts. */
-export const questGuide = {
-  pages: (_questId: string): { title: string; open: (from: Screen) => void }[] => [],
-};
+/** What the books have for a quest: none until their lists have loaded. Installed by main.ts. */
+type QuestLinks = (questId: string) => { title: string; open: (from: Screen) => void }[];
+export const questGuide: { pages: QuestLinks; research: QuestLinks } = { pages: () => [], research: () => [] };
 
 // NEI's search field takes E (and G) as a letter while it has the keyboard.
 export const typing = (s: Screen) => !!(s as unknown as { overlay?: { focused?: boolean } }).overlay?.focused;

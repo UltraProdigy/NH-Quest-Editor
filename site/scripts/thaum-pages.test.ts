@@ -163,4 +163,62 @@ test('the open book: addresses, history steps, links, a missing chunk and closin
   // A tab from the phone's menu closes the book.
   inner().menuRows()[1].pick();
   assert.equal(host.screen!.route(), at('Two'));
+
+  // The credit has its own strip under the map.
+  const view = (host.screen as unknown as { view: { transform: { y(): number; h(): number } } }).view.transform;
+  assert.ok(view.y() + view.h() <= host.size[1] - 6 - 13);
+});
+
+test('opened from NEI or a quest: Back and Escape return there, the cross leads to the map', async () => {
+  const { openResearch, ThaumScreen } = await import('../src/thaum/screen.ts');
+  const { Screen: Base } = await import('../src/gui/screen.ts');
+  class Other extends Base {
+    build() {}
+    route() {
+      return '#/nei';
+    }
+  }
+  const from = new Other(null);
+  const past = ['#/nei'];
+  const host = {
+    screen: from as Screen,
+    show(s: Screen, push = true) {
+      s.host = host as never;
+      host.screen = s;
+      s.layout(400, 260);
+      if (!push) past.pop();
+      past.push(s.route());
+    },
+    back() {
+      host.screen = host.screen.parent!;
+      past.pop();
+    },
+    refresh: () => host.screen.layout(400, 260),
+    notify: (s: Screen) => void past.splice(-1, 1, s.route()),
+  };
+  from.host = host as never;
+  const key = (k: string) => host.screen.key({ key: k } as KeyboardEvent);
+  await openResearch(from, 'ROOT', 4);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(past, ['#/nei', '#/thaumonomicon/ONE/ROOT/4']);
+  key('Escape');
+  assert.deepEqual([past, host.screen], [['#/nei'], from]);
+
+  await openResearch(from, 'ROOT', 0);
+  const book = host.screen as unknown as { env(w: number): { open(e: unknown): void }; book: { byKey: Map<string, unknown> } };
+  book.env(100).open(book.book.byKey.get('CHILD'));
+  assert.equal(past.length, 3);
+  // From an entry a link opened, the map takes the first book's place, one step from where it all began.
+  (host.screen as unknown as { close(): void }).close();
+  assert.ok(host.screen instanceof ThaumScreen);
+  assert.deepEqual([past, host.screen.parent], [['#/nei', '#/thaumonomicon/ONE'], from]);
+
+  host.screen = from;
+  past.length = 1;
+  // An entry without pages is marked on the map; without a key the map opens; a screen left meanwhile stays left.
+  await openResearch(from, 'BARE', 0);
+  assert.deepEqual(past, ['#/nei', '#/thaumonomicon/Two/BARE']);
+  const late = openResearch(from, 'ROOT', 0);
+  await late;
+  assert.equal(past.length, 2);
 });

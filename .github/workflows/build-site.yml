@@ -148,7 +148,7 @@ jobs:
         continue-on-error: true
         run: |
           if [ -f ../game-data/books/thaum/thaum.json ]; then
-            node scripts/build-thaum.ts ../game-data/books/thaum public/data/latest/books/thaumonomicon public/data/latest/nei --summary
+            node scripts/build-thaum.ts ../game-data/books/thaum public/data/latest/books/thaumonomicon public/data/latest/nei --quests public/data/latest/questbook.json --summary
           else
             echo "No Thaumonomicon in the game data."
           fi

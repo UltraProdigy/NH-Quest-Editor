@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildThaum, FORMAT, report, stackOf } from './build-thaum.ts';
 import { keyOf, NeiRecipes, type BookRecipe } from './thaum-match.ts';
-import type { NeiHandler, NeiItems, NeiRecipe, Slot } from '../src/nei/model.ts';
+import { questResearch, researchFor, type ShownIn } from './thaum-quests.ts';
+import { shardOf, type NeiHandler, type NeiIndexShard, type NeiItems, type NeiRecipe, type Slot } from '../src/nei/model.ts';
+import type { TaskData } from '../src/lib/model.ts';
 
 const sha = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 8);
 const JAR = '{Holds:"water"}';
@@ -194,16 +196,76 @@ test('build: the index has the map, chunks the pages per tab, and copies point a
     { t: 'enchant', recipes: [{ id: 7, name: 'Glow', maxLevel: 3, xp: 2, instability: 1, aspects: { aqua: 1 }, components: ['mod:gem@0'] }] },
     { t: 'smelting', recipes: [['smelting', 0]] },
     { t: 'compound', size: [1, 1, 2], blocks: ['mod:gem@0', null], aspects: { aqua: 1 } },
-    { t: 'infusion', recipes: [{ out: 'mod:wand@0', in: 'mod:dust@0', components: ['mod:gem@0'], aspects: { aqua: 1 }, instability: 2 }] },
+    { t: 'infusion', recipes: [{ out: 'mod:wand@0', in: 'mod:dust@0', components: ['mod:gem@0'], aspects: { aqua: 1 }, instability: 2, unregistered: 1 }] },
     { t: 'crucible', recipes: [['thaumcraft.alchemy', 0]] },
   ]);
-  assert.deepEqual(json(out, 'recipes.json'), { 'thaumcraft.alchemy': { 0: [['A', 2], ['B', 5]] }, 'crafting.shaped': { 0: [['A', 3]] }, smelting: { 0: [['B', 2]] } });
+  assert.deepEqual(json(out, 'recipes.json'), {
+    'thaumcraft.alchemy': { 0: [['A', 2, 'Entry A'], ['B', 5, 'Entry B']] }, 'crafting.shaped': { 0: [['A', 3, 'Entry A']] }, smelting: { 0: [['B', 2, 'Entry B']] },
+  });
   assert.deepEqual(json(out, 'previews.json'), { tabs: { ONE: 'First', TWO: 'Second' }, research: {
     A: ['Entry A', 'Our own words.', 'ONE'], B: ['Entry B', '', 'ONE'], EMPTY: ['Empty', '', 'ONE'], COPY: ['Copy', 'Our own words.', 'TWO'], COPY2: ['Copy', 'Our own words.', 'TWO'],
   } });
   assert.deepEqual([stats.pages, stats.warnings, all(out).length], [9, [], 4]);
   assert.match(report(stats), /- crafting: 1 of 2 matched; other ingredients in NEI: 1\n/);
   assert.match(report(stats), /- infusion: 0 of 1 matched; not registered in the game: 1$/m);
+  rmSync(root, { recursive: true });
+});
+
+test('build: a recipe NEI has although the game hasn\'t registered it keeps saying so', () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
+  const { src, neiDir, out } = fixture(root, (b) => void ((b.research[2].pages![1].recipes![0] as { registered?: boolean }).registered = false));
+  buildThaum(src, out, neiDir);
+  assert.deepEqual(json(out, json(out, 'index.json').chunks[0]).research.A.pages[1].recipes, [['thaumcraft.alchemy', 0, 1]]);
+  rmSync(root, { recursive: true });
+});
+
+test('quests: research only for an item that all of NEI\'s recipes give to one, on Thaumcraft\'s tabs', () => {
+  const tabs = ['thaumcraft.infusion', 'thaumcraft.alchemy', 'crafting.shaped'];
+  const shownIn: ShownIn = {
+    'thaumcraft.infusion': { 0: [['A', 2, 'Entry A']], 1: [['A', 3, 'Entry A']], 2: [['B', 1, 'Entry B']], 3: [['A', 1, 'Entry A'], ['B', 1, 'Entry B']] },
+    'thaumcraft.alchemy': { 0: [['A', 4, 'Entry A']] }, 'crafting.shaped': { 0: [['A', 5, 'Entry A']] },
+  };
+  const makes: Record<string, NeiIndexShard[string]> = {
+    'm:one@0': { m: [[0, [0]]] }, 'm:two@0': { m: [[0, [0, 1]], [1, [0]]] }, 'm:other@0': { m: [[0, [2]]] },
+    'm:both@0': { m: [[0, [0, 2]]] }, 'm:shared@0': { m: [[0, [3]]] }, 'm:unlisted@0': { m: [[0, [0, 9]]] }, 'm:plain@0': { m: [[2, [0]]] }, 'm:mixed@0': { m: [[0, [0]], [2, [0]]] },
+    'm:also@0': { m: [[0, [0]]], gm: ['m:x@0'] }, 'm:used@0': { u: [[0, [0]]] },
+  };
+  const shard = () => makes as NeiIndexShard;
+  const of = (ref: object) => researchFor({ id: '', dmg: 0, n: 1, ...ref }, shard, tabs, shownIn)?.join() ?? null;
+  assert.deepEqual(['m:one', 'm:two', 'm:other'].map((id) => of({ id })), ['A,2,Entry A', 'A,2,Entry A', 'B,1,Entry B']);
+  for (const id of ['both', 'shared', 'unlisted', 'plain', 'mixed', 'also', 'used', 'gone']) assert.equal(of({ id: `m:${id}` }), null, id);
+  // NEI's index can't tell these apart.
+  for (const more of [{ ore: 'x' }, { dmg: 32767 }, { k: 'm:one@0#12345678' }, { nbt: { a: 1 } }]) assert.equal(of({ id: 'm:one', ...more }), null);
+
+  const quest = (id: string, tasks: TaskData[], rewards: TaskData[] = []) => ({ id, tasks, rewards });
+  const asks = (type: string, ...ids: string[]) => ({ type, requiredItems: ids.map((id) => ({ id, dmg: 0, n: 1 })) });
+  const quests = [
+    quest('q1==', [asks('bq_standard:retrieval', 'm:one', 'm:two', 'm:other', 'm:both')]),
+    quest('q2==', [asks('bq_standard:optional_retrieval', 'm:one'), { type: 'bq_standard:checkbox' }]),
+    quest('q3==', [], [{ type: 'bq_standard:item', rewards: [{ id: 'Thaumcraft:ItemThaumonomicon', dmg: 0, n: 1 }] }, { type: 'x', rewards: 'odd' }]),
+  ];
+  assert.deepEqual(questResearch(Object.fromEntries(quests.map((q) => [q.id, q])), shard, tabs, shownIn), {
+    'q1==': [['A', 'Entry A', 2], ['B', 'Entry B', 1]], 'q3==': [['', 'Thaumonomicon', 0]],
+  });
+});
+
+test('build: the quests\' links are written when there is a questbook, and only warned of when they can\'t be', () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
+  const { src, neiDir, out } = fixture(root);
+  const questbook = join(root, 'questbook.json');
+  writeFileSync(questbook, JSON.stringify({ quests: { q: { id: 'q', tasks: [{ type: 'bq_standard:retrieval', requiredItems: [{ id: 'Mod:Ingot', dmg: 0, n: 1 }] }], rewards: [] } } }));
+  const without = buildThaum(src, out, neiDir, {}, questbook);
+  assert.ok(without.quests === null && without.warnings.some((w) => /^no links from quests/.test(w)) && existsSync(join(out, 'index.json')) && !existsSync(join(out, 'quests.json')));
+  mkdirSync(join(neiDir, 'index'));
+  const h = json(neiDir, 'handlers.json').handlers.findIndex((x: NeiHandler) => x.id === 'thaumcraft.alchemy');
+  writeFileSync(join(neiDir, 'index', `${shardOf('Mod:Ingot@0')}.json`), JSON.stringify({ 'Mod:Ingot@0': { m: [[h, [0]]] } }));
+  // Its recipe is on two research's pages; with the other one gone it is sure.
+  assert.equal(buildThaum(src, out, neiDir, {}, questbook).quests, 0);
+  const one = fixture(root, (b) => void b.research[3].pages!.pop());
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('build-thaum.ts', import.meta.url)), one.src, one.out, '--quests', questbook, one.neiDir], { encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /^- 1 quests link to it$/m);
+  assert.deepEqual(json(out, 'quests.json'), { q: [['A', 'Entry A', 2]] });
   rmSync(root, { recursive: true });
 });
 

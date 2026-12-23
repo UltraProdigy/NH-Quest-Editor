@@ -6,6 +6,7 @@ import { BasePanel, CanvasEmpty, Rect, contains, pointer, type Gfx, type TipLine
 import { CanvasScrolling, FloatIO, PanelButton } from '../gui/widgets.ts';
 import { PanelTextField } from '../gui/textfield.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
+import { splitString } from '../gui/text.ts';
 import { invalidate } from '../gui/frame.ts';
 import { loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
@@ -16,6 +17,7 @@ import { areaOf, boxAt, CELL, cellAt, centreOf, startOf, TAB, tabSlots, tabWidth
 import { drawTip, Paint, Press, tipOf, tipScale, trim } from './parts.ts';
 import { drawArrow, drawEntry, drawFrame, drawIcon, drawLink, drawPaper, drawTab, drawTabIcon } from './art.ts';
 
+const CREDIT = ['Thaumcraft by Azanor, its addons by their authors.', 'Unofficial fan site with its own artwork.'];
 const ROW = 14;
 const LINE = 0xffc2c6d2, HIDDEN_LINE = 0xb0a7a0c8, TO_PARENT = 0xffffc845, TO_MANY = 0x60ffc845, TO_CHILD = 0xff7fd4ff;
 
@@ -237,11 +239,11 @@ export class ThaumScreen extends Screen {
     void loadItemKeys().then(invalidate);
   }
 
-  /** The book over this map, once, when the address names an entry with pages. */
-  opened(): BookScreen | null {
+  /** The book over this map, once, when the address names an entry with pages; Back goes to `parent`. */
+  opened(parent: Screen = this): BookScreen | null {
     const { book, entry, wanted } = this;
     this.wanted = null;
-    return book && entry && wanted !== null ? new BookScreen(this, this, book, entry, wanted) : null;
+    return book && entry && wanted !== null ? new BookScreen(parent, this, book, entry, wanted) : null;
   }
 
   /** An entry's address is its book's; the map has it only for one without pages. */
@@ -319,8 +321,15 @@ export class ThaumScreen extends Screen {
     if (!book || !tab) return this.buildMessage(box);
     left.tab = this.tab;
 
+    // ---- the credit, under the map
+    const whole = CREDIT.join(' ');
+    const credit = stringWidth(whole) <= box.rw - 12 ? [whole] : CREDIT.flatMap((l) => splitString(l, box.rw - 12));
+    const foot = credit.length * 10 + 3;
+    this.root.add(new Paint(new Rect(box.rx, box.ry + box.rh - 3 - foot, box.rw, foot), (gfx) => credit.forEach((l, i) =>
+      drawString(gfx, l, box.rx + Math.floor((box.rw - stringWidth(l)) / 2), box.ry + box.rh - 1 - foot + i * 10, 0xff8a90a0))));
+
     // ---- the map
-    const inner = new Rect(box.rx + 3, box.ry + head, box.rw - 6, box.rh - head - 3);
+    const inner = new Rect(box.rx + 3, box.ry + head, box.rw - 6, box.rh - head - 3 - foot);
     const was = this.view ? this.view.place() : left.views.get(tab.key);
     const view: MapView = new MapView(inner, tab, () => left.views.set(tab.key, view.place()));
     this.root.add(view);
@@ -486,6 +495,15 @@ export class ThaumScreen extends Screen {
   drawTooltip(gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number) {
     drawTip(gfx, lines, mx, my, this.width, this.height);
   }
+}
+
+/** Opens an entry's pages over another tab's screen, which Back returns to; without a key the map. */
+export async function openResearch(from: Screen, key: string, page: number) {
+  // Without the index the map opens, which says so and can try again.
+  await loadThaum().catch(() => null);
+  if (from.host.screen !== from) return;
+  const map = new ThaumScreen(from, key ? ['', key, String(page)] : []);
+  from.host.show(map.opened(from) ?? map);
 }
 
 /** The screen for an address: the map, with the book open over it when it names an entry with pages. */

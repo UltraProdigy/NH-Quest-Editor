@@ -1,8 +1,9 @@
 // Turns the exporter's books/thaum/thaum.json into the site's Thaumonomicon: index.json (tabs and all the map, search
-// and hover box need), pages in chunks named by content, recipes.json (NEI recipe -> research) and previews.json.
+// and hover box need), pages in chunks named by content, recipes.json (NEI recipe -> research), quests.json (quest ->
+// research, with the questbook given) and previews.json.
 // The game's page text and book art are in none of them: a text page is only marked, and an icon that is a book picture
 // becomes a mark the reader draws. Our own descriptions go in thaum-words.json (research key -> text).
-// Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--summary]
+// Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--quests <questbook.json>] [--summary]
 
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,7 +11,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chunkPages } from './build-guide.ts';
 import { keyOf, NeiRecipes, wanted, type BookRecipe, type Ingredient, type Ores } from './thaum-match.ts';
-import type { NeiHandlers, NeiItems, NeiRecipeChunk } from '../src/nei/model.ts';
+import { questResearch, type ShownIn } from './thaum-quests.ts';
+import type { NeiHandlers, NeiIndexShard, NeiItems, NeiRecipeChunk } from '../src/nei/model.ts';
+import type { Quest } from '../src/lib/model.ts';
 
 export const FORMAT = 'nh-quest-editor.thaumonomicon.v1';
 
@@ -82,6 +85,8 @@ export interface Stats {
   /** Per recipe type: how many there are, how many are NEI recipes, and why the others aren't. */
   recipes: Record<string, { all: number; matched: number; why: Record<string, string[]> }>;
   neiRecipes: number;
+  /** Quests with a link to the book; null without a questbook. */
+  quests: number | null;
   warnings: string[];
   files: Record<string, number>;
 }
@@ -94,13 +99,24 @@ function neiRecipes(dir: string, book: ThaumJson): NeiRecipes {
   return new NeiRecipes(json<NeiItems>('items.json'), handlers, book.ores, book.aspects.map((a) => a.tag));
 }
 
-export function buildThaum(src: string, out: string, neiDir: string, words: Record<string, string> = {}): Stats {
+/** The quests' links to research (thaum-quests.ts). */
+function questLinks(questbook: string, neiDir: string, shownIn: ShownIn) {
+  const json = <T>(path: string) => JSON.parse(readFileSync(path, 'utf8')) as T;
+  const shards = new Map<number, NeiIndexShard>();
+  const shard = (n: number) => {
+    if (!shards.has(n)) shards.set(n, json(join(neiDir, 'index', `${n}.json`)));
+    return shards.get(n)!;
+  };
+  return questResearch(json<{ quests: Record<string, Quest> }>(questbook).quests, shard, json<NeiHandlers>(join(neiDir, 'handlers.json')).handlers.map((h) => h.id), shownIn);
+}
+
+export function buildThaum(src: string, out: string, neiDir: string, words: Record<string, string> = {}, questbook?: string): Stats {
   const book = JSON.parse(readFileSync(join(src, 'thaum.json'), 'utf8')) as ThaumJson;
   if (book.format !== 'nh-quest-editor.books.thaum.v1') throw new Error(`unknown Thaumonomicon format ${book.format}`);
   if (book.pageText !== false) throw new Error('the export has page text, which the site must not have');
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'pages'), { recursive: true });
-  const stats: Stats = { tabs: book.tabs.length, research: book.research.length, pages: 0, chunks: 0, recipes: {}, neiRecipes: 0, warnings: [], files: {} };
+  const stats: Stats = { tabs: book.tabs.length, research: book.research.length, pages: 0, chunks: 0, recipes: {}, neiRecipes: 0, quests: null, warnings: [], files: {} };
   const write = (name: string, data: unknown) => {
     const json = JSON.stringify(data);
     writeFileSync(join(out, name), json);
@@ -116,8 +132,7 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   }
 
   const byKey = new Map(book.research.map((r) => [r.key, r]));
-  /** NEI tab -> recipe number -> the research and page (from 1) that show it. */
-  const shownIn: Record<string, Record<number, [string, number][]>> = {};
+  const shownIn: ShownIn = {};
   const recipeOf = (r: BookRecipe, key: string, page: number): unknown => {
     const count = (stats.recipes[r.type] ??= { all: 0, matched: 0, why: {} });
     count.all++;
@@ -125,14 +140,14 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
     if ('handler' in m) {
       count.matched++;
       const at = ((shownIn[m.handler] ??= {})[m.recipe] ??= []);
-      if (!at.some(([k]) => k === key)) at.push([key, page]);
-      return [m.handler, m.recipe];
+      if (!at.some(([k]) => k === key)) at.push([key, page, plain(byKey.get(key)!.name)]);
+      return [m.handler, m.recipe, ...(r.registered === false ? [1] : [])];
     }
     (count.why[m.why] ??= []).push(`${key}#${page}`);
     return filled({
       out: stackOf(r.out ?? null), outTag: r.outTag, size: r.size, catalyst: stackOf(r.catalyst ?? null),
       in: Array.isArray(r.in) ? stacks(r.in) : stackOf(r.in ?? null), components: stacks(r.components), aspects: r.aspects, instability: r.instability,
-      research: r.research !== key && byKey.has(r.research ?? '') ? r.research : undefined,
+      research: r.research !== key && byKey.has(r.research ?? '') ? r.research : undefined, unregistered: r.registered === false ? 1 : undefined,
     });
   };
   const pageOf = (p: Page, key: string, page: number): Out => {
@@ -224,6 +239,15 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
     }),
   };
   write('recipes.json', shownIn);
+  if (questbook) {
+    try {
+      const quests = questLinks(questbook, neiDir, shownIn);
+      stats.quests = Object.keys(quests).length;
+      write('quests.json', quests);
+    } catch (e) {
+      stats.warnings.push(`no links from quests: ${firstLine(e)}`);
+    }
+  }
   write('previews.json', {
     tabs: Object.fromEntries(book.tabs.map((t) => [t.key, plain(t.name)])),
     research: Object.fromEntries(sorted.map((r) => [r.key, [plain(r.name), words[originOf(r).key] ?? '', book.tabs[r.tab].key]])),
@@ -245,17 +269,19 @@ export function report(s: Stats): string {
     `Its recipes among NEI's ${s.neiRecipes}:`,
     ...Object.entries(s.recipes).map(([type, r]) => `- ${type}: ${r.matched} of ${r.all} matched` +
       Object.entries(r.why).map(([why, at]) => `; ${why}: ${at.length}`).join('')),
+    ...(s.quests === null ? [] : [`- ${s.quests} quests link to it`]),
     ...s.warnings.map((w) => `- ${w}`),
   ].join('\n');
 }
 
 function main(argv: string[]) {
   const summary = argv.includes('--summary');
-  const at = argv.indexOf('--words');
-  const wordsFile = at < 0 ? fileURLToPath(new URL('../thaum-words.json', import.meta.url)) : argv[at + 1];
-  const [src, out, nei] = argv.filter((a, i) => a !== '--summary' && (at < 0 || (i !== at && i !== at + 1)));
+  const option = (name: string) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+  const wordsFile = option('--words') ?? fileURLToPath(new URL('../thaum-words.json', import.meta.url));
+  const questbook = option('--quests');
+  const [src, out, nei] = argv.filter((a, i) => !a.startsWith('--') && !/^--(words|quests)$/.test(argv[i - 1] ?? ''));
   if (!src || !out || !nei) {
-    console.error('Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--summary]');
+    console.error('Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--quests <questbook.json>] [--summary]');
     process.exit(2);
   }
   const say = (text: string) => {
@@ -263,7 +289,7 @@ function main(argv: string[]) {
   };
   let s: Stats;
   try {
-    s = buildThaum(resolve(src), resolve(out), resolve(nei), existsSync(wordsFile) ? JSON.parse(readFileSync(wordsFile, 'utf8')) : {});
+    s = buildThaum(resolve(src), resolve(out), resolve(nei), existsSync(wordsFile) ? JSON.parse(readFileSync(wordsFile, 'utf8')) : {}, questbook && resolve(questbook));
   } catch (e) {
     // Nothing half-written stays, so the site has no Thaumonomicon rather than a broken one.
     rmSync(resolve(out), { recursive: true, force: true });

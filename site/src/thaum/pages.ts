@@ -17,13 +17,16 @@ export interface RawRecipe {
   instability?: number;
   /** The research it needs, when that isn't the entry. */
   research?: string;
+  /** Not among the recipes the game has registered. */
+  unregistered?: 1;
   /** Enchantments. */
   name?: string;
   maxLevel?: number;
   xp?: number;
 }
-/** NEI's tab and the recipe's number in it, or the recipe itself when NEI hasn't got it. */
-export type PageRecipe = [handler: string, recipe: number] | RawRecipe;
+/** NEI's tab and the recipe's number in it (and whether the game hasn't registered it), or the recipe itself when NEI hasn't got it. */
+export type NeiPlace = [handler: string, recipe: number, unregistered?: 1];
+export type PageRecipe = NeiPlace | RawRecipe;
 export interface Page {
   /** text, arcane, crucible, infusion, crafting, smelting, enchant or compound. */
   t: string;

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { Block, Hit, PageEnv } from '../src/thaum/leaf.ts';
 import { readBook } from '../src/thaum/model.ts';
-import type { Page } from '../src/thaum/pages.ts';
+import type { Page, PageRecipe } from '../src/thaum/pages.ts';
 import { siteModules } from './site-modules.ts';
 
 const hash = (tag: string) => createHash('sha1').update(`{Aspect:"${tag}"}`).digest('hex').slice(0, 8);
@@ -174,6 +174,33 @@ test('multiblocks list their blocks, equal ones together and empty places left o
   assert.deepEqual(blocksOf(blocks), [['a:robe@0', 2], ['a:gem@0', 1], [{ ore: 'gems' }, 1]]);
   assert.ok(has(await page({ t: 'compound', size: [2, 1, 3], blocks, aspects: { aqua: 4 } })).includes('A:robe@0'));
   assert.ok(Array.isArray(await page({ t: 'compound' })));
+});
+
+test('a recipe the game hasn\'t registered says so, whether NEI has it or not', async () => {
+  const { recipePage, knownOf, env, quiet, hits } = await ready;
+  const height = async (r: PageRecipe) => {
+    const p: Page = { t: 'crafting', recipes: [r] };
+    knownOf(p);
+    await quiet();
+    const blocks = recipePage(p, env);
+    hits(blocks);
+    return blocks.reduce((n, b) => n + b.h, 0);
+  };
+  const raw = { out: 'a:rod@0', in: ['a:gem@0'] };
+  assert.ok(await height({ ...raw, unregistered: 1 }) > await height(raw));
+  assert.ok(await height(['crafting.shaped', 0, 1]) > await height(['crafting.shaped', 0]));
+});
+
+test('amounts of three digits: ten different digits in whole dots, no wider than their aspect\'s place', async () => {
+  const { digitsAt } = await src<typeof import('../src/thaum/recipeDraw.ts')>('thaum/recipeDraw.ts');
+  for (const s of [1, 1.2, 1.5, 1.77, 2, 2.6, 3, 4.8, 6]) {
+    const { font, dot } = digitsAt(3, s);
+    assert.ok(Number.isInteger(dot) && dot >= 1);
+    assert.equal(new Set(font.map((d) => d.join())).size, 10);
+    for (const d of font) assert.ok(d.length === font[0].length && d.every((row) => /^[.#]+$/.test(row) && row.length === font[0][0].length));
+    if (s >= 1) assert.ok((3 * (font[0][0].length + 1) + 1) * dot <= 18 * s || dot === 1, String(s));
+  }
+  assert.deepEqual([digitsAt(3, 2).dot, digitsAt(3, 1.5).dot], [2, 2]);
 });
 
 test('the slots around an infusion never touch', async () => {

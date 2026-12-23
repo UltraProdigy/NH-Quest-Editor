@@ -112,11 +112,26 @@ export class BookScreen extends Screen {
     this.turnTo(turned(this.leaves.length, this.leaf, d, this.paired));
   }
 
+  /** The first of the books open over each other: a link opens an entry over the one it is in. */
+  private get first(): BookScreen {
+    return this.parent instanceof BookScreen && this.parent.map === this.map ? this.parent.first : this;
+  }
+
   /** Back to the map, also from an entry that a link opened. */
   private close() {
     this.map.mark(this.entry);
-    const { host } = this;
-    while (host.screen !== this.map && host.screen?.parent) host.back();
+    const { host, first, map } = this;
+    while (host.screen !== first && host.screen?.parent) host.back();
+    if (first.parent === map) return host.back();
+    // Opened from NEI or a quest: the map takes the book's place.
+    map.parent = first.parent;
+    host.show(map, false);
+  }
+
+  /** Escape: to the map, or back to where the book was opened from. */
+  private leave() {
+    if (this.first.parent === this.map) this.close();
+    else this.host.back();
   }
 
   /** The tabs for the phone's side menu. */
@@ -292,7 +307,7 @@ export class BookScreen extends Screen {
     if (this.item && (k === 'r' || k === 'u')) itemLookup.open(this.item, k === 'r' ? 'recipe' : 'usage');
     else if (this.item && k === 'a') itemLookup.bookmark(this.item, e.shiftKey);
     else if (this.item && k === 'g') itemLookup.guide(this.item);
-    else if (k === 'escape') this.close();
+    else if (k === 'escape') this.leave();
     else if (k === 'arrowleft' || k === 'pageup') this.turn(-1);
     else if (k === 'arrowright' || k === 'pagedown') this.turn(1);
     else if (k === 'home') this.turnTo(0);

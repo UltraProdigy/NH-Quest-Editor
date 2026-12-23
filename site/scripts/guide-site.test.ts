@@ -43,6 +43,17 @@ test('a quest knows its guide pages from their own small file, never the index',
   assert.deepEqual([has('q=='), has('other'), has('constructor')], [true, false, false]);
   assert.deepEqual(boundPages('q==', () => assert.fail('loaded twice')), [['g:a.md', 'A'], ['g:b.md', 'B']]);
   assert.deepEqual(asked, ['quests.json']);
+  // The Thaumonomicon's are a list of their own; one that failed is asked for again.
+  const { boundResearch } = await src<typeof import('../src/guideEntry.ts')>('guideEntry.ts');
+  const file = '/data/latest/books/thaumonomicon/quests.json';
+  const { warn } = console;
+  console.warn = () => {};
+  assert.deepEqual(boundResearch('q==', () => assert.fail('it is missing')), []);
+  await new Promise((r) => setTimeout(r, 20));
+  console.warn = warn;
+  files[file] = { 'q==': [['KEY', 'Entry', 2]] };
+  await new Promise<unknown>((loaded) => boundResearch('q==', loaded));
+  assert.deepEqual(boundResearch('q==', () => {}), [['KEY', 'Entry', 2]]);
 });
 
 test('a reader that can\'t load is told of, not thrown', async () => {

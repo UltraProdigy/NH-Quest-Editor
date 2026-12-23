@@ -6,6 +6,7 @@ import { itemsReady } from '../itemKeys.ts';
 import { handlerList } from '../nei/data.ts';
 import type { NeiHandler, NeiRecipe, NeiRecipeChunk } from '../nei/model.ts';
 import type { Book } from './model.ts';
+import type { NeiPlace } from './pages.ts';
 
 const files = new Map<number, NeiRecipe[] | 'loading' | 'failed'>();
 
@@ -24,7 +25,7 @@ async function load(file: number) {
 export type Found = { h: NeiHandler; rec: NeiRecipe } | 'loading' | 'failed' | 'gone';
 
 /** Recipe `n` of an NEI tab; `ask` starts loading it. */
-export function neiRecipe([id, n]: readonly [string, number], ask = false): Found {
+export function neiRecipe([id, n]: Readonly<NeiPlace>, ask = false): Found {
   if (!itemsReady || !aspectsReady) return 'loading';
   if (!handlerList().length) return 'failed';
   const h = handlerList().find((x) => x.id === id);

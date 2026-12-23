@@ -149,13 +149,16 @@ export class QuestScreen extends Screen {
       );
       btnOffset += 18;
     }
-    const pages = questGuide.pages(q.id);
-    if (pages.length) {
+    for (const [pages, book, says] of [
+      [questGuide.pages(q.id), 'minecraft:book', 'Read about it in the guide'],
+      [questGuide.research(q.id), 'Thaumcraft:ItemThaumonomicon', 'Open in the Thaumonomicon'],
+    ] as const) {
+      if (!pages.length) continue;
       const b: PanelButton = bg.add(
         new PanelButton(Transform.at(Align.TOP_LEFT, btnOffset, 10, 16, 16), {
-          icon: itemTexture({ id: 'minecraft:book', dmg: 0, n: 1 }),
+          icon: itemTexture({ id: book, dmg: 0, n: 1 }),
           iconPadding: 1,
-          tooltip: ['Read about it in the guide', ...pages.map((p) => `§7${p.title}`)],
+          tooltip: [says, ...pages.map((p) => `§7${p.title}`)],
           onClick: () => (pages.length > 1
             ? this.listPopup(b.transform, pages.map((p) => ({ text: p.title, open: () => p.open(this) })))
             : pages[0].open(this)),

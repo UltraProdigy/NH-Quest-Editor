@@ -4,7 +4,7 @@ import { itemsReady } from '../itemKeys.ts';
 import { handlerList, slotItems } from '../nei/data.ts';
 import { aspectRows, BRIGHT, button, column, DIM, gap, heading, link, text, type Block, type PageEnv } from './leaf.ts';
 import { neiRecipe, retryRecipes } from './neiRecipes.ts';
-import { KINDS, type Page, type PageRecipe, type RawRecipe, type Stack } from './pages.ts';
+import { KINDS, type NeiPlace, type Page, type PageRecipe, type RawRecipe, type Stack } from './pages.ts';
 import { itemsIn, neiBlock, ownBlock, resultOf, takenBy, takeTurns } from './recipeDraw.ts';
 import { stackRow, titleOf, whatOf, type What } from './stacks.ts';
 
@@ -17,7 +17,11 @@ export const knownOf = (p: Page | null) => (p?.recipes ?? []).map((r) => {
 /** The game's mark for a place that stays empty. */
 const EMPTY = /^thaumcraft:blockhole@/;
 
-function neiPart(page: Page, r: [string, number], env: PageEnv): Block | null {
+/** Creatures and wand changes are made in ways of their own, so this doesn't say that it can't be done. */
+const unregistered = (env: PageEnv) => [gap(4), text('In the book, but not among the recipes the game has registered: it may not work, or work in a way of its own.', env, WARN)];
+const WARN = 0xffffc477;
+
+function neiPart(page: Page, r: NeiPlace, env: PageEnv): Block | null {
   const found = neiRecipe(r);
   if (typeof found === 'string') return null;
   const { h, rec } = found;
@@ -27,6 +31,7 @@ function neiPart(page: Page, r: [string, number], env: PageEnv): Block | null {
   return column([
     out ? titleOf(out, env) : text('NEI doesn\'t say what this makes.', env, DIM, true), neiBlock(h, rec, r[1], env),
     ...(same ? [gap(4), text(CHANGED, env, DIM)] : []),
+    ...(r[2] ? unregistered(env) : []),
   ]);
 }
 
@@ -53,6 +58,7 @@ function ownPart(page: Page, r: RawRecipe, env: PageEnv): Block {
     ...(same ? [text(CHANGED, env, DIM), gap(4)] : []),
     ...(needs ? [link(needs, env, 'Needs'), gap(4)] : []),
     text(enchant ? 'NEI doesn\'t show enchanting.' : 'NEI doesn\'t have this recipe the way the book shows it.', env, DIM),
+    ...(r.unregistered ? unregistered(env) : []),
   ]);
 }
 
