@@ -612,6 +612,20 @@ export const ROD: Picture = [
   '.aa.........',
 ];
 
+/** A fire, under what is smelted. */
+export const FLAME: Picture = [
+  '....#.....',
+  '....##....',
+  '..#.##....',
+  '..#####.#.',
+  '.########.',
+  '.###a####.',
+  '.##aaa###.',
+  '.##aaaa##.',
+  '..#aaaa#..',
+  '...aaa#...',
+];
+
 /** Scribing tools: their exported icons have Duradisplay's count of the ink left drawn over them. */
 const SCRIBING = /^(thaumcraft:iteminkwell|forbiddenmagic:(crystal|prime|blood)well|witchinggadgets:item\.wg_advancedscribingtools|emt:electricscribingtools)@/;
 export const hasInkCount = (icon: string | undefined) => !!icon && SCRIBING.test(icon);

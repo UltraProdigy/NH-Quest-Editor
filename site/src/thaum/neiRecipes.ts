@@ -3,10 +3,11 @@
 import { dataUrl, fetchJson } from '../gui/assets.ts';
 import { invalidate } from '../gui/frame.ts';
 import { itemsReady } from '../itemKeys.ts';
-import { handlerList } from '../nei/data.ts';
+import { handlerList, itemKeyAt, oreMembers } from '../nei/data.ts';
 import type { NeiHandler, NeiRecipe, NeiRecipeChunk } from '../nei/model.ts';
 import type { Book } from './model.ts';
 import type { NeiPlace } from './pages.ts';
+import { sumOf } from './sum.ts';
 
 const files = new Map<number, NeiRecipe[] | 'loading' | 'failed'>();
 
@@ -21,11 +22,17 @@ async function load(file: number) {
   invalidate();
 }
 
-/** 'gone': NEI's data has no such recipe. */
-export type Found = { h: NeiHandler; rec: NeiRecipe } | 'loading' | 'failed' | 'gone';
+/** 'old': NEI's data has another recipe there, or none, as it isn't the data the book was built with. */
+export type Found = { h: NeiHandler; rec: NeiRecipe } | 'loading' | 'failed' | 'old';
+
+const sums = new WeakMap<NeiRecipe, string>();
+function sumAt(rec: NeiRecipe) {
+  if (!sums.has(rec)) sums.set(rec, sumOf(rec, itemKeyAt, oreMembers));
+  return sums.get(rec);
+}
 
 /** Recipe `n` of an NEI tab; `ask` starts loading it. */
-export function neiRecipe([id, n]: Readonly<NeiPlace>, ask = false): Found {
+export function neiRecipe([id, n, , sum]: Readonly<NeiPlace>, ask = false): Found {
   if (!itemsReady || !aspectsReady) return 'loading';
   if (!handlerList().length) return 'failed';
   const h = handlerList().find((x) => x.id === id);
@@ -36,11 +43,18 @@ export function neiRecipe([id, n]: Readonly<NeiPlace>, ask = false): Found {
       const got = files.get(file) ?? 'loading';
       if (typeof got === 'string') return got;
       const rec = got[n - start];
-      return rec ? { h: h!, rec } : 'gone';
+      return rec && sumAt(rec) === sum ? { h: h!, rec } : 'old';
     }
     start += count;
   }
-  return 'gone';
+  return 'old';
+}
+
+/** Loads the site anew. What the browser keeps for some minutes is asked for first, or it could be the same old mix. */
+export async function reloadSite() {
+  const names = ['books/thaumonomicon/index.json', 'nei/items.json', 'nei/handlers.json', ...[...files.keys()].map((n) => `nei/recipes/${n}.json`)];
+  await Promise.allSettled(names.map((name) => fetch(dataUrl(name), { cache: 'no-cache' }).then((r) => r.arrayBuffer())));
+  location.reload();
 }
 
 /** Asks again for what failed. NEI's own tables are only asked for once a visit, so without them the site loads anew. */
@@ -64,11 +78,15 @@ export async function loadAspects(book: Book) {
       tagOf.set([...new Uint8Array(hash).slice(0, 4)].map((b) => b.toString(16).padStart(2, '0')).join(''), tag);
     }));
   } catch (e) {
-    // Only https has crypto.subtle; NEI's own icons show then.
+    // Only https has crypto.subtle.
     console.warn('Thaumonomicon aspects:', e);
   }
   aspectsReady = true;
 }
 
-/** The aspect one of NEI's items stands for. */
-export const aspectTag = (key: string): string | undefined => (key.startsWith(ASPECT) ? tagOf.get(key.slice(ASPECT.length)) : undefined);
+/** The aspect one of NEI's items stands for; its hash when that isn't known. */
+export function aspectTag(key: string): string | undefined {
+  if (!key.startsWith(ASPECT)) return undefined;
+  const hash = key.slice(ASPECT.length);
+  return tagOf.get(hash) ?? `Unknown aspect ${hash}`;
+}

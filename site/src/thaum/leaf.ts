@@ -12,7 +12,7 @@ import { drawIcon } from './art.ts';
 import type { Book, Entry } from './model.ts';
 import type { Body, Leaf, Page } from './pages.ts';
 import { aspectCell, aspectLine, trim } from './parts.ts';
-import { aspectsOf } from './tip.ts';
+import { aspectOf, aspectsOf } from './tip.ts';
 
 /** What the mouse is over in a block. */
 export interface Hit {
@@ -128,8 +128,14 @@ export function aspectRows(of: { aspects?: Record<string, number> }, env: PageEn
   const cols = Math.min(3, Math.max(1, Math.floor(env.width / cell)));
   const rows: Block[] = [heading('Aspects', env)];
   for (let i = 0; i < list.length; i += cols) {
-    const line = aspectLine(env.book, list.slice(i, i + cols), cell);
-    rows.push({ h: 11, draw: (gfx) => line.draw(gfx, 0, 1) });
+    const some = list.slice(i, i + cols), line = aspectLine(env.book, some, cell);
+    rows.push({
+      h: 11, draw: (gfx) => line.draw(gfx, 0, 1),
+      at(mx) {
+        const a = some[Math.floor(mx / cell)]?.[0];
+        return a ? { tip: [`§f${a.name}`, a.parts?.length ? `§7${a.parts.map((t) => aspectOf(env.book, t).name).join(' + ')}` : '§7Primal aspect'] } : null;
+      },
+    });
   }
   return [...rows, gap(6)];
 }

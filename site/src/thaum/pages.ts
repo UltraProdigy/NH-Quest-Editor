@@ -24,8 +24,9 @@ export interface RawRecipe {
   maxLevel?: number;
   xp?: number;
 }
-/** NEI's tab and the recipe's number in it (and whether the game hasn't registered it), or the recipe itself when NEI hasn't got it. */
-export type NeiPlace = [handler: string, recipe: number, unregistered?: 1];
+/** NEI's tab and the recipe's number in it, whether the game hasn't registered it, and the recipe's sum (sum.ts). */
+export type NeiPlace = [handler: string, recipe: number, unregistered: 0 | 1, sum: string];
+/** Where NEI has it, or the recipe itself when NEI doesn't. */
 export type PageRecipe = NeiPlace | RawRecipe;
 export interface Page {
   /** text, arcane, crucible, infusion, crafting, smelting, enchant or compound. */

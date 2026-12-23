@@ -141,7 +141,7 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
       count.matched++;
       const at = ((shownIn[m.handler] ??= {})[m.recipe] ??= []);
       if (!at.some(([k]) => k === key)) at.push([key, page, plain(byKey.get(key)!.name)]);
-      return [m.handler, m.recipe, ...(r.registered === false ? [1] : [])];
+      return [m.handler, m.recipe, r.registered === false ? 1 : 0, m.sum];
     }
     (count.why[m.why] ??= []).push(`${key}#${page}`);
     return filled({

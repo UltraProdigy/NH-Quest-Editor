@@ -3,6 +3,7 @@
 
 import { createHash } from 'node:crypto';
 import type { GenericStack, NeiHandler, NeiItems, NeiRecipe, Slot } from '../src/nei/model.ts';
+import { sumOf } from '../src/thaum/sum.ts';
 
 /** An ingredient as the export writes it; null is an empty slot. */
 export type Ingredient = { item: string; n?: number; nbt?: string } | { ore: string; n?: number } | { any: (Ingredient | null)[]; n?: number } | null;
@@ -55,6 +56,7 @@ interface Known {
   instability?: number;
   /** Alike for recipes that look alike. */
   same: string;
+  raw: NeiRecipe;
 }
 
 /** Cells of a grid counted from the first filled column and row. */
@@ -74,7 +76,8 @@ const TYPES: Record<string, (h: NeiHandler) => boolean> = {
 export const wanted = (h: NeiHandler) => Object.values(TYPES).some((f) => f(h));
 
 export type Why = 'not registered in the game' | 'nothing in NEI makes it' | 'other ingredients in NEI' | 'other aspects or amounts in NEI' | 'more than one fits' | 'no NEI data';
-export type Match = { handler: string; recipe: number } | { why: Why };
+/** `sum`: how the page knows the recipe again (src/thaum/sum.ts). */
+export type Match = { handler: string; recipe: number; sum: string } | { why: Why };
 
 export class NeiRecipes {
   private readonly byResult = new Map<string, Known[]>();
@@ -113,7 +116,7 @@ export class NeiRecipes {
 
   private read(h: NeiHandler, r: NeiRecipe, n: number): Known | null {
     const known = (shapeless: boolean, grid: Map<string, Slotted>, out: Slot, more: Partial<Known> = {}): Known =>
-      ({ handler: h.id, recipe: n, shapeless, grid, out: this.slot(out), aspects: new Map(), same: JSON.stringify({ ...r, tx: 0 }), ...more });
+      ({ handler: h.id, recipe: n, shapeless, grid, out: this.slot(out), aspects: new Map(), same: JSON.stringify({ ...r, tx: 0 }), raw: r, ...more });
     const list = (slots: (Slot | null)[]) => new Map(slots.filter((s) => s !== null).map((s, i) => [String(i), this.slot(s)]));
     if (h.kind === 'smelting') return r.i === undefined || r.o === undefined ? null : known(true, list([r.i]), r.o);
     if (h.kind === 'shapeless') return r.g && r.o !== undefined ? known(true, list(r.g), r.o) : null;
@@ -207,6 +210,7 @@ export class NeiRecipes {
     const exact = fitting.filter((k) => calm(k) && ((r.out as { n?: number })?.n ?? 1) === k.out.n && aspects.length === k.aspects.size && aspects.every(([tag, n]) => k.aspects.get(tag) === n));
     if (!exact.length) return no('other aspects or amounts in NEI');
     if (new Set(exact.map((k) => k.same)).size > 1) return no('more than one fits');
-    return { handler: exact[0].handler, recipe: exact[0].recipe };
+    const { handler, recipe, raw } = exact[0];
+    return { handler, recipe, sum: sumOf(raw, (i) => this.items.keys[i], (o) => this.items.ore[o]?.[1] ?? []) };
   }
 }

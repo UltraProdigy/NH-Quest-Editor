@@ -1,12 +1,13 @@
 // The recipe pages: what they make and how, enchantments, and what multiblocks are built of.
 
 import { itemsReady } from '../itemKeys.ts';
-import { handlerList, slotItems } from '../nei/data.ts';
+import { handlerList } from '../nei/data.ts';
 import { aspectRows, BRIGHT, button, column, DIM, gap, heading, link, text, type Block, type PageEnv } from './leaf.ts';
-import { neiRecipe, retryRecipes } from './neiRecipes.ts';
-import { KINDS, type NeiPlace, type Page, type PageRecipe, type RawRecipe, type Stack } from './pages.ts';
-import { itemsIn, neiBlock, ownBlock, resultOf, takenBy, takeTurns } from './recipeDraw.ts';
-import { stackRow, titleOf, whatOf, type What } from './stacks.ts';
+import { changes, fromBook, fromNei, itemsIn, type Made } from './made.ts';
+import { neiRecipe, reloadSite, retryRecipes } from './neiRecipes.ts';
+import { KINDS, type Page, type PageRecipe, type RawRecipe, type Stack } from './pages.ts';
+import { recipeBlock, takeTurns } from './recipeDraw.ts';
+import { stackRow, titleOf, whatOf } from './stacks.ts';
 
 /** Loads what a page shown needs; changes when it has more to show than when it was laid out. */
 export const knownOf = (p: Page | null) => (p?.recipes ?? []).map((r) => {
@@ -17,65 +18,52 @@ export const knownOf = (p: Page | null) => (p?.recipes ?? []).map((r) => {
 /** The game's mark for a place that stays empty. */
 const EMPTY = /^thaumcraft:blockhole@/;
 
-/** Creatures and wand changes are made in ways of their own, so this doesn't say that it can't be done. */
-const unregistered = (env: PageEnv) => [gap(4), text('In the book, but not among the recipes the game has registered: it may not work, or work in a way of its own.', env, WARN)];
 const WARN = 0xffffc477;
 
-function neiPart(page: Page, r: NeiPlace, env: PageEnv): Block | null {
-  const found = neiRecipe(r);
-  if (typeof found === 'string') return null;
-  const { h, rec } = found;
-  const out = resultOf(h, rec);
-  const made = slotItems(out?.slot);
-  const same = page.t === 'infusion' && made.length > 0 && takenBy(h, rec).some((l) => made.every((i) => l.includes(i)));
-  return column([
-    out ? titleOf(out, env) : text('NEI doesn\'t say what this makes.', env, DIM, true), neiBlock(h, rec, r[1], env),
-    ...(same ? [gap(4), text(CHANGED, env, DIM)] : []),
-    ...(r[2] ? unregistered(env) : []),
-  ]);
-}
+/** What a recipe's data doesn't have in its stacks: only for one that NEI hasn't got. */
+type Extra = Pick<RawRecipe, 'name' | 'maxLevel' | 'xp' | 'research'>;
 
-const CHANGED = 'The infusion changes the item in the middle.';
-
-function ownPart(page: Page, r: RawRecipe, env: PageEnv): Block {
-  const ores = env.body?.ores ?? {};
-  const enchant = page.t === 'enchant';
-  const out: What | null = whatOf(r.out, ores);
-  const before = page.t === 'infusion' && !Array.isArray(r.in) ? whatOf(r.in, ores) : null;
-  const same = !!out && !!before && !out.glyph && slotItems(out.slot).join() === slotItems(before.slot).join();
-  const needs = r.research ? env.book.byKey.get(r.research) : undefined;
+function part(m: Made, extra: Extra | null, unregistered: boolean, env: PageEnv): Block {
+  const enchant = m.kind === 'enchant';
+  const needs = extra?.research ? env.book.byKey.get(extra.research) : undefined;
   const facts = [
-    ...(r.instability === undefined ? [] : [`Instability: ${r.instability}`]),
-    ...(r.xp === undefined ? [] : [`XP: ${r.xp}`]),
+    ...(m.instability === undefined ? [] : [`Instability: ${m.instability}`]),
+    ...(extra?.xp === undefined ? [] : [`XP: ${extra.xp}`]),
   ];
   return column([
-    enchant ? text((r.name ?? 'Enchantment') + ((r.maxLevel ?? 1) > 1 ? ` §7up to level ${r.maxLevel}` : ''), env, BRIGHT, true)
-      : out ? titleOf(out, env) : text('The book\'s data doesn\'t say what this makes.', env, DIM, true),
-    gap(enchant ? 6 : 2), ownBlock(page.t, r, env), gap(6),
-    ...((page.t === 'arcane' || page.t === 'crafting') && !r.size ? [text('Shapeless', env, DIM, true), gap(4)] : []),
+    enchant ? text((extra?.name ?? 'Enchantment') + ((extra?.maxLevel ?? 1) > 1 ? ` §7up to level ${extra!.maxLevel}` : ''), env, BRIGHT, true)
+      : m.out ? titleOf(m.out, env) : text('The book\'s data doesn\'t say what this makes.', env, DIM, true),
+    gap(enchant ? 6 : 2), recipeBlock(m, env), gap(6),
+    ...((m.kind === 'arcane' || m.kind === 'crafting') && !m.cols ? [text('Shapeless', env, DIM, true), gap(4)] : []),
     ...facts.flatMap((f) => [text(f, env), gap(2)]), ...(facts.length ? [gap(4)] : []),
-    ...aspectRows(r, env),
-    ...(same ? [text(CHANGED, env, DIM), gap(4)] : []),
+    ...aspectRows(m, env),
+    ...(changes(m) ? [text('The infusion changes the item in the middle.', env, DIM), gap(4)] : []),
     ...(needs ? [link(needs, env, 'Needs'), gap(4)] : []),
-    text(enchant ? 'NEI doesn\'t show enchanting.' : 'NEI doesn\'t have this recipe the way the book shows it.', env, DIM),
-    ...(r.unregistered ? unregistered(env) : []),
+    ...(extra ? [text(enchant ? 'NEI doesn\'t show enchanting.' : 'NEI doesn\'t have this recipe the way the book shows it.', env, DIM)] : []),
+    // Creatures and wand changes are made in ways of their own, so this doesn't say that it can't be done.
+    ...(unregistered ? [gap(4), text('In the book, but not among the recipes the game has registered: it may not work, or work in a way of its own.', env, WARN)] : []),
   ]);
 }
 
 function recipes(page: Page, list: PageRecipe[], env: PageEnv): Block[] {
-  const states = list.map((r) => (Array.isArray(r) ? neiRecipe(r) : null));
-  if (states.includes('loading')) return [text('Loading the recipe...', env, DIM, true)];
-  const failed = states.includes('failed'), gone = states.filter((s) => s === 'gone').length;
-  const parts = list.map((r) => (Array.isArray(r) ? neiPart(page, r, env) : ownPart(page, r, env))).filter((b) => b !== null);
-  const found = list.length < 2 ? [] : list.map((r) => (Array.isArray(r) ? neiRecipe(r) : r)).filter((r) => typeof r !== 'string');
-  const which = parts.length ? 'Some of its recipes' : list.length > 1 ? 'Its recipes' : 'The recipe';
+  const found = list.map((r) => (Array.isArray(r) ? neiRecipe(r) : null));
+  if (found.includes('loading')) return [text('Loading the recipe...', env, DIM, true)];
+  const shown = list.flatMap((r, i): { m: Made; block: Block }[] => {
+    const got = found[i];
+    if (typeof got === 'string') return [];
+    const m = got ? fromNei(page.t, got.h, got.rec) : fromBook(page.t, r as RawRecipe, env.body?.ores ?? {});
+    return [{ m, block: part(m, Array.isArray(r) ? null : r, !!(Array.isArray(r) ? r[2] : r.unregistered), env) }];
+  });
+  const which = shown.length ? 'Some of its recipes' : list.length > 1 ? 'Its recipes' : 'The recipe';
   return [
-    ...(parts.length ? [takeTurns(page, parts, env, itemsIn(page.t, found, env.body?.ores ?? {})), gap(6)] : []),
-    ...(failed ? [text(`${which} could not load.`, env), button('Try again', env, () => {
+    ...(shown.length ? [takeTurns(page, shown.map((s) => s.block), env, itemsIn(shown.map((s) => s.m))), gap(6)] : []),
+    ...(found.includes('failed') ? [text(`${which} could not load.`, env), button('Try again', env, () => {
       retryRecipes();
       env.refresh();
     }), gap(6)] : []),
-    ...(gone ? [text(`${which} ${gone > 1 || parts.length ? 'are' : 'is'} missing from NEI's data.`, env, DIM)] : []),
+    ...(found.includes('old') ? [
+      text(`${which} can't be shown: the site's data has changed since it was loaded.`, env), button('Reload the site', env, () => void reloadSite()), gap(6),
+    ] : []),
     ...(list.length ? [] : [text('The book\'s data has no recipe for this page.', env, DIM)]),
   ];
 }

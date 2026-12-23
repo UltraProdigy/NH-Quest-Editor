@@ -12,6 +12,7 @@ import { keyOf, NeiRecipes, type BookRecipe } from './thaum-match.ts';
 import { questResearch, researchFor, type ShownIn } from './thaum-quests.ts';
 import { shardOf, type NeiHandler, type NeiIndexShard, type NeiItems, type NeiRecipe, type Slot } from '../src/nei/model.ts';
 import type { TaskData } from '../src/lib/model.ts';
+import { sumOf } from '../src/thaum/sum.ts';
 
 const sha = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 8);
 const JAR = '{Holds:"water"}';
@@ -60,6 +61,8 @@ const find = (r: BookRecipe) => {
   const m = nei.find(r);
   return 'why' in m ? m.why : `${m.handler} ${m.recipe}`;
 };
+/** How a page names the first recipe of a tab. */
+const place = (id: string, unregistered = 0) => [id, 0, unregistered, sumOf(table[id].recipes[0], (i) => keys[i], (o) => items.ore[o][1])];
 const item = (name: string, more = {}) => ({ item: `mod:${name}`, ...more });
 
 test('matching: grids by shape, ore names and lists, wherever they sit in the grid', () => {
@@ -189,15 +192,15 @@ test('build: the index has the map, chunks the pages per tab, and copies point a
   assert.deepEqual(Object.keys(research), ['A', 'B']);
   assert.deepEqual(named, { plankWood: ['mod:plank@32767'] });
   assert.deepEqual(research.A, { words: 'Our own words.', pages: [
-    { t: 'text' }, { t: 'crucible', recipes: [['thaumcraft.alchemy', 0]] },
-    { t: 'crafting', recipes: [['crafting.shaped', 0], { out: 'mod:wand@0', size: [2, 1], in: [{ ore: 'plankWood' }, null] }] }, { t: 'text', needs: 'B' },
+    { t: 'text' }, { t: 'crucible', recipes: [place('thaumcraft.alchemy')] },
+    { t: 'crafting', recipes: [place('crafting.shaped'), { out: 'mod:wand@0', size: [2, 1], in: [{ ore: 'plankWood' }, null] }] }, { t: 'text', needs: 'B' },
   ] });
   assert.deepEqual(research.B.pages, [
     { t: 'enchant', recipes: [{ id: 7, name: 'Glow', maxLevel: 3, xp: 2, instability: 1, aspects: { aqua: 1 }, components: ['mod:gem@0'] }] },
-    { t: 'smelting', recipes: [['smelting', 0]] },
+    { t: 'smelting', recipes: [place('smelting')] },
     { t: 'compound', size: [1, 1, 2], blocks: ['mod:gem@0', null], aspects: { aqua: 1 } },
     { t: 'infusion', recipes: [{ out: 'mod:wand@0', in: 'mod:dust@0', components: ['mod:gem@0'], aspects: { aqua: 1 }, instability: 2, unregistered: 1 }] },
-    { t: 'crucible', recipes: [['thaumcraft.alchemy', 0]] },
+    { t: 'crucible', recipes: [place('thaumcraft.alchemy')] },
   ]);
   assert.deepEqual(json(out, 'recipes.json'), {
     'thaumcraft.alchemy': { 0: [['A', 2, 'Entry A'], ['B', 5, 'Entry B']] }, 'crafting.shaped': { 0: [['A', 3, 'Entry A']] }, smelting: { 0: [['B', 2, 'Entry B']] },
@@ -215,7 +218,7 @@ test('build: a recipe NEI has although the game hasn\'t registered it keeps sayi
   const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
   const { src, neiDir, out } = fixture(root, (b) => void ((b.research[2].pages![1].recipes![0] as { registered?: boolean }).registered = false));
   buildThaum(src, out, neiDir);
-  assert.deepEqual(json(out, json(out, 'index.json').chunks[0]).research.A.pages[1].recipes, [['thaumcraft.alchemy', 0, 1]]);
+  assert.deepEqual(json(out, json(out, 'index.json').chunks[0]).research.A.pages[1].recipes, [place('thaumcraft.alchemy', 1)]);
   rmSync(root, { recursive: true });
 });
 

@@ -1,22 +1,19 @@
-// Draws a page's recipe: NEI's own where it has it, else a plain layout of ours from the book's data. Also the row
-// that steps through a page's recipes.
+// Draws a page's recipe in layouts of this site's own, one per kind, whether it comes from NEI's data or the book's.
+// Also the row that steps through a page's recipes.
 
 import type { Gfx } from '../gui/core.ts';
 import { animating, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
-import { cycleTime, drawStackLabel, itemKeyAt, preloadNeiItems, slotAmount, slotItem, slotItems } from '../nei/data.ts';
+import { cycleTime, preloadNeiItems } from '../nei/data.ts';
 import { inside } from '../nei/draw.ts';
-import { drawRecipeWidget, recipeHeight, recipeSlots, type PlacedSlot } from '../nei/handlers.ts';
-import type { NeiHandler, NeiRecipe } from '../nei/model.ts';
-import { drawArrow, drawAspect } from './art.ts';
+import { aspectColor, drawArrow, drawPicture } from './art.ts';
 import { LINK, type Block, type Hit, type PageEnv } from './leaf.ts';
 import { SLOT_GROUND } from './icons.ts';
-import type { Aspect } from './model.ts';
-import { aspectTag } from './neiRecipes.ts';
-import type { Ores, Page, RawRecipe, Stack } from './pages.ts';
-import { GLYPHS } from './pictures.ts';
-import { drawWhat, hitOf, whatOf, type What } from './stacks.ts';
-import { aspectOf } from './tip.ts';
+import type { Made } from './made.ts';
+import type { Page } from './pages.ts';
+import { FLAME, GLYPHS } from './pictures.ts';
+import { drawWhat, hitOf, type What } from './stacks.ts';
+import { aspectsOf } from './tip.ts';
 
 /** A drawing `w` wide in the page's middle, smaller where the page is narrower. */
 function fitted(w: number, h: number, env: PageEnv, draw: (gfx: Gfx, mx: number, my: number) => void, at: (mx: number, my: number) => Hit | null): Block {
@@ -39,91 +36,7 @@ function fitted(w: number, h: number, env: PageEnv, draw: (gfx: Gfx, mx: number,
   };
 }
 
-const aspectHit = (a: Aspect, env: PageEnv): Hit => ({
-  tip: [`§f${a.name}`, a.parts?.length ? `§7${a.parts.map((t) => aspectOf(env.book, t).name).join(' + ')}` : '§7Primal aspect'],
-});
-
-// ---------------------------------------------------------------- NEI's recipes
-
-const PAD = 4;
-/** Over a recipe Thaumcraft's tabs put its research, as that research's icon (all their foreground has) and these words. The page is that research. */
-const FOR_NEI = /^(§l)?(Research|See All|X)$/;
-const withoutResearch = (h: NeiHandler, rec: NeiRecipe): NeiRecipe =>
-  (h.id.startsWith('thaumcraft.') ? { ...rec, fg: undefined, tx: rec.tx?.filter(([t]) => !FOR_NEI.test(t)) } : rec);
-
-export const resultOf = (h: NeiHandler, rec: NeiRecipe): What | null => {
-  const s = recipeSlots(h, rec, 0).find((x) => !x.input && !x.other);
-  return s && slotItems(s.slot).some((i) => i >= 0) ? { slot: s.slot, ...(s.name ? { name: s.name } : {}), ...(s.tip ? { tip: s.tip } : {}) } : null;
-};
-
-/** The items a recipe takes. */
-export const takenBy = (h: NeiHandler, rec: NeiRecipe) => recipeSlots(h, rec, 0).filter((s) => s.input && !s.other).map((s) => slotItems(s.slot));
-
-/** Digits narrower than the game's, for amounts that would run into the next one's: tall ones and small ones. */
-const digits = (rows: string) => rows.split(' ').map((d) => d.match(rows.length > 200 ? /.{4}/g : /.{3}/g)!);
-const TALL = digits('.##.#..##..##..##..##..#.##. .#..##...#...#...#...#..###. .##.#..#...#..#..#..#...#### ###....#...#.##....#...####. #..##..##..#####...#...#...# #####...###....#...##..#.##. .##.#...#...###.#..##..#.##. ####...#...#..#..#...#...#.. .##.#..##..#.##.#..##..#.##. .##.#..##..#.###...#...#.##.');
-const SMALL = digits('####.##.##.#### .#.##..#..#.### ##...#.#.#..### ##...#.#...###. #.##.####..#..# ####..##...###. .###..####.#### ###..#.#..#..#. ####.#####.#### ####.####..###.');
-
-/** Which digits `n` of them get at `s` screen pixels per GUI pixel, and the screen pixels of one of their dots: whole, so that none is thinner. */
-export function digitsAt(n: number, s: number): { font: string[][]; dot: number } {
-  const dots = (font: string[][]) => Math.floor((18 * s) / (n * (font[0][0].length + 1) + 1));
-  return dots(TALL) >= 2 || dots(SMALL) < 2 ? { font: TALL, dot: Math.max(1, dots(TALL)) } : { font: SMALL, dot: dots(SMALL) };
-}
-
-/** An aspect's amount. */
-function drawAmount(gfx: Gfx, n: number, x: number, y: number) {
-  const label = String(n);
-  if (label.length < 3) return drawStackLabel(gfx, label, x, y);
-  const { font, dot } = digitsAt(label.length, gfx.s);
-  const step = font[0][0].length + 1, left = -label.length * step, top = -font[0].length - 1;
-  const at = [gfx.dx(x + 17), gfx.dy(y + 17)];
-  gfx.push();
-  [gfx.ox, gfx.oy] = at;
-  gfx.s = dot;
-  for (const [edge, color] of [[1, 0xff000000], [0, 0xffffffff]]) {
-    [...label].forEach((d, i) => font[+d].forEach((row, j) => {
-      for (const m of row.matchAll(/#+/g)) gfx.fill(left + i * step + m.index - edge, top + j - edge, m[0].length + edge * 2, 1 + edge * 2, color);
-    }));
-  }
-  gfx.pop();
-}
-
-export function neiBlock(h: NeiHandler, rec: NeiRecipe, n: number, env: PageEnv): Block {
-  // The exporting player knew six aspects, so NEI's pictures of the others are a question mark: ours stand in.
-  const aspects: { s: PlacedSlot; a: Aspect; n: number }[] = [];
-  const ps = rec.ps?.filter((p) => {
-    const items = slotItems(p.s);
-    const tag = items.length === 1 ? aspectTag(itemKeyAt(items[0])) : undefined;
-    if (tag !== undefined) aspects.push({ s: { x: p.x, y: p.y, slot: p.s, input: true }, a: aspectOf(env.book, tag), n: slotAmount(p.s) });
-    return tag === undefined;
-  });
-  const shown: NeiRecipe = { ...withoutResearch(h, rec), ...(ps ? { ps } : {}) };
-  const w = Math.max(166, h.width ?? 166) + PAD * 2, top = PAD + h.yShift, tall = top + recipeHeight(h, rec, n) + PAD;
-  return fitted(w, tall, env, (gfx, mx, my) => {
-    gfx.fill(0, 0, w, tall, 0xff0b0c10);
-    gfx.fill(1, 1, w - 2, tall - 2, 0xffc6c6c6);
-    drawRecipeWidget(gfx, h, shown, PAD, top, gfx.now, mx, my);
-    for (const { s, a, n: amount } of aspects) {
-      const x = PAD + s.x, y = top + s.y;
-      drawAspect(gfx, env.book, a, x + 1, y + 1, 14);
-      drawAmount(gfx, amount, x, y);
-      if (inside({ x, y, w: 16, h: 16 }, mx, my)) gfx.fill(x, y, 16, 16, 0x60ffffff);
-    }
-  }, (mx, my) => {
-    const x = mx - PAD, y = my - top;
-    const aspect = aspects.find(({ s }) => inside({ x: s.x, y: s.y, w: 16, h: 16 }, x, y));
-    if (aspect) return aspectHit(aspect.a, env);
-    for (const s of recipeSlots(h, shown, performance.now())) {
-      if (!inside({ x: s.x, y: s.y, w: s.w ?? 16, h: s.h ?? 16 }, x, y)) continue;
-      const item = slotItem(s.slot, performance.now());
-      if (item >= 0) return { item: itemKeyAt(item), stack: { ps: s, item, h } };
-    }
-    const tip = rec.tp?.find(([ax, ay, aw, ah]) => x >= ax && x <= ax + aw && y >= ay && y <= ay + ah)?.[4];
-    return tip ? { tip } : null;
-  });
-}
-
-// ---------------------------------------------------------------- the book's own
+// ---------------------------------------------------------------- layouts
 
 interface Cell {
   /** The middle. */
@@ -136,68 +49,136 @@ interface Plan {
   w: number;
   h: number;
   cells: Cell[];
-  /** Where an arrow to the result starts. */
-  arrow?: [number, number];
+  /** What lies under the stacks. */
+  under?: (gfx: Gfx, env: PageEnv) => void;
+  /** Where an arrow to the result starts, and whether it points down. */
+  arrow?: { x: number; y: number; down: boolean };
 }
 
 const SLOT = 18, BIG = 24, ARROW = 14, SPACE = 6;
+const EDGE = 0xff3a3f4c, GREY = 0xffa7acb8;
 const ENCHANTED: What = { slot: -1, name: 'The item to enchant', glyph: GLYPHS.enchantment };
 
+/** A colour seen through. */
+const faint = (color: number, alpha: number) => ((alpha << 24) | (color & 0xffffff)) >>> 0;
+
+/** The widest circle of stacks; more of them than that has room for stand in a square, which is smaller. */
+const WIDEST = 72;
 /** How far from the middle `n` slots stand around it without touching each other. */
 export function ringOf(n: number): [number, number][] {
-  for (let r = 28; ; r++) {
+  for (let r = 28; r <= WIDEST; r++) {
     const at = Array.from({ length: n }, (_, i): [number, number] => {
       const turn = (i / n) * Math.PI * 2;
       return [Math.round(Math.sin(turn) * r), Math.round(-Math.cos(turn) * r)];
     });
     if (at.every(([x, y], i) => at.every(([u, v], j) => i >= j || Math.max(Math.abs(x - u), Math.abs(y - v)) > SLOT))) return at;
   }
+  const side = Math.ceil(n / 4), step = SLOT + 2, half = (side * step) / 2;
+  return Array.from({ length: n }, (_, i): [number, number] => {
+    const at = Math.floor((i * side * 4) / n), along = (at % side) * step - half;
+    return ([[along, -half], [half, along], [-along, half], [-half, -along]] as [number, number][])[Math.floor(at / side)];
+  });
 }
 
-/** Puts the result at the right of what makes it. */
-function withResult(w: number, h: number, cells: Cell[], out: What | null): Plan {
-  const tall = Math.max(h, BIG), dy = (tall - h) / 2;
-  for (const c of cells) c.y += dy;
-  if (!out) return { w, h: tall, cells };
-  cells.push({ x: w + SPACE * 2 + ARROW + BIG / 2, y: tall / 2, what: out, kind: 'result' });
-  return { w: w + SPACE * 2 + ARROW + BIG, h: tall, cells, arrow: [w + SPACE, tall / 2] };
+/** Stacks around the one in the middle, each with a line to it. */
+function ringPlan(m: Made): Plan {
+  const at = ringOf(m.list.length);
+  const half = Math.max(BIG / 2, ...at.flat().map((v) => Math.abs(v) + SLOT / 2));
+  return {
+    w: half * 2, h: half * 2,
+    cells: [
+      { x: half, y: half, what: m.kind === 'enchant' ? ENCHANTED : (m.middle ?? null), kind: 'middle' },
+      ...m.list.map((what, i): Cell => ({ x: half + at[i][0], y: half + at[i][1], what, kind: 'slot' })),
+    ],
+    under(gfx, { accent }) {
+      for (const [x, y] of at) gfx.line(half, half, half + x, half + y, Math.max(1, 1.5 * gfx.s), faint(accent, 0x70));
+    },
+  };
 }
 
-/** Where a recipe's stacks go; every kind draws by this. */
-export function planOf(kind: string, r: RawRecipe, ores: Ores): Plan {
-  const what = (s: Stack | null | undefined) => whatOf(s, ores);
-  const out = what(r.out);
-  if (kind === 'infusion' || kind === 'enchant') {
-    const ring = (r.components ?? []).map(what).filter((c) => !!c);
-    const at = ringOf(ring.length);
-    const half = Math.max(BIG / 2, ...at.flat().map((v) => Math.abs(v) + SLOT / 2));
-    const middle = kind === 'enchant' ? ENCHANTED : Array.isArray(r.in) ? what(r.in[0]) : what(r.in);
-    const cells: Cell[] = [{ x: half, y: half, what: middle, kind: 'middle' }, ...ring.map((c, i): Cell => ({ x: half + at[i][0], y: half + at[i][1], what: c, kind: 'slot' }))];
-    return withResult(half * 2, half * 2, cells, out);
-  }
-  const list = (kind === 'crucible' ? [r.catalyst] : [r.in].flat()).map(what);
-  const shown = r.size ? list : list.filter(Boolean);
-  const cols = Math.max(1, r.size?.[0] ?? (shown.length > 4 ? 3 : Math.min(2, shown.length))), rows = Math.max(1, r.size?.[1] ?? Math.ceil(shown.length / cols));
-  // A shapeless recipe's last row may be short; a shaped one shows its empty places too.
-  const cells = shown.slice(0, cols * rows).map((c, i): Cell => ({ x: (i % cols) * SLOT + SLOT / 2, y: Math.floor(i / cols) * SLOT + SLOT / 2, what: c, kind: 'slot' }));
-  return withResult(cols * SLOT, rows * SLOT, cells, out);
+const VAT_W = 66, VAT_H = 16, VAT_Y = SLOT + 10;
+/** What goes in, over a trough with a band for each aspect, as wide as its share. */
+const cruciblePlan = (m: Made): Plan => ({
+  w: VAT_W, h: VAT_Y + VAT_H,
+  cells: [{ x: VAT_W / 2, y: SLOT / 2, what: m.list[0] ?? null, kind: 'slot' }],
+  under(gfx, env) {
+    for (let i = 0; i < 3; i++) gfx.fill(VAT_W / 2 - 3 + i, SLOT + 3 + i, 6 - i * 2, 1, GREY);
+    gfx.fill(0, VAT_Y, VAT_W, VAT_H, env.accent);
+    gfx.fill(1, VAT_Y, VAT_W - 2, VAT_H - 1, SLOT_GROUND);
+    const list = aspectsOf(env.book, m), all = list.reduce((n, [, k]) => n + k, 0);
+    let sum = 0;
+    for (const [a, n] of list) {
+      const x = 3 + Math.round(((VAT_W - 6) * sum) / all), end = 3 + Math.round(((VAT_W - 6) * (sum += n)) / all);
+      gfx.fill(x, VAT_Y + 4, end - x, VAT_H - 7, aspectColor(a));
+      gfx.fill(x, VAT_Y + 4, end - x, 1, 0x60ffffff);
+    }
+  },
+});
+
+/** A grid, or stacks without an order in rows. */
+function gridPlan(m: Made): Plan {
+  const n = m.list.length, arcane = m.kind === 'arcane', smelting = m.kind === 'smelting';
+  const cols = m.cols ?? Math.max(1, n > 4 ? 3 : Math.min(2, n)), rows = Math.max(1, Math.ceil(n / cols));
+  const step = arcane ? SLOT + 4 : SLOT;
+  const cells = m.list.map((what, i): Cell => ({ x: (i % cols) * step + SLOT / 2, y: Math.floor(i / cols) * step + SLOT / 2, what, kind: 'slot' }));
+  const w = (cols - 1) * step + SLOT, h = (rows - 1) * step + SLOT;
+  return {
+    w, h: smelting ? h + 14 : h, cells,
+    under(gfx, { accent }) {
+      if (smelting) drawPicture(gfx, FLAME, w / 2 - 5, h + 3, 10, 0xffff9a4d, 0xffffe08a);
+      // An arcane grid's places hang together; without an order they stand by themselves.
+      if (!arcane || !m.cols) return;
+      for (const { x, y } of cells) {
+        const right = x + step < w, below = y + step < h;
+        if (right) gfx.fill(x + SLOT / 2, y - 1, step - SLOT, 2, faint(accent, 0x90));
+        if (below) gfx.fill(x - 1, y + SLOT / 2, 2, step - SLOT, faint(accent, 0x90));
+        if (right && below) gfx.fill(x + SLOT / 2 + 1, y + SLOT / 2 + 1, 2, 2, accent);
+      }
+    },
+  };
 }
 
-export function ownBlock(kind: string, r: RawRecipe, env: PageEnv): Block {
-  const plan = planOf(kind, r, env.body?.ores ?? {});
+/** Where a recipe's stacks go: the result at the right of what makes it, or under it where the page is too narrow. */
+export function planOf(m: Made, width: number): Plan {
+  const p = m.kind === 'infusion' || m.kind === 'enchant' ? ringPlan(m) : m.kind === 'crucible' ? cruciblePlan(m) : gridPlan(m);
+  if (!m.out) return p;
+  const more = SPACE * 2 + ARROW + BIG, down = p.w + more > width;
+  const w = down ? Math.max(p.w, BIG) : p.w + more, h = down ? p.h + more : Math.max(p.h, BIG);
+  const dx = down ? (w - p.w) / 2 : 0, dy = down ? 0 : (h - p.h) / 2;
+  return {
+    w, h,
+    cells: [
+      ...p.cells.map((c) => ({ ...c, x: c.x + dx, y: c.y + dy })),
+      { x: down ? w / 2 : w - BIG / 2, y: down ? h - BIG / 2 : h / 2, what: m.out, kind: 'result' },
+    ],
+    under(gfx, env) {
+      gfx.push();
+      gfx.translate(dx, dy);
+      p.under?.(gfx, env);
+      gfx.pop();
+    },
+    arrow: down ? { x: w / 2, y: p.h + SPACE, down } : { x: p.w + SPACE, y: h / 2, down },
+  };
+}
+
+export function recipeBlock(m: Made, env: PageEnv): Block {
+  const plan = planOf(m, env.width);
   const at = (mx: number, my: number) => plan.cells.find((c) => inside({ x: c.x - 9, y: c.y - 9, w: 18, h: 18 }, mx, my));
   return fitted(plan.w, plan.h, env, (gfx, mx, my) => {
     const over = at(mx, my);
+    plan.under?.(gfx, env);
     for (const c of plan.cells) {
-      const size = c.kind === 'result' ? BIG : SLOT, x = c.x - size / 2, y = c.y - size / 2;
-      gfx.fill(x, y, size, size, c.kind === 'slot' ? 0xff3a3f4c : env.accent);
+      const size = c.kind === 'slot' ? SLOT : BIG, x = c.x - size / 2, y = c.y - size / 2;
+      gfx.fill(x, y, size, size, c.kind === 'slot' ? EDGE : env.accent);
       gfx.fill(x + 1, y + 1, size - 2, size - 2, SLOT_GROUND);
       if (c.what) drawWhat(gfx, c.what, c.x - 8, c.y - 8, c === over);
     }
     if (!plan.arrow) return;
-    const [x, y] = plan.arrow;
-    gfx.fill(x, y - 1, ARROW - 5, 2, 0xffa7acb8);
-    for (let i = 0; i < 5; i++) gfx.fill(x + ARROW - 5 + i, y - 5 + i, 1, 10 - i * 2, 0xffa7acb8);
+    const { x, y, down } = plan.arrow;
+    // Along the arrow, across it.
+    const bar = (a: number, b: number, l: number, t: number) => (down ? gfx.fill(x + b, y + a, t, l, GREY) : gfx.fill(x + a, y + b, l, t, GREY));
+    bar(0, -1, ARROW - 5, 2);
+    for (let i = 0; i < 5; i++) bar(ARROW - 5 + i, -5 + i, 1, 10 - i * 2);
   }, (mx, my) => {
     const c = at(mx, my);
     return c?.what ? hitOf(c.what) : null;
@@ -209,10 +190,6 @@ export function ownBlock(kind: string, r: RawRecipe, env: PageEnv): Block {
 /** NEI's stacks move on at this pace too (slotItem). */
 const PACE = 1000;
 const ROW = 18;
-
-/** Every item the recipes can show. */
-export const itemsIn = (kind: string, list: ({ h: NeiHandler; rec: NeiRecipe } | RawRecipe)[], ores: Ores): number[] => [...new Set(list.flatMap((r) =>
-  ('rec' in r ? recipeSlots(r.h, r.rec, 0).map((s) => s.slot) : planOf(kind, r, ores).cells.map((c) => c.what?.slot)).flatMap((s) => slotItems(s))))].filter((i) => i >= 0);
 
 /** A page's recipes in turn, with arrows to step and a word to stop. The tallest gives the height, so nothing jumps. `items`: all they show, to load before their turn. */
 export function takeTurns(page: Page, blocks: Block[], env: PageEnv, items: number[]): Block {
@@ -252,9 +229,10 @@ export function takeTurns(page: Page, blocks: Block[], env: PageEnv, items: numb
       gfx.pop();
     },
     at(mx, my) {
-      if (inside(back, mx, my)) return { press: () => stand((now() + n - 1) % n), tip: ['Previous recipe'] };
-      if (inside(on, mx, my)) return { press: () => stand((now() + 1) % n), tip: ['Next recipe'] };
-      if (inside(play, mx, my)) return turn.still ? { press: run, tip: ['Show them in turn'] } : { press: () => stand(now()), tip: ['Stay on this recipe'] };
+      // No tooltips here: they would cover the row.
+      if (inside(back, mx, my)) return { press: () => stand((now() + n - 1) % n) };
+      if (inside(on, mx, my)) return { press: () => stand((now() + 1) % n) };
+      if (inside(play, mx, my)) return { press: turn.still ? run : () => stand(now()) };
       return my >= ROW ? (blocks[now()].at?.(mx, my - ROW) ?? null) : null;
     },
   };
