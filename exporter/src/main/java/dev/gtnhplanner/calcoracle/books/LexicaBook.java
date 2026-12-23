@@ -217,9 +217,9 @@ final class LexicaBook {
         }
         Object subtitle = safeCall(entry, "getSubtitle");
         if (subtitle != null) {
-            // The addon's name; anything longer is text.
+            // The addon's name, or "[One x Two x Three]"; anything longer is text.
             String from = game.translate(String.valueOf(subtitle));
-            if (ThaumFiles.words(from) > 4) from = "?";
+            if (ThaumFiles.words(from) > (from.matches("\\[.* x .*\\]") ? 8 : 4)) from = "?";
             o.addProperty("from", from);
             ThaumFiles.count(addonEntries, from);
         }

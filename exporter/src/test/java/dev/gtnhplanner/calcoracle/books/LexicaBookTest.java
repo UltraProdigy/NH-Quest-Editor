@@ -517,6 +517,22 @@ class LexicaBookTest {
     }
 
     @Test
+    void onlyAnAddonsNameIsWrittenAsWhereAnEntryIsFrom() throws Exception {
+        String[][] cases = { { "[Some Addon]", "[Some Addon]" }, { "[Some Addon x Other Addon x Third]", "[Some Addon x Other Addon x Third]" },
+            { "Made up words about a pond", "?" }, { "[Made up words about a pond]", "?" } };
+        for (String[] c : cases) {
+            JsonObject built = build(false, new AddonEntry("pond") {
+
+                @Override
+                public String getSubtitle() {
+                    return c[0];
+                }
+            });
+            assertEquals(c[1], built.getAsJsonArray("entries").get(0).getAsJsonObject().get("from").getAsString());
+        }
+    }
+
+    @Test
     void everyKindOfPage() throws Exception {
         game.live.put("petal", Collections.emptyList());
         JsonObject built = build(false, new Entry("pond", new PageLoreText("madeup.page.pond0"), new PageImage("madeup.page.pond1"),
