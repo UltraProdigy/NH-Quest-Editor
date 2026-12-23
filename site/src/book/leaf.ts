@@ -41,7 +41,8 @@ export const leafWidth = (view: CanvasScrolling) => innerWidth(view) - PAD * 2;
 export const gap = (h: number): Block => ({ h, draw() {} });
 
 export function text(s: string, env: Room, color = BRIGHT, centred = false): Block {
-  const lines = splitString(s, env.width, true);
+  // A word wider than the page starts on its own line: after other words, splitString lets it run off the page.
+  const lines = splitString(s.replace(/ +(\S+)/g, (m, word: string) => (stringWidth(word) > env.width ? `\n${word}` : m)), env.width, true);
   return {
     h: lines.length * 10,
     draw(gfx) {
