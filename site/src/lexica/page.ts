@@ -7,9 +7,11 @@ import { handlerList } from '../nei/data.ts';
 import { BRIGHT, button, DIM, gap, heading, text, type Block, type Room } from '../book/leaf.ts';
 import { stackRow, whatOf } from '../book/stacks.ts';
 import { iconKey } from '../book/icons.ts';
+import type { Turn } from '../book/recipe.ts';
 import { drawEntry, drawMark, iconOf, KIND_COLOR } from './art.ts';
 import { kindOf, type Book, type Entry } from './model.ts';
 import { KINDS, missingText, pageText, type Body, type Leaf, type Page } from './pages.ts';
+import { contents } from './recipePage.ts';
 
 export interface PageEnv extends Room {
   book: Book;
@@ -20,6 +22,8 @@ export interface PageEnv extends Room {
   /** Whether all the items that lead here are listed. */
   whole: boolean;
   showWhole: () => void;
+  /** Which recipe shows on pages with several. */
+  turns: Map<Page, Turn>;
   retry: () => void;
 }
 
@@ -87,12 +91,6 @@ function openingPage(env: PageEnv): Block[] {
   else if (!body) out.push(text('Loading its pages...', env, DIM), gap(6));
   else if (missingText(body)) out.push(text(missingText(body), env, DIM), gap(6));
   return [...out, ...leading(env)];
-}
-
-/** What a page has besides its text, by its kind (`page.t`): the recipes and structures get their drawing in this place. */
-function contents(page: Page, env: PageEnv): Block[] {
-  if (page.removed) return [text('The pack has removed this recipe.', env, DIM, true)];
-  return [text(page.t === 'image' ? 'The game\'s book has a picture here.' : 'This page isn\'t on the site yet.', env, DIM, true)];
 }
 
 function gamePage(page: Page, env: PageEnv): Block[] {

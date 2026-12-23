@@ -1,6 +1,7 @@
 // The Lexica Botania's index (scripts/build-lexica.ts) as the reader uses it: categories, entries, search and
 // addresses. No browser.
 
+import type { Stack } from '../book/stacks.ts';
 import { fitOf, plainName } from '../book/words.ts';
 
 interface RawEntry {
@@ -43,13 +44,15 @@ export interface Book {
   byKey: Map<string, Entry>;
   /** The tutorial's entries in its order. */
   start: Entry[];
+  /** The block that each kind of recipe is made in, and the pool's catalysts. */
+  stations: Record<string, Stack>;
 }
 
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 /** The book from its index. One that isn't an index throws; an entry that makes no sense is left out. */
 export function readBook(raw: unknown): Book {
-  const index = raw as { chunks?: unknown; categories?: unknown; entries?: unknown; start?: unknown } | null;
+  const index = raw as { chunks?: unknown; categories?: unknown; entries?: unknown; start?: unknown; stations?: Record<string, Stack> } | null;
   if (!index || !Array.isArray(index.categories) || !index.categories.length || !Array.isArray(index.entries)) throw new Error('The Lexica Botania\'s index is not readable.');
   const categories = (index.categories as { key?: unknown; name?: unknown }[]).map((c): Category => ({ key: String(c?.key), name: plainName(String(c?.name || c?.key)), entries: [] }));
   const byKey = new Map<string, Entry>();
@@ -63,7 +66,9 @@ export function readBook(raw: unknown): Book {
     return e;
   });
   for (const c of categories) c.entries = [...c.entries.filter((e) => e.first), ...c.entries.filter((e) => !e.first)];
-  return { chunks: list(index.chunks), categories, byKey, start: list<number>(index.start).map((i) => entries[i]).filter((e): e is Entry => !!e) };
+  return {
+    chunks: list(index.chunks), categories, byKey, start: list<number>(index.start).map((i) => entries[i]).filter((e): e is Entry => !!e), stations: { ...index.stations },
+  };
 }
 
 /** What an entry's type says; nothing for one that anybody can read. */

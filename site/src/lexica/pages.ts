@@ -1,10 +1,27 @@
 // An entry's pages: which ones show, by which number, and their texts. No browser.
 
-import type { Ores } from '../book/stacks.ts';
+import type { Ores, Stack } from '../book/stacks.ts';
 import { onlyInGame } from '../book/words.ts';
 import type { Entry } from './model.ts';
 
-/** A page as the build writes it; what the kinds have besides is for the code that draws them (page.ts). */
+/** One of a page's recipes: what the book itself has, as NEI doesn't know the mana. */
+export interface Recipe {
+  out?: Stack;
+  in?: (Stack | null)[];
+  /** A grid's columns and rows; none for a recipe without an order. */
+  size?: number[];
+  mana?: number;
+  /** The catalyst under the pool, by its name in the index's stations. */
+  with?: string;
+  /** What the plate for terrasteel stands on. */
+  blocks?: Stack[];
+  /** A brew's name, and what it can be put in. */
+  name?: string;
+  containers?: { in: Stack; out: Stack; mana: number }[];
+  /** The pack has taken it out of the game, though the book still shows it. */
+  removed?: 1;
+}
+/** A page as the build writes it. */
 export interface Page {
   t: string;
   /** A text page's, or what stands under a recipe or picture. Only there when the data has the book's texts. */
@@ -13,6 +30,13 @@ export interface Page {
   top?: string;
   /** The pack has taken the page's recipe out. */
   removed?: 1;
+  recipes?: Recipe[];
+  /** A creature, and what it sheds. */
+  entity?: string;
+  item?: Stack;
+  /** A structure's width, height and depth, and its blocks. */
+  size?: number[];
+  blocks?: Stack[];
 }
 export interface Body {
   pages: Page[];
@@ -24,9 +48,9 @@ export interface Body {
 const TEXTS = new Set(['text', 'lore', 'tutorial', 'guide']);
 /** The other kinds, by name. */
 export const KINDS: Record<string, string> = {
-  petal: 'Petal Apothecary',
-  rune: 'Runic Altar',
-  mana: 'Mana Pool',
+  petal: 'Petal Crafting',
+  rune: 'Runic Crafting',
+  mana: 'Mana Infusion',
   elven: 'Elven Trade',
   brew: 'Brewing',
   crafting: 'Crafting',
@@ -59,8 +83,8 @@ export const missingText = (body: Body) => onlyInGame(body.pages.filter((p) => p
 
 /** Dark colours are for the game's light paper; each has a lighter one, and black is just text here. */
 const LIGHTER: Record<string, string> = { 0: 'r', 1: '9', 2: 'a', 3: 'b', 4: 'c', 5: 'd', 6: 'e', 8: '7' };
-/** A text of the book with the codes this site draws. */
-export const pageText = (s: string) => s.replace(/<br\s*\/?>/gi, '\n').replace(/[&§]([0-9a-fk-or])/gi, (_, c: string) => `§${LIGHTER[c] ?? c}`);
+/** A text of the book with the codes this site draws. As in the game a break leaves a line empty and ends the codes before it, and none at the end counts. */
+export const pageText = (s: string) => s.replace(/(<br\s*\/?>\s*)+$/i, '').replace(/ *<br\s*\/?>/gi, '§r\n\n').replace(/[&§]([0-9a-fk-or])/gi, (_, c: string) => `§${LIGHTER[c] ?? c}`);
 
 /** An entry's pages from the chunk that holds them. */
 export function bodyFrom(chunk: unknown, e: Entry): Body {

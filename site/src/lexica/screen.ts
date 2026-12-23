@@ -14,13 +14,14 @@ import { drawArrow } from '../book/draw.ts';
 import { hitTip, itemKey, useHit } from '../book/items.ts';
 import { LeafPanel, LeafView, leafWidth, PageWheel, type Hit } from '../book/leaf.ts';
 import { addMessage, drawTip, Paint, Press, trim } from '../book/parts.ts';
+import type { Turn } from '../book/recipe.ts';
 import { accentOf, drawBar, drawCategory, drawEntry, drawFrame, drawGround, drawPlate } from './art.ts';
 import { lexica, loadBody, loadLexica } from './data.ts';
 import { creditLines, layoutOf, type Box, type Layout, type Run } from './layout.ts';
 import { ListView, RowsPanel } from './lists.ts';
 import { argsOf, placeOf, searchBook, type Book, type Entry, type Found, type Place } from './model.ts';
 import { blocksOf, type PageEnv } from './page.ts';
-import { leafAt, leavesOf, type Body, type Leaf } from './pages.ts';
+import { leafAt, leavesOf, type Body, type Leaf, type Page } from './pages.ts';
 import { categoryColumn, foundRows, indexRows, START, type Row } from './rows.ts';
 
 const NAME = 'Lexica Botania';
@@ -63,6 +64,7 @@ export class LexicaScreen extends Screen {
   private bodyFailed = false;
   private leaves: Leaf[] = leavesOf(null);
   private whole = false;
+  private turns = new Map<Page, Turn>();
   private view: LeafView<Leaf> | null = null;
   private list: ListView | null = null;
   private box: Layout | null = null;
@@ -325,7 +327,7 @@ export class LexicaScreen extends Screen {
     const view = this.root.add(new LeafView(rect(at), leaf, (d) => this.turn(d)));
     view.setZoom(phone ? PAGE_ZOOM : 1);
     const env: PageEnv = {
-      book, entry, body: this.body, failed: this.bodyFailed, whole: this.whole, width: leafWidth(view), accent: accentOf(book.categories[entry.cat].key),
+      book, entry, body: this.body, failed: this.bodyFailed, whole: this.whole, turns: this.turns, width: leafWidth(view), accent: accentOf(book.categories[entry.cat].key),
       showWhole: () => {
         this.whole = true;
         this.host.refresh();

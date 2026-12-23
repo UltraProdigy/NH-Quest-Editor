@@ -89,9 +89,10 @@ test('texts that are in the data are pages like the others', () => {
   assert.deepEqual(leavesOf(body).map((l) => l.number), [0, 1, 3]);
   assert.equal(missingText(body), '1 page of text is only in the game\'s book.');
   assert.equal(missingText({ pages: [told[0], told[2]] }), '');
-  // The game's dark colours are for light paper.
-  assert.equal(pageText(told[0].text!), 'One.\n§cTwo§r.');
-  assert.equal(pageText('a &lb&r & c<br/>§1d'), 'a §lb§r & c\n§9d');
+  // The game's dark colours are for light paper; its breaks leave a line empty and end the codes.
+  assert.equal(pageText(told[0].text!), 'One.§r\n\n§cTwo§r.');
+  assert.equal(pageText('a &lb&r & c<br/>§1d<br>'), 'a §lb§r & c§r\n\n§9d');
+  assert.equal(pageText('<b>a</b> &amp; b'), '<b>a</b> §amp; b');
 });
 
 test('the lists\' rows: categories, the tutorial, a line after the priority entries, what was found', () => {
