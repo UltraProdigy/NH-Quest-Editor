@@ -75,16 +75,18 @@ class ThaumFilesTest {
     void textInAnyOtherFieldFailsToo() throws Exception {
         file("thaum.json", "{'name':'one<BR>two'}");
         assertEquals(1, problems(false).size());
-        file("thaum.json", "{'name':'a b c d e f g h i j k l m'}");
-        assertEquals(Collections.singletonList("thaum.json.name: a string of 13 words"), problems(false));
+        file("thaum.json", "{'name':'a b c d e f g h i'}");
+        assertEquals(Collections.singletonList("thaum.json.name: a string of 9 words"), problems(false));
+        file("thaum.json", "{'name':'a b c d e f g h'}");
+        assertEquals(Collections.emptyList(), problems(false));
         // Shorter, but one of the texts read.
         file("thaum.json", "{'name':'x: this is the made up text.'}");
         List<String> found = problems(false, "this is the made up text.");
         assertEquals(Collections.singletonList("thaum.json.name: a text of the book"), found);
         // As a key, which the report must not repeat either.
-        file("thaum.json", "{'a b c d e f g h i j k l m':1}");
+        file("thaum.json", "{'a b c d e f g h i':1}");
         found = problems(false);
-        assertEquals(Collections.singletonList("thaum.json > key: a string of 13 words"), found);
+        assertEquals(Collections.singletonList("thaum.json > key: a string of 9 words"), found);
     }
 
     @Test

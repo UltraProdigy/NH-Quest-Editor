@@ -30,7 +30,8 @@ public final class ThaumFiles {
     private static final Pattern CODE = Pattern.compile("</?[A-Z]{2,10}>|\u00a7[0-9A-FK-ORa-fk-or]");
     private static final Set<String> TEXT_FIELDS = new HashSet<String>(
         Arrays.asList("text", "description", "desc", "caption", "content", "body", "lore", "summary", "source"));
-    private static final int MAX_WORDS = 12;
+    /** Research names have up to 6. */
+    private static final int MAX_WORDS = 8;
 
     private ThaumFiles() {}
 
@@ -174,7 +175,7 @@ public final class ThaumFiles {
         }
     }
 
-    private static int words(String s) {
+    static int words(String s) {
         String t = s == null ? "" : s.trim();
         return t.isEmpty() ? 0 : t.split("\\s+").length;
     }

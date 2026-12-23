@@ -146,7 +146,7 @@ public final class ThaumBookExporter {
                         if (o.has("triggers") && o.getAsJsonObject("triggers").has("kills")) killEntries++;
                     } catch (Exception | LinkageError e) {
                         failedEntries++;
-                        warn("research " + field(item, "key") + ": " + ThaumFiles.reason(e));
+                        warn(label(field(item, "key")) + ": " + ThaumFiles.reason(e));
                     }
                 }
             }
@@ -166,7 +166,7 @@ public final class ThaumBookExporter {
             String original = String.valueOf(field(copy[2], "key"));
             boolean there = keys.contains(original);
             if (there) o.addProperty("sameAs", original);
-            else warn("research " + o.get("key").getAsString() + ": copies " + original + ", which isn't registered");
+            else warn(label(o.get("key").getAsString()) + ": copies missing " + label(original));
             if (!there || !samePages(pagesOf(copy[1]), pagesOf(copy[2]))) {
                 // The original was removed, or got other pages after the copy was made.
                 pages(o, copy[1], null);
@@ -248,13 +248,23 @@ public final class ThaumBookExporter {
         at.add((Number) field(item, "displayColumn"));
         at.add((Number) field(item, "displayRow"));
         o.add("at", at);
-        o.addProperty("name", name(String.valueOf(call(item, "getName")), "research " + key));
+        o.addProperty("name", name(String.valueOf(call(item, "getName")), label(key)));
         // A copy's subtitle is its original's.
         if (original(item) == null) {
             String about = (String) safeCall(item, "getText");
             String lang = "tc.research_text." + key;
             if (!StatCollector.canTranslate(lang)) lang = "Automagy.research_text." + key;
-            if (about != null && !about.isEmpty() && !ThaumFiles.isLangKey(about)) o.add("about", text(StatCollector.canTranslate(lang) ? lang : null, about));
+            if (about != null && !about.isEmpty() && !ThaumFiles.isLangKey(about)) {
+                boolean known = StatCollector.canTranslate(lang);
+                JsonObject info = text(known ? lang : null, about);
+                if (!known) {
+                    // An addon's own key, which nothing here says.
+                    info.remove("literal");
+                    info.addProperty("keyUnknown", Boolean.TRUE);
+                    literalTexts--;
+                }
+                o.add("about", info);
+            }
         }
         Object icon = field(item, "icon_item");
         if (icon instanceof ItemStack) o.add("icon", item((ItemStack) icon));
@@ -345,7 +355,7 @@ public final class ThaumBookExporter {
         if (owner != null && pages[0] != null) {
             String first = owner.get(pages[0]);
             if (first == null) owner.put(pages[0], o.get("key").getAsString());
-            else warn("research " + o.get("key").getAsString() + ": shares its first page with " + first);
+            else warn(label(o.get("key").getAsString()) + ": same first page as " + label(first));
         }
         JsonArray list = new JsonArray();
         for (int i = 0; i < pages.length; i++) {
@@ -354,7 +364,7 @@ public final class ThaumBookExporter {
                 list.add(page(pages[i]));
             } catch (Exception | LinkageError e) {
                 failedPages++;
-                warn("research " + o.get("key").getAsString() + ", page " + (i + 1) + ": " + ThaumFiles.reason(e));
+                warn(label(o.get("key").getAsString()) + " page " + (i + 1) + ": " + ThaumFiles.reason(e));
                 JsonObject failed = new JsonObject();
                 failed.addProperty("t", "failed");
                 list.add(failed);
@@ -490,7 +500,10 @@ public final class ThaumBookExporter {
     }
 
     private static void research(JsonObject o, Object key) {
-        if (key != null && !String.valueOf(key).isEmpty()) o.addProperty("research", String.valueOf(key));
+        String s = key == null ? "" : String.valueOf(key);
+        // One addon hides a recipe behind a sentence instead of a research key.
+        if (ThaumFiles.words(s) > 4) o.addProperty("researchUnknown", Boolean.TRUE);
+        else if (!s.isEmpty()) o.addProperty("research", s);
     }
 
     /** {size: [w, h], in: [...]} for a shaped recipe, {in: [...]} for a shapeless one. */
@@ -684,6 +697,11 @@ public final class ThaumBookExporter {
             warn(what + ": no English name");
         }
         return name;
+    }
+
+    /** A research key for a warning, as one word: the check counts the words of every string. */
+    private static String label(Object key) {
+        return String.valueOf(key).replace(' ', '_');
     }
 
     private static String version(String modId) {
