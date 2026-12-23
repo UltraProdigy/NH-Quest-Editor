@@ -26,7 +26,7 @@ import { categoryColumn, foundRows, indexRows, START, type Row } from './rows.ts
 const NAME = 'Lexica Botania';
 const SITE = 'https://botaniamod.net';
 const CREDIT: Run[] = [
-  { text: 'Botania by Vazkii', link: false }, { text: 'botaniamod.net', link: true }, { text: 'Its addons by their authors. Unofficial fan site with its own artwork.', link: false },
+  { text: 'Botania by Vazkii:', link: false }, { text: 'botaniamod.net', link: true }, { text: '- Its addons by their authors. Unofficial fan site with its own artwork.', link: false },
 ];
 /** Text for reading and rows are larger on phones. */
 const PAGE_ZOOM = 1.6, LIST_ZOOM = 1.5;
