@@ -1,5 +1,7 @@
 package dev.gtnhplanner.calcoracle.books;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -20,14 +22,32 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The parts of the Thaumonomicon export that don't need the game, and the check of its output: the book's
- * pictures and page text belong to their authors and everything this repository publishes is public.
+ * The parts of the Thaumonomicon export that don't need the game, and the check of a book's output, which the
+ * Lexica Botania shares: the books' pictures and page text belong to their authors and everything this
+ * repository publishes is public.
  */
 public final class ThaumFiles {
 
     public static final String FORMAT = "nh-quest-editor.books.thaum.v1";
 
-    private static final Pattern CODE = Pattern.compile("</?[A-Z]{2,10}>|\u00a7[0-9A-FK-ORa-fk-or]");
+    /** What a book's page text looks like. */
+    static final class Format {
+
+        private final Pattern code;
+        private final int textWords;
+        private final String[] marks;
+
+        /** code: a formatting code; textWords: from how many words on a text is looked for; marks: codes no other string has. */
+        Format(String code, int textWords, String... marks) {
+            this.code = Pattern.compile(code);
+            this.textWords = textWords;
+            this.marks = marks;
+        }
+    }
+
+    static final Format THAUM = new Format("</?[A-Z]{2,10}>|\u00a7[0-9A-FK-ORa-fk-or]", 5, "<BR>", "<LINE>", "<IMG>");
+
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final Set<String> TEXT_FIELDS = new HashSet<String>(
         Arrays.asList("text", "description", "desc", "caption", "content", "body", "lore", "summary", "source"));
     /** Research names have up to 6. */
@@ -70,12 +90,16 @@ public final class ThaumFiles {
 
     /** {lang | literal, length, codes[, text]} for a page's text; the text itself only when include is set. */
     public static JsonObject textInfo(String key, String text, boolean include) {
+        return textInfo(THAUM, key, text, include);
+    }
+
+    static JsonObject textInfo(Format format, String key, String text, boolean include) {
         JsonObject o = new JsonObject();
         if (isLangKey(key)) o.addProperty("lang", key);
         else o.addProperty("literal", Boolean.TRUE);
         o.addProperty("length", Integer.valueOf(text == null ? 0 : text.length()));
         JsonObject codes = new JsonObject();
-        for (Map.Entry<String, Integer> e : codes(text).entrySet()) codes.addProperty(e.getKey(), e.getValue());
+        for (Map.Entry<String, Integer> e : codes(format, text).entrySet()) codes.addProperty(e.getKey(), e.getValue());
         if (!codes.entrySet().isEmpty()) o.add("codes", codes);
         if (include) o.addProperty("text", text);
         return o;
@@ -83,9 +107,13 @@ public final class ThaumFiles {
 
     /** How often each formatting code is in a text: "BR", "IMG", "\u00a7l". Closing tags aren't counted. */
     public static Map<String, Integer> codes(String text) {
+        return codes(THAUM, text);
+    }
+
+    static Map<String, Integer> codes(Format format, String text) {
         Map<String, Integer> out = new TreeMap<String, Integer>();
         if (text == null) return out;
-        Matcher m = CODE.matcher(text);
+        Matcher m = format.code.matcher(text);
         while (m.find()) {
             String code = m.group();
             if (code.startsWith("</")) continue;
@@ -99,24 +127,42 @@ public final class ThaumFiles {
         counts.put(name, Integer.valueOf(n == null ? 1 : n.intValue() + 1));
     }
 
+    /** Writes a book's one file and returns its size; when the check finds anything, deletes the folder and throws. */
+    static int write(File dir, String name, JsonObject book, Format format, boolean textAllowed, Collection<String> texts) throws IOException, Problem {
+        byte[] bytes = GSON.toJson(book).getBytes("UTF-8");
+        if (!dir.mkdirs() && !dir.isDirectory()) throw new IOException("Could not create the output folder");
+        Files.write(new File(dir, name).toPath(), bytes);
+        List<String> problems = problems(dir, format, textAllowed, texts);
+        if (!problems.isEmpty()) {
+            BookFiles.deleteTree(dir);
+            throw new Problem("The output holds what must not be published, so it was deleted: "
+                + String.join("; ", problems.subList(0, Math.min(5, problems.size()))));
+        }
+        return bytes.length;
+    }
+
     /**
      * Why the output can't be published, empty when it can: a file that isn't JSON, a picture inside one, and,
      * with textAllowed off, a text field, a page's codes, a string as long as a sentence or one holding any of
      * the texts read. Says where, never what.
      */
     public static List<String> problems(File dir, boolean textAllowed, Collection<String> texts) throws IOException {
+        return problems(dir, THAUM, textAllowed, texts);
+    }
+
+    static List<String> problems(File dir, Format format, boolean textAllowed, Collection<String> texts) throws IOException {
         List<String> found = new ArrayList<String>();
         List<String> long_ = new ArrayList<String>();
-        for (String t : texts) if (words(t) >= 5) long_.add(t);
-        files(dir, dir, textAllowed, long_, found);
+        for (String t : texts) if (words(t) >= format.textWords) long_.add(t);
+        files(dir, dir, format, textAllowed, long_, found);
         return found;
     }
 
-    private static void files(File root, File f, boolean textAllowed, List<String> texts, List<String> found) throws IOException {
+    private static void files(File root, File f, Format format, boolean textAllowed, List<String> texts, List<String> found) throws IOException {
         File[] children = f.listFiles();
         if (children != null) {
             Arrays.sort(children);
-            for (File c : children) files(root, c, textAllowed, texts, found);
+            for (File c : children) files(root, c, format, textAllowed, texts, found);
             return;
         }
         String name = f.getPath().substring(root.getPath().length() + 1);
@@ -132,40 +178,42 @@ public final class ThaumFiles {
             return;
         }
         if (!json.isJsonObject()) found.add(name + ": not a JSON object");
-        values(name, json, textAllowed, texts, found);
+        values(name, json, format, textAllowed, texts, found);
     }
 
-    private static void values(String where, JsonElement e, boolean textAllowed, List<String> texts, List<String> found) {
+    private static void values(String where, JsonElement e, Format format, boolean textAllowed, List<String> texts, List<String> found) {
         if (found.size() >= 20) return;
         if (e.isJsonObject()) {
             for (Map.Entry<String, JsonElement> x : e.getAsJsonObject().entrySet()) {
                 String key = x.getKey();
                 if (!textAllowed && TEXT_FIELDS.contains(key.toLowerCase(Locale.ROOT))) found.add(where + ": a \"" + key + "\" field");
                 String safe = key.length() <= 60 && words(key) <= 4 ? key : "(long key)";
-                string(where + " > key", key, textAllowed, texts, found);
-                values(where + "." + safe, x.getValue(), textAllowed, texts, found);
+                string(where + " > key", key, format, textAllowed, texts, found);
+                values(where + "." + safe, x.getValue(), format, textAllowed, texts, found);
             }
         } else if (e.isJsonArray()) {
             int i = 0;
-            for (JsonElement x : e.getAsJsonArray()) values(where + "[" + i++ + "]", x, textAllowed, texts, found);
+            for (JsonElement x : e.getAsJsonArray()) values(where + "[" + i++ + "]", x, format, textAllowed, texts, found);
         } else if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) {
-            string(where, e.getAsString(), textAllowed, texts, found);
+            string(where, e.getAsString(), format, textAllowed, texts, found);
         }
     }
 
-    private static void string(String where, String s, boolean textAllowed, List<String> texts, List<String> found) {
+    private static void string(String where, String s, Format format, boolean textAllowed, List<String> texts, List<String> found) {
         if (s.contains("data:image") || s.contains("iVBORw0KGgo") || s.contains("\u0089PNG")) {
             found.add(where + ": a picture in a string");
         }
         if (textAllowed) return;
-        if (s.contains("<BR>") || s.contains("<LINE>") || s.contains("<IMG>")) {
-            found.add(where + ": page codes in a string");
-            return;
+        for (String mark : format.marks) {
+            if (s.contains(mark)) {
+                found.add(where + ": page codes in a string");
+                return;
+            }
         }
         int words = words(s);
         if (words > MAX_WORDS) {
             found.add(where + ": a string of " + words + " words");
-        } else if (words >= 5) {
+        } else if (words >= format.textWords) {
             for (String t : texts) {
                 if (s.contains(t)) {
                     found.add(where + ": a text of the book");

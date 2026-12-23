@@ -134,11 +134,11 @@ class StageManifestTest {
         assertEquals(Collections.singletonList("books/thaum/"), ((Map<?, ?>) m.get("outputs")).get("books"));
         assertEquals(failed, m.get("failed"));
 
-        books.put("done", Arrays.asList("guide", "thaum"));
+        books.put("done", Arrays.asList("guide", "thaum", "lexica"));
         m = StageManifest.build(
             Stages.parse("books", false), "t", "", null, false, false, Collections.<String, Long>emptyMap(), T, books,
             Collections.<String, String>emptyMap(), null);
-        assertEquals(Arrays.asList("books/guide/", "books/thaum/"), ((Map<?, ?>) m.get("outputs")).get("books"));
+        assertEquals(Arrays.asList("books/guide/", "books/thaum/", "books/lexica/"), ((Map<?, ?>) m.get("outputs")).get("books"));
     }
 
     @Test

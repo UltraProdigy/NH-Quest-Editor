@@ -58,7 +58,7 @@ public final class StageManifest {
         movingStacks = moving;
     }
 
-    /** What the books stage wrote: the guide's versions and counts, the Thaumonomicon's under "thaum", and which are "done". */
+    /** What the books stage wrote: the guide's versions and counts, the other books' under "thaum" and "lexica", and which are "done". */
     public static void books(Map<String, Object> info) {
         books = info;
     }
@@ -204,7 +204,7 @@ public final class StageManifest {
      * finished: the stages whose output is all written so far, or null for every stage that ran.
      * "stages" holds those that finished and didn't fail; "pending" those still running when written.
      * "failed" keys are stage ids, or "stage/part" for pieces that failed without failing their stage
-     * (for books, "books/guide" and "books/thaum" are whole books).
+     * (for books, "books/guide", "books/thaum" and "books/lexica" are whole books).
      */
     static Map<String, Object> build(
         Stages stages,

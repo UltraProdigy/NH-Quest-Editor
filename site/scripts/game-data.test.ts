@@ -498,26 +498,49 @@ test('either book can be missing, broken or of another build without the other n
   assert.deepEqual([where(dev).books, where(dev)['books.thaum']], ['prod partial', 'dev-game-data partial']);
 });
 
-test('layout: the guide, the Thaumonomicon, or both', () => {
-  for (const [withGuide, withThaum] of [[true, true], [true, false], [false, true]]) {
+const lexica = (min: number) => [asset('books.lexica.tar.gz', min), asset('books.lexica.stages.json', min + 1)];
+
+test('the Lexica Botania comes and goes without the other two books noticing', () => {
+  const m = { books: marker(['books']), 'books.thaum': marker(['books']), 'books.lexica': marker(['books'], 'daily-2026-12-19+901') };
+  const f = full(0), g = guide(10), t = thaum(20), l = lexica(30);
+  const two = selectStages([...f, ...g, ...t], DAILY, m), three = selectStages([...f, ...g, ...t, ...l], DAILY, m);
+  assert.equal(two.stages['books.lexica'], undefined);
+  assert.equal(three.stages['books.lexica'].build, 'daily-2026-12-19+901');
+  for (const st of ['books', 'books.thaum']) assert.deepEqual(three.stages[st], two.stages[st]);
+  assert.notEqual(three.key, two.key);
+  assert.equal(three.recipesKey, two.recipesKey);
+  const half = selectStages([...f, ...g, ...t, { ...l[0], digest: 'sha256:other' }, l[1]], DAILY, m);
+  assert.deepEqual([half.stages['books.lexica'], half.key], [undefined, two.key]);
+  const alone = selectStages([...f, ...l], DAILY, { 'books.lexica': m['books.lexica'] });
+  assert.deepEqual(Object.keys(alone.stages), ['data', 'items', 'quests', 'books.lexica']);
+  const dev = selectWithDev(prodOf([...f, ...g], DAILY, { books: m.books }), devOf(l, { 'books.lexica': m['books.lexica'] }))!;
+  assert.deepEqual([where(dev).books, where(dev)['books.lexica']], ['prod partial', 'dev-game-data partial']);
+});
+
+test('layout: any mix of the three books', () => {
+  for (let mix = 1; mix < 8; mix++) {
+    const [withGuide, withThaum, withLexica] = [1, 2, 4].map((bit) => !!(mix & bit));
     const root = mkdtempSync(join(tmpdir(), 'game-data-'));
     const assets = release(root);
     tarOf(root, 'books.guide.tar.gz', { 'books/guide/guide.json': 'guide' }, ['books']);
     tarOf(root, 'books.thaum.tar.gz', { 'books/thaum/thaum.json': 'thaum' }, ['books']);
+    tarOf(root, 'books.lexica.tar.gz', { 'books/lexica/lexica.json': 'lexica' }, ['books']);
     const out = join(root, 'out'), dl = join(root, 'dl');
-    for (const b of ['guide', 'thaum']) {
+    for (const b of ['guide', 'thaum', 'lexica']) {
       mkdirSync(join(out, 'books', b), { recursive: true });
       writeFileSync(join(out, 'books', b, 'stale.json'), 'old');
     }
     mkdirSync(dl);
-    const sel = selectStages([...full(0), ...(withGuide ? guide(10) : []), ...(withThaum ? thaum(10) : [])], DAILY, { books: marker(['books']), 'books.thaum': marker(['books']) });
+    const books = [...(withGuide ? guide(10) : []), ...(withThaum ? thaum(10) : []), ...(withLexica ? lexica(10) : [])];
+    const sel = selectStages([...full(0), ...books], DAILY, { books: marker(['books']), 'books.thaum': marker(['books']), 'books.lexica': marker(['books']) });
     layOut('game-data', sel, out, dl, (name) => {
       cpSync(join(assets, name), join(dl, name));
       return join(dl, name);
     });
     assert.equal(existsSync(join(out, 'books/guide/guide.json')), withGuide);
     assert.equal(existsSync(join(out, 'books/thaum/thaum.json')), withThaum);
-    for (const b of ['guide', 'thaum']) assert.equal(existsSync(join(out, 'books', b, 'stale.json')), false);
+    assert.equal(existsSync(join(out, 'books/lexica/lexica.json')), withLexica);
+    for (const b of ['guide', 'thaum', 'lexica']) assert.equal(existsSync(join(out, 'books', b, 'stale.json')), false);
     rmSync(root, { recursive: true });
   }
 });

@@ -2,33 +2,23 @@ package dev.gtnhplanner.calcoracle.books;
 
 import static dev.gtnhplanner.calcoracle.books.Reflect.call;
 import static dev.gtnhplanner.calcoracle.books.Reflect.callStatic;
+import static dev.gtnhplanner.calcoracle.books.Reflect.either;
 import static dev.gtnhplanner.calcoracle.books.Reflect.field;
 import static dev.gtnhplanner.calcoracle.books.Reflect.safeCall;
 import static dev.gtnhplanner.calcoracle.books.Reflect.staticField;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
-import cpw.mods.fml.common.Loader;
-import cpw.mods.fml.common.ModContainer;
 import net.minecraft.enchantment.Enchantment;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.IRecipe;
-import net.minecraft.item.crafting.ShapedRecipes;
-import net.minecraft.item.crafting.ShapelessRecipes;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.StatCollector;
-import net.minecraftforge.oredict.OreDictionary;
 
 import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -55,15 +45,13 @@ public final class ThaumBookExporter {
     static final boolean EXPORT_PAGE_TEXT = false;
 
     private static final String API = "thaumcraft.api.";
-    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final int MAX_WARNINGS = 200;
     private static final String[] FLAGS = { "Special", "Secondary", "Round", "Stub", "Virtual", "Concealed", "Hidden", "Lost", "AutoUnlock" };
 
     private final File out;
     private final JsonArray warnings = new JsonArray();
     private final List<String> texts = new ArrayList<String>();
-    private final Map<Object, String> oreNames = new IdentityHashMap<Object, String>();
-    private final Map<String, JsonElement> ores = new TreeMap<String, JsonElement>();
+    private final BookStacks stacks = new BookStacks();
     private final Map<Object, Boolean> registered = new IdentityHashMap<Object, Boolean>();
     private final Map<Object, Integer> enchantmentIndex = new IdentityHashMap<Object, Integer>();
     private final JsonArray enchantments = new JsonArray();
@@ -71,9 +59,8 @@ public final class ThaumBookExporter {
     private final Map<String, Integer> recipesPerType = new TreeMap<String, Integer>();
     private final Map<String, Integer> entryClasses = new TreeMap<String, Integer>();
     private final Map<String, Integer> pageClasses = new TreeMap<String, Integer>();
-    private final Map<String, Integer> unknownRecipes = new TreeMap<String, Integer>();
     private final Map<String, Integer> codes = new TreeMap<String, Integer>();
-    private int pageCount, failedPages, failedEntries, unresolved, unregistered, missingRecipes, literalTexts, unnamed, textPages;
+    private int pageCount, failedPages, failedEntries, unregistered, missingRecipes, literalTexts, unnamed, textPages;
     private long textLength;
 
     public ThaumBookExporter(File booksDir) {
@@ -93,12 +80,11 @@ public final class ThaumBookExporter {
     }
 
     private Map<String, Object> write(long started) throws Exception {
-        String version = version("Thaumcraft");
+        String version = BookStacks.modVersion("Thaumcraft");
         Object categories = staticField(API + "research.ResearchCategories", "researchCategories");
         if (version == null || !(categories instanceof Map)) throw new ThaumFiles.Problem("Thaumcraft is not loaded.");
         if (((Map<?, ?>) categories).isEmpty()) throw new ThaumFiles.Problem("Thaumcraft has no research tabs.");
 
-        for (String name : OreDictionary.getOreNames()) oreNames.put(OreDictionary.getOres(name), name);
         for (Object recipe : (Collection<?>) callStatic(API + "ThaumcraftApi", "getCraftingRecipes")) {
             if (recipe == null) continue;
             registered.put(recipe, Boolean.TRUE);
@@ -176,8 +162,7 @@ public final class ThaumBookExporter {
         if (failedPages * 2 > pageCount) throw new ThaumFiles.Problem(failedPages + " of " + pageCount + " pages could not be read.");
 
         JsonArray aspects = aspectTable();
-        JsonObject oreTable = new JsonObject();
-        for (Map.Entry<String, JsonElement> e : ores.entrySet()) oreTable.add(e.getKey(), e.getValue());
+        JsonObject oreTable = stacks.ores();
 
         JsonObject root = new JsonObject();
         root.addProperty("format", ThaumFiles.FORMAT);
@@ -190,15 +175,7 @@ public final class ThaumBookExporter {
         root.add("aspects", aspects);
         root.add("ores", oreTable);
         root.add("warnings", warnings);
-        byte[] bytes = GSON.toJson(root).getBytes("UTF-8");
-        if (!out.mkdirs() && !out.isDirectory()) throw new IOException("Could not create the output folder");
-        Files.write(new File(out, "thaum.json").toPath(), bytes);
-
-        List<String> problems = ThaumFiles.problems(out, EXPORT_PAGE_TEXT, texts);
-        if (!problems.isEmpty()) {
-            throw new ThaumFiles.Problem("The output holds what must not be published, so it was deleted: "
-                + String.join("; ", problems.subList(0, Math.min(5, problems.size()))));
-        }
+        int bytes = ThaumFiles.write(out, "thaum.json", root, ThaumFiles.THAUM, EXPORT_PAGE_TEXT, texts);
 
         Map<String, Object> info = new LinkedHashMap<String, Object>();
         info.put("thaumcraftVersion", version);
@@ -220,18 +197,18 @@ public final class ThaumBookExporter {
         info.put("textureIcons", Integer.valueOf(textureIcons));
         info.put("warpedEntries", Integer.valueOf(warped));
         info.put("killClueEntries", Integer.valueOf(killEntries));
-        info.put("ores", Integer.valueOf(ores.size()));
-        info.put("unresolvedItems", Integer.valueOf(unresolved));
+        info.put("ores", Integer.valueOf(oreTable.entrySet().size()));
+        info.put("unresolvedItems", Integer.valueOf(stacks.unresolved));
         info.put("unregisteredRecipes", Integer.valueOf(unregistered));
         info.put("missingRecipes", Integer.valueOf(missingRecipes));
         info.put("unnamed", Integer.valueOf(unnamed));
         info.put("entryClasses", entryClasses);
         info.put("pageClasses", pageClasses);
-        info.put("unknownRecipes", unknownRecipes);
+        info.put("unknownRecipes", stacks.unknownRecipes);
         info.put("failedEntries", Integer.valueOf(failedEntries));
         info.put("failedPages", Integer.valueOf(failedPages));
         info.put("warnings", Integer.valueOf(warnings.size()));
-        info.put("bytes", Integer.valueOf(bytes.length));
+        info.put("bytes", Integer.valueOf(bytes));
         info.put("seconds", Long.valueOf((System.currentTimeMillis() - started) / 1000L));
         return info;
     }
@@ -267,7 +244,7 @@ public final class ThaumBookExporter {
             }
         }
         Object icon = field(item, "icon_item");
-        if (icon instanceof ItemStack) o.add("icon", item((ItemStack) icon));
+        if (icon instanceof ItemStack) o.add("icon", ingredient(icon));
         else texture(o, "iconTexture", field(item, "icon_resource"));
         strings(o, "parents", field(item, "parents"));
         strings(o, "hiddenParents", field(item, "parentsHidden"));
@@ -478,17 +455,17 @@ public final class ThaumBookExporter {
         } else if (isA(r, "IArcaneRecipe")) {
             type = "arcane";
             o.add("out", ingredient(either(r, "getRecipeOutput", "output")));
-            grid(o, r);
+            stacks.grid(o, r);
             o.add("aspects", aspects(either(r, "getAspects", "aspects")));
             research(o, either(r, "getResearch", "research"));
         } else if (r instanceof IRecipe) {
             type = "crafting";
             o.add("out", ingredient(((IRecipe) r).getRecipeOutput()));
-            grid(o, r);
+            stacks.grid(o, r);
         } else {
             type = "unknown";
             o.addProperty("class", r.getClass().getName());
-            ThaumFiles.count(unknownRecipes, r.getClass().getName());
+            ThaumFiles.count(stacks.unknownRecipes, r.getClass().getName());
         }
         o.addProperty("type", type);
         if (!registered.containsKey(r) && !type.equals("crafting") && !type.equals("unknown")) {
@@ -504,34 +481,6 @@ public final class ThaumBookExporter {
         // One addon hides a recipe behind a sentence instead of a research key.
         if (ThaumFiles.words(s) > 4) o.addProperty("researchUnknown", Boolean.TRUE);
         else if (!s.isEmpty()) o.addProperty("research", s);
-    }
-
-    /** {size: [w, h], in: [...]} for a shaped recipe, {in: [...]} for a shapeless one. */
-    private void grid(JsonObject o, Object r) {
-        Object in, width = null, height = null;
-        if (r instanceof ShapedRecipes) {
-            in = ((ShapedRecipes) r).recipeItems;
-            width = Integer.valueOf(((ShapedRecipes) r).recipeWidth);
-            height = Integer.valueOf(((ShapedRecipes) r).recipeHeight);
-        } else if (r instanceof ShapelessRecipes) {
-            in = ((ShapelessRecipes) r).recipeItems;
-        } else {
-            in = either(r, "getInput", "input");
-            width = field(r, "width");
-            height = field(r, "height");
-        }
-        if (in instanceof Object[] && width instanceof Number && height instanceof Number) {
-            JsonArray size = new JsonArray();
-            size.add((Number) width);
-            size.add((Number) height);
-            o.add("size", size);
-        }
-        if (in instanceof Object[] || in instanceof List) {
-            o.add("in", ingredients(in));
-        } else {
-            o.addProperty("class", r.getClass().getName());
-            ThaumFiles.count(unknownRecipes, r.getClass().getName());
-        }
     }
 
     /** Writes the infusion enchantment to the table and returns its number there. */
@@ -558,67 +507,11 @@ public final class ThaumBookExporter {
     // ------------------------------------------------------------------------------------- items, aspects
 
     private JsonArray ingredients(Object list) {
-        JsonArray a = new JsonArray();
-        if (list == null) return a;
-        for (Object x : list instanceof Object[] ? Arrays.asList((Object[]) list) : (Collection<?>) list) a.add(ingredient(x));
-        return a;
+        return stacks.ingredients(list);
     }
 
-    /** An item, {ore} for an ore dictionary list (its items are in the "ores" table), {any: [...]} for another list, null for an empty slot. */
     private JsonElement ingredient(Object x) {
-        if (x == null) return JsonNull.INSTANCE;
-        if (x instanceof ItemStack) return item((ItemStack) x);
-        JsonObject o = new JsonObject();
-        if (x instanceof String) return ore((String) x);
-        if (x instanceof Item) return item(new ItemStack((Item) x));
-        if (x instanceof net.minecraft.block.Block) return item(new ItemStack((net.minecraft.block.Block) x));
-        Object items = x;
-        if (!(x instanceof Collection) && !(x instanceof Object[])) {
-            // AE2's and IC2's own ingredient classes.
-            items = safeCall(x, "getItemStackSet");
-            if (items == null) items = safeCall(x, "getInputs");
-        }
-        if (items instanceof Collection || items instanceof Object[]) {
-            String ore = oreNames.get(items);
-            if (ore != null) return ore(ore);
-            o.add("any", ingredients(items));
-            return o;
-        }
-        unresolved++;
-        o.addProperty("unresolved", x.getClass().getName());
-        return o;
-    }
-
-    private JsonObject ore(String name) {
-        if (!ores.containsKey(name)) {
-            ores.put(name, JsonNull.INSTANCE);
-            JsonArray items = new JsonArray();
-            for (ItemStack stack : OreDictionary.getOres(name)) items.add(item(stack));
-            ores.put(name, items);
-        }
-        JsonObject o = new JsonObject();
-        o.addProperty("ore", name);
-        return o;
-    }
-
-    /** {item, n, nbt}: the site's item key (meta 32767 is any), the count unless 1, and the tag without lore. */
-    private JsonElement item(ItemStack stack) {
-        JsonObject o = new JsonObject();
-        Object id = stack == null || stack.getItem() == null ? null : Item.itemRegistry.getNameForObject(stack.getItem());
-        if (id == null) {
-            unresolved++;
-            o.addProperty("unresolved", stack == null ? "null" : "an item without a name");
-            return o;
-        }
-        o.addProperty("item", BookFiles.itemKey(String.valueOf(id), stack.getItemDamage()));
-        if (stack.stackSize != 1) o.addProperty("n", Integer.valueOf(stack.stackSize));
-        if (stack.stackTagCompound != null) {
-            NBTTagCompound tag = (NBTTagCompound) stack.stackTagCompound.copy();
-            tag.removeTag("pages");
-            if (tag.hasKey("display")) tag.getCompoundTag("display").removeTag("Lore");
-            o.addProperty("nbt", tag.toString());
-        }
-        return o;
+        return stacks.ingredient(x);
     }
 
     private JsonArray aspectTable() throws Exception {
@@ -669,11 +562,6 @@ public final class ThaumBookExporter {
         return Class.forName(API + "crafting." + apiRecipe).isInstance(o);
     }
 
-    private static Object either(Object o, String getter, String fieldName) {
-        Object value = safeCall(o, getter);
-        return value != null ? value : field(o, fieldName);
-    }
-
     private static void otherClass(Map<String, Integer> counts, Object o, String usual) {
         String name = o.getClass().getName();
         if (!name.equals(usual)) ThaumFiles.count(counts, name);
@@ -702,13 +590,6 @@ public final class ThaumBookExporter {
     /** A research key for a warning, as one word: the check counts the words of every string. */
     private static String label(Object key) {
         return String.valueOf(key).replace(' ', '_');
-    }
-
-    private static String version(String modId) {
-        for (ModContainer mod : Loader.instance().getModList()) {
-            if (modId.equalsIgnoreCase(mod.getModId())) return mod.getVersion();
-        }
-        return null;
     }
 
     private void warn(String message) {

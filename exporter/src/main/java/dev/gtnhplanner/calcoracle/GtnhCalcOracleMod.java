@@ -197,7 +197,7 @@ public final class GtnhCalcOracleMod {
     }
 
     /**
-     * The books stage: each book by itself, so one failing leaves the other. The stage fails only when both do;
+     * The books stage: each book by itself, so one failing leaves the others. The stage fails only when all do;
      * a failure is recorded in stages.json and the other stages go on.
      */
     private static void exportBooks(boolean client) {
@@ -246,11 +246,30 @@ public final class GtnhCalcOracleMod {
             failed.put("thaum", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
         }
 
+        try {
+            java.util.Map<String, Object> lexica = exportBook(new Book() {
+                @Override
+                public java.util.Map<String, Object> export() throws Exception {
+                    return new dev.gtnhplanner.calcoracle.books.LexicaBookExporter(dir).export();
+                }
+            }, false);
+            LOG.info("GTNH books stage wrote the Lexica Botania to {}: {}.", dir, lexica);
+            info.put("lexica", lexica);
+            done.add("lexica");
+            partFailed("books/lexica-pages", lexica, "failedPages", "page(s) could not be read; left out");
+            partFailed("books/lexica-entries", lexica, "failedEntries", "entries could not be read; left out");
+            partFailed("books/lexica-recipes", lexica, "failedRecipes", "recipe(s) could not be read; left out");
+        } catch (Throwable t) {
+            // As above: the reason only.
+            failed.put("lexica", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
+        }
+
         info.put("done", done);
         StageManifest.books(info);
         StageManifest.mark("booksFinished");
         if (done.isEmpty()) {
-            StageManifest.failed(Stages.Stage.BOOKS.id, "guide: " + failed.get("guide") + "; Thaumonomicon: " + failed.get("thaum"));
+            StageManifest.failed(Stages.Stage.BOOKS.id,
+                "guide: " + failed.get("guide") + "; Thaumonomicon: " + failed.get("thaum") + "; Lexica Botania: " + failed.get("lexica"));
             return;
         }
         for (java.util.Map.Entry<String, String> e : failed.entrySet()) {

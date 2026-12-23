@@ -14,17 +14,18 @@ name: Export game data
 #
 # "stages" picks what the exporter does: data (recipes and NEI), items (item and fluid icons; needs
 # data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships, and the
-# Thaumonomicon's structure without its pictures or page text; dropped for a saved version) and
-# structures (no exporter yet). The run writes stages.json to the results saying what it holds. A partial
+# Thaumonomicon's and Lexica Botania's structure without their pictures or page text; dropped for a saved
+# version) and structures (no exporter yet). The run writes stages.json to the results saying what it holds. A partial
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
-# a marker each: books.stages.json for the guide, books.thaum.stages.json for the Thaumonomicon.
+# a marker each: books.stages.json for the guide, books.thaum.stages.json for the Thaumonomicon and
+# books.lexica.stages.json for the Lexica Botania.
 #
 # A stage that fails doesn't stop the others: they are published, the failed one isn't (so its last
 # publish stays in use), and the run fails at the end. A full run with a failed data, items or quests
 # stage publishes its other stages as a partial run would. Failures are listed in stages.json "failed",
 # as error annotations and in the job summary; pieces that failed without failing their stage (single
-# icons, guide pages) are warnings. The two books count as failures by themselves: the other one is published.
+# icons, guide pages) are warnings. The three books count as failures by themselves: the others are published.
 
 on:
   workflow_call:
@@ -490,7 +491,7 @@ jobs:
           while IFS=$'\t' read -r part reason; do
             [ -n "$part" ] || continue
             reason=$(printf '%s' "$reason" | tr '\r\n' '  ' | cut -c1-300)
-            if [ "$part" = books/guide ] || [ "$part" = books/thaum ]; then
+            if [ "$part" = books/guide ] || [ "$part" = books/thaum ] || [ "$part" = books/lexica ]; then
               echo "::error title=Export of a book failed (${part//\//: })::${reason//%/%25}"
               rows+=("| $part | **failed**, not published | ${reason//|/\\|} |")
               failures=$((failures + 1))
@@ -500,7 +501,7 @@ jobs:
             rows+=("| $part | part failed, stage still published | ${reason//|/\\|} |")
             parts=$((parts + 1))
           done < <(jq -r '.failed // {} | to_entries[] | select(.key | contains("/")) | "\(.key)\t\(.value)"' "$manifest" 2>/dev/null || true)
-          for b in guide thaum; do
+          for b in guide thaum lexica; do
             if jq -e --arg b "books/$b/" '(.stages | index("books")) and (.outputs.books | index($b))' "$manifest" >/dev/null 2>&1; then
               echo "$b=true" >> "$GITHUB_OUTPUT"
             else
@@ -582,6 +583,7 @@ jobs:
             echo "| Export JSON size | $(du -ch "$WORK"/oracle/records/*.json 2>/dev/null | tail -n1 | cut -f1) |"
             echo "| Guide files | $(find "$WORK/oracle/books/guide" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/guide" 2>/dev/null | cut -f1)) |"
             echo "| Thaumonomicon files | $(find "$WORK/oracle/books/thaum" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/thaum" 2>/dev/null | cut -f1)) |"
+            echo "| Lexica Botania files | $(find "$WORK/oracle/books/lexica" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/lexica" 2>/dev/null | cut -f1)) |"
             echo "| Crash reports | $(ls "$WORK/client/.minecraft/crash-reports" 2>/dev/null | wc -l) |"
             echo "| Peak disk used | $(df -h / | awk 'NR==2{print $3}') |"
             if [ -f "$out/stages.json" ]; then
@@ -605,6 +607,23 @@ jobs:
             (.recipesPerType | table("Recipes per type"; "Type")),
             (.textCodes | table("Pages and subtitles with a code"; "Code")),
             (.entryClasses + .pageClasses + .unknownRecipes | table("Classes that aren'"'"'t Thaumcraft'"'"'s own"; "Class"))' \
+            "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize the Lexica Botania
+        if: always() && steps.outcome.outputs.lexica == 'true'
+        run: |
+          jq -r '.books.lexica
+            | def table($title; $head): [ "", "**\($title)**", "", "| \($head) | Count |", "|---|---|" ] + (to_entries | map("| \(.key) | \(.value) |")) | .[];
+            "## Lexica Botania",
+            (to_entries | map(select(.value | type != "object")) | from_entries | table("Totals"; "What")),
+            (.entriesPerCategory | table("Entries per category"; "Category")),
+            (.entriesPerType | table("Entries per type"; "Type")),
+            (.addonEntries | table("Entries from addons"; "Addon")),
+            (.pagesPerType | table("Pages per type"; "Type")),
+            (.recipesPerType | table("Recipes per type"; "Type")),
+            (.deadPerType | table("Recipes the game no longer has"; "Type")),
+            (.textCodes | table("Pages and taglines with a code"; "Code")),
+            (.entryClasses + .pageClasses + .unknownRecipes | table("Classes of entries, and of pages and recipes that aren'"'"'t Botania'"'"'s own"; "Class"))' \
             "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report diagnostics as annotations
@@ -711,6 +730,7 @@ jobs:
           ICONS: ${{ steps.stages.outputs.items == 'true' || steps.stages.outputs.quests == 'true' }}
           GUIDE_DONE: ${{ steps.outcome.outputs.guide }}
           THAUM_DONE: ${{ steps.outcome.outputs.thaum }}
+          LEXICA_DONE: ${{ steps.outcome.outputs.lexica }}
         run: |
           out="$WORK/out"
           mkdir -p "$out"
@@ -736,6 +756,9 @@ jobs:
           # That one file only, so nothing else of the book can leave the runner.
           if [ "$THAUM_DONE" = true ] && [ -f "$WORK/oracle/books/thaum/thaum.json" ]; then
             tar -C "$WORK/oracle" -czf "$WORK/books.thaum.tar.gz" books/thaum/thaum.json
+          fi
+          if [ "$LEXICA_DONE" = true ] && [ -f "$WORK/oracle/books/lexica/lexica.json" ]; then
+            tar -C "$WORK/oracle" -czf "$WORK/books.lexica.tar.gz" books/lexica/lexica.json
           fi
           rm -f "$out/client.log"
           ls -la "$out"
@@ -765,6 +788,7 @@ jobs:
           path: |
             ${{ env.WORK }}/books.guide.tar.gz
             ${{ env.WORK }}/books.thaum.tar.gz
+            ${{ env.WORK }}/books.lexica.tar.gz
           if-no-files-found: ignore
           retention-days: 7
 
@@ -831,9 +855,9 @@ jobs:
           done
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
           echo "published=true" >> "$GITHUB_OUTPUT"
-          for s in books books.thaum; do
+          for s in books books.thaum books.lexica; do
             pack=books.guide.tar.gz
-            if [ "$s" = books.thaum ]; then pack=books.thaum.tar.gz; fi
+            if [ "$s" != books ]; then pack=$s.tar.gz; fi
             # Packed only when that book is done.
             [ -f "$WORK/$pack" ] || continue
             # Books aren't in the full export's own assets: "books.*" as a partial run publishes them, marker last.
@@ -873,6 +897,7 @@ jobs:
           QUESTS: ${{ steps.outcome.outputs.quests }}
           BOOKS: ${{ steps.outcome.outputs.guide }}
           THAUM: ${{ steps.outcome.outputs.thaum }}
+          LEXICA: ${{ steps.outcome.outputs.lexica }}
         run: |
           tag=$(cat "$WORK/out/daily-tag.txt")
           release=${RELEASE:?}
@@ -925,6 +950,14 @@ jobs:
               skip books.thaum "the books stage wrote no Thaumonomicon."
             fi
           fi
+          if [ "${LEXICA:-}" = true ]; then
+            if [ -f "$WORK/books.lexica.tar.gz" ]; then
+              cp "$WORK/books.lexica.tar.gz" "$dir/books.lexica.tar.gz"
+              stages+=(books.lexica)
+            else
+              skip books.lexica "the books stage wrote no Lexica Botania."
+            fi
+          fi
           if [ ${#stages[@]} -eq 0 ]; then
             echo "::error title=Nothing to publish::No done stage has its files."
             exit 1
@@ -940,8 +973,8 @@ jobs:
               files=(data.export.json.gz data.nei-layouts.tar.gz data.gui-textures.tar.gz)
             elif [ "$s" = books ]; then
               files=(books.guide.tar.gz)
-            elif [ "$s" = books.thaum ]; then
-              files=(books.thaum.tar.gz)
+            elif [[ "$s" == books.* ]]; then
+              files=("$s.tar.gz")
             else
               files=("$s.icons.tar.gz")
             fi

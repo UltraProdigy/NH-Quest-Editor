@@ -18,8 +18,9 @@ export const STAGE_ASSETS: Record<string, string[]> = {
   items: ['items.icons.tar.gz'],
   quests: ['quests.icons.tar.gz'],
   books: ['books.guide.tar.gz'],
-  // The books stage's other book, with a marker of its own: either can be missing, or from another run.
+  // The books stage's other books, with a marker each: any can be missing, or from another run.
   'books.thaum': ['books.thaum.tar.gz'],
+  'books.lexica': ['books.lexica.tar.gz'],
 };
 /** The release with a saved version's export, or with the newest daily's. */
 export const releaseName = (version = '') => (version ? `game-data-${version}` : 'game-data');
@@ -300,7 +301,7 @@ export function layOut(release: string, sel: Selection, outDir: string, dl: stri
     if (Object.keys(merged).length) writeFileSync(manifestFile, JSON.stringify(merged));
     rmSync(tmp, { recursive: true, force: true });
   }
-  const books = ['books', 'books.thaum'].filter((st) => s[st]);
+  const books = ['books', 'books.thaum', 'books.lexica'].filter((st) => s[st]);
   if (books.length) rmSync(join(outDir, 'books'), { recursive: true, force: true });
   for (const st of books) {
     const tar = get(STAGE_ASSETS[st][0])!;

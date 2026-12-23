@@ -58,6 +58,11 @@ final class Reflect {
         return null;
     }
 
+    static Object either(Object o, String getter, String fieldName) {
+        Object value = safeCall(o, getter);
+        return value != null ? value : field(o, fieldName);
+    }
+
     /** The first method by name and argument count whose parameters accept the arguments (public first, then declared). */
     private static Method method(Class<?> type, String name, Object[] args, boolean isStatic) {
         List<Method> candidates = new ArrayList<Method>();
