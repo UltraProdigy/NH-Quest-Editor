@@ -596,6 +596,22 @@ const KINDS: [Glyph, RegExp][] = [
   ['body', /human|skin|heart|finger|clone|reincarnation|infusion|spider|armor/i],
 ];
 
+/** A rod with an end piece on both sides. */
+export const ROD: Picture = [
+  '.........aa.',
+  '........aaaa',
+  '........aaaa',
+  '.......##aa.',
+  '......##....',
+  '.....##.....',
+  '....##......',
+  '...##.......',
+  '.aa#........',
+  'aaaa........',
+  'aaaa........',
+  '.aa.........',
+];
+
 /** Scribing tools: their exported icons have Duradisplay's count of the ink left drawn over them. */
 const SCRIBING = /^(thaumcraft:iteminkwell|forbiddenmagic:(crystal|prime|blood)well|witchinggadgets:item\.wg_advancedscribingtools|emt:electricscribingtools)@/;
 export const hasInkCount = (icon: string | undefined) => !!icon && SCRIBING.test(icon);

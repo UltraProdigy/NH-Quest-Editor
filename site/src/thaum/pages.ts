@@ -4,12 +4,23 @@ import type { Book, Entry } from './model.ts';
 
 /** A stack: an item's key, or that with an amount, an ore name, or several to pick from. */
 export type Stack = string | { item: string; n?: number } | { ore: string; n?: number } | { any: (Stack | null)[]; n?: number };
+export type Ores = Record<string, (Stack | null)[]>;
 export interface RawRecipe {
   out?: Stack;
+  /** Grids: columns and rows; none = shapeless. */
+  size?: number[];
+  /** A grid's stacks, or the one in the middle. */
+  in?: Stack | (Stack | null)[];
+  catalyst?: Stack;
+  components?: (Stack | null)[];
+  aspects?: Record<string, number>;
+  instability?: number;
+  /** The research it needs, when that isn't the entry. */
+  research?: string;
   /** Enchantments. */
   name?: string;
   maxLevel?: number;
-  [more: string]: unknown;
+  xp?: number;
 }
 /** NEI's tab and the recipe's number in it, or the recipe itself when NEI hasn't got it. */
 export type PageRecipe = [handler: string, recipe: number] | RawRecipe;
@@ -21,11 +32,15 @@ export interface Page {
   recipes?: PageRecipe[];
   /** Compound pages: width, height, depth. */
   size?: number[];
+  blocks?: (Stack | null)[];
+  aspects?: Record<string, number>;
 }
 export interface Body {
   /** Our own description. */
   words?: string;
   pages: Page[];
+  /** The items of the ore names its stacks use. */
+  ores?: Ores;
 }
 
 /** The kinds that show, by name. Text pages would need their text in the data, a line here and their drawing in book.ts. */
@@ -78,9 +93,9 @@ export const entriesAt = (book: Book, places: number[]) => places.map((p) => boo
 
 /** An entry's pages from the chunk that holds them; a copy's are the original's. */
 export function bodyFrom(chunk: unknown, e: Entry): Body {
-  const all = (chunk as { research?: Record<string, Partial<Body>> } | null)?.research;
+  const { research: all, ores } = (chunk ?? {}) as { research?: Record<string, Partial<Body>>; ores?: Ores };
   const key = e.from ?? e.key;
   const body = all && Object.hasOwn(all, key) ? all[key] : null;
   if (!body) throw new Error(`The pages of ${key} are not where the index says.`);
-  return { words: typeof body.words === 'string' ? body.words : undefined, pages: Array.isArray(body.pages) ? body.pages : [] };
+  return { words: typeof body.words === 'string' ? body.words : undefined, pages: Array.isArray(body.pages) ? body.pages : [], ...(ores ? { ores } : {}) };
 }

@@ -5,16 +5,18 @@ import { contains, mouseButtons, Rect, type Gfx, type TipLine, type Tooltip } fr
 import { drawString, stringWidth } from '../gui/font.ts';
 import { invalidate } from '../gui/frame.ts';
 import { itemLookup } from '../gui/widgets.ts';
+import { stackTip } from '../guide/recipeBox.ts';
 import { itemIndexOf, itemTooltipLines } from '../nei/data.ts';
 import { drawMultilineTip, LINESPACE } from '../nei/draw.ts';
 import { itemsReady, loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
 import { accentOf, drawArrow, drawBook, drawClose, drawIcon, drawTabIcon } from './art.ts';
 import { loadBody } from './data.ts';
-import { LeafPanel, LeafView, leafWidth, text, type Block, type Hit, type PageEnv } from './leaf.ts';
+import { LeafPanel, LeafView, leafWidth, text, type Block, type Hit, type PageEnv, type Turn } from './leaf.ts';
 import { argsOf, type Book, type Entry } from './model.ts';
+import { loadAspects } from './neiRecipes.ts';
 import { openingPage } from './opening.ts';
-import { leafAt, leavesOf, openAt, turned, type Body, type Leaf } from './pages.ts';
+import { leafAt, leavesOf, openAt, turned, type Body, type Leaf, type Page } from './pages.ts';
 import { drawTip, Paint, Press, tipOf, trim } from './parts.ts';
 import { knownOf, recipePage } from './recipePage.ts';
 import type { ThaumScreen } from './screen.ts';
@@ -55,6 +57,9 @@ export class BookScreen extends Screen {
   private wheel = { at: -1e9, rest: 0 };
   /** The item under the mouse: NEI's keys act on it. */
   private item: string | null = null;
+  /** Whether the tooltip is one of NEI's. */
+  private nei = false;
+  private turns = new Map<Page, Turn>();
 
   constructor(parent: Screen, map: ThaumScreen, book: Book, entry: Entry, page = 0) {
     super(parent);
@@ -62,7 +67,7 @@ export class BookScreen extends Screen {
     this.book = book;
     this.entry = entry;
     this.page = page;
-    void loadItemKeys().then(invalidate);
+    void Promise.all([loadItemKeys(), loadAspects(book)]).then(invalidate);
     void this.load();
   }
 
@@ -127,9 +132,9 @@ export class BookScreen extends Screen {
   // ---------------------------------------------------------------- building
 
   private env(width: number): PageEnv {
-    const { book, entry, body, failed, whole } = this;
+    const { book, entry, body, failed, whole, turns } = this;
     return {
-      book, entry, body, failed, whole, width, accent: accentOf(book.tabs[entry.tab].key),
+      book, entry, body, failed, whole, turns, width, accent: accentOf(book.tabs[entry.tab].key),
       open: (e) => this.host.show(new BookScreen(this, this.map, book, e)),
       retry: () => {
         void this.load();
@@ -232,9 +237,15 @@ export class BookScreen extends Screen {
 
   tooltip(mx: number, my: number): Tooltip {
     this.item = null;
+    this.nei = false;
     return super.tooltip(mx, my);
   }
   private hover(hit: Hit): Tooltip {
+    this.nei = !!hit.stack;
+    if (hit.stack) {
+      this.item = hit.item ?? null;
+      return stackTip(hit.stack, []);
+    }
     const i = hit.item === undefined ? undefined : itemIndexOf(hit.item);
     if (i === undefined) return hit.tip ?? null;
     this.item = hit.item!;
@@ -243,7 +254,7 @@ export class BookScreen extends Screen {
     return lines;
   }
   drawTooltip(gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number) {
-    if (this.item) drawMultilineTip(gfx, lines, mx + 12, my - 12, this.width, this.height);
+    if (this.item || this.nei) drawMultilineTip(gfx, lines, mx + 12, my - 12, this.width, this.height);
     else drawTip(gfx, lines, mx, my, this.width, this.height);
   }
 
@@ -261,6 +272,7 @@ export class BookScreen extends Screen {
     const now = performance.now();
     const waited = now - this.wheel.at;
     const view = this.views.find((v) => contains(v.transform, mx, my));
+    if (view?.shift(mx, my, d)) return true;
     if (view?.canScroll(d)) {
       this.wheel = { at: now, rest: REST };
       view.scroll(mx, my, d);

@@ -1,73 +1,114 @@
-// The recipe pages. For now what they make and a word that the recipe follows.
+// The recipe pages: what they make and how, enchantments, and what multiblocks are built of.
 
-import { handlerList, itemIndexOf, itemKeyAt, itemName, recipe, slotAmount, slotItems } from '../nei/data.ts';
-import { recipeSlots } from '../nei/handlers.ts';
-import { itemsReady, neiKey } from '../itemKeys.ts';
-import { drawPicture } from './art.ts';
-import { drawString } from '../gui/font.ts';
-import { BRIGHT, DIM, gap, itemRow, link, text, type Block, type PageEnv } from './leaf.ts';
-import { KINDS, type Page, type PageRecipe, type Stack } from './pages.ts';
-import { GLYPHS } from './pictures.ts';
+import { itemsReady } from '../itemKeys.ts';
+import { handlerList, slotItems } from '../nei/data.ts';
+import { aspectRows, BRIGHT, button, column, DIM, gap, heading, link, text, type Block, type PageEnv } from './leaf.ts';
+import { neiRecipe, retryRecipes } from './neiRecipes.ts';
+import { KINDS, type Page, type PageRecipe, type RawRecipe, type Stack } from './pages.ts';
+import { neiBlock, ownBlock, resultOf, takenBy, takeTurns } from './recipeDraw.ts';
+import { stackRow, titleOf, whatOf, type What } from './stacks.ts';
 
-export interface Made {
-  key: string;
-  name: string;
-  n: number;
+/** Loads what a page shown needs; changes when it has more to show than when it was laid out. */
+export const knownOf = (p: Page | null) => (p?.recipes ?? []).map((r) => {
+  const found = Array.isArray(r) ? neiRecipe(r, true) : null;
+  return typeof found === 'string' ? found[0] : 1;
+}).join('');
+
+/** The game's mark for a place that stays empty. */
+const EMPTY = /^thaumcraft:blockhole@/;
+
+function neiPart(page: Page, r: [string, number], env: PageEnv): Block | null {
+  const found = neiRecipe(r);
+  if (typeof found === 'string') return null;
+  const { h, rec } = found;
+  const out = resultOf(h, rec);
+  const made = slotItems(out?.slot);
+  const same = page.t === 'infusion' && made.length > 0 && takenBy(h, rec).some((l) => made.every((i) => l.includes(i)));
+  return column([
+    out ? titleOf(out, env) : text('NEI doesn\'t say what this makes.', env, DIM, true), neiBlock(h, rec, r[1], env),
+    ...(same ? [gap(4), text(CHANGED, env, DIM)] : []),
+  ]);
 }
 
-const itemOf = (s: Stack | null | undefined): { key: string; n: number } | null => {
-  if (!s) return null;
-  if (typeof s === 'string') return { key: s, n: 1 };
-  if ('item' in s) return { key: s.item, n: s.n ?? 1 };
-  return 'any' in s ? itemOf(s.any.find(Boolean)) : null;
-};
+const CHANGED = 'The infusion changes the item in the middle.';
 
-/** What a recipe makes; null while that loads, undefined when it isn't known. */
-export function madeBy(r: PageRecipe): Made | null | undefined {
-  if (!itemsReady) return null;
-  if (!Array.isArray(r)) {
-    const out = itemOf(r.out);
-    const key = out && neiKey(out.key);
-    const i = key ? itemIndexOf(key) : undefined;
-    return i === undefined ? undefined : { key: key!, name: itemName(i), n: out!.n };
+function ownPart(page: Page, r: RawRecipe, env: PageEnv): Block {
+  const ores = env.body?.ores ?? {};
+  const enchant = page.t === 'enchant';
+  const out: What | null = whatOf(r.out, ores);
+  const before = page.t === 'infusion' && !Array.isArray(r.in) ? whatOf(r.in, ores) : null;
+  const same = !!out && !!before && !out.glyph && slotItems(out.slot).join() === slotItems(before.slot).join();
+  const needs = r.research ? env.book.byKey.get(r.research) : undefined;
+  const facts = [
+    ...(r.instability === undefined ? [] : [`Instability: ${r.instability}`]),
+    ...(r.xp === undefined ? [] : [`XP: ${r.xp}`]),
+  ];
+  return column([
+    enchant ? text((r.name ?? 'Enchantment') + ((r.maxLevel ?? 1) > 1 ? ` §7up to level ${r.maxLevel}` : ''), env, BRIGHT, true)
+      : out ? titleOf(out, env) : text('The book\'s data doesn\'t say what this makes.', env, DIM, true),
+    gap(enchant ? 6 : 2), ownBlock(page.t, r, env), gap(6),
+    ...((page.t === 'arcane' || page.t === 'crafting') && !r.size ? [text('Shapeless', env, DIM, true), gap(4)] : []),
+    ...facts.flatMap((f) => [text(f, env), gap(2)]), ...(facts.length ? [gap(4)] : []),
+    ...aspectRows(r, env),
+    ...(same ? [text(CHANGED, env, DIM), gap(4)] : []),
+    ...(needs ? [link(needs, env, 'Needs'), gap(4)] : []),
+    text(enchant ? 'NEI doesn\'t show enchanting.' : 'NEI doesn\'t have this recipe the way the book shows it.', env, DIM),
+  ]);
+}
+
+function recipes(page: Page, list: PageRecipe[], env: PageEnv): Block[] {
+  const states = list.map((r) => (Array.isArray(r) ? neiRecipe(r) : null));
+  if (states.includes('loading')) return [text('Loading the recipe...', env, DIM, true)];
+  const failed = states.includes('failed'), gone = states.filter((s) => s === 'gone').length;
+  const parts = list.map((r) => (Array.isArray(r) ? neiPart(page, r, env) : ownPart(page, r, env))).filter((b) => b !== null);
+  const which = parts.length ? 'Some of its recipes' : list.length > 1 ? 'Its recipes' : 'The recipe';
+  return [
+    ...(parts.length ? [takeTurns(page, parts, env), gap(6)] : []),
+    ...(failed ? [text(`${which} could not load.`, env), button('Try again', env, () => {
+      retryRecipes();
+      env.refresh();
+    }), gap(6)] : []),
+    ...(gone ? [text(`${which} ${gone > 1 || parts.length ? 'are' : 'is'} missing from NEI's data.`, env, DIM)] : []),
+    ...(list.length ? [] : [text('The book\'s data has no recipe for this page.', env, DIM)]),
+  ];
+}
+
+/** What a multiblock is built of: equal blocks together, most first. */
+export function blocksOf(list: (Stack | null)[]): [Stack, number][] {
+  const count = new Map<string, [Stack, number]>();
+  for (const s of list) {
+    if (!s || (typeof s === 'string' && EMPTY.test(s))) continue;
+    const key = JSON.stringify(s), n = typeof s === 'string' ? 1 : (s.n ?? 1);
+    const was = count.get(key);
+    if (was) was[1] += n;
+    else count.set(key, [s, n]);
   }
-  const h = handlerList().findIndex((x) => x.id === r[0]);
-  if (h < 0) return undefined;
-  const rec = recipe(h, r[1]);
-  if (!rec) return null;
-  const slot = recipeSlots(handlerList()[h], rec, 0).find((s) => !s.input && !s.other);
-  const i = slot && slotItems(slot.slot)[0];
-  return i === undefined ? undefined : { key: itemKeyAt(i), name: slot!.name ?? itemName(i), n: slotAmount(slot!.slot) };
+  return [...count.values()].sort((a, b) => b[1] - a[1]);
 }
 
-/** Changes when a page has more to show than when it was laid out. */
-export const knownOf = (p: Page | null) => (p?.t === 'enchant' ? '' : (p?.recipes ?? []).map((r) => (madeBy(r) === null ? 0 : 1)).join(''));
+const amount = (s: Stack, n: number): Stack => (typeof s === 'string' ? { item: s, n } : { ...s, n });
 
-/** A recipe page's blocks: 6f draws the recipes here, in place of the line that they follow. */
+function multiblock(page: Page, env: PageEnv): Block[] {
+  const blocks = blocksOf(page.blocks ?? []);
+  return [
+    ...(page.size?.length === 3 ? [text(`${page.size.join(' x ')} blocks`, env, BRIGHT, true), gap(6)] : []),
+    ...(blocks.length ? [heading('Blocks', env), gap(2)] : []),
+    ...blocks.flatMap(([s, n]) => {
+      const w = whatOf(amount(s, n), env.body?.ores ?? {});
+      return w ? [stackRow(w, env)] : [];
+    }),
+    gap(6), ...aspectRows(page, env), text('The 3D view comes later.', env, DIM),
+  ];
+}
+
+/** A recipe page's blocks. */
 export function recipePage(page: Page, env: PageEnv): Block[] {
   const after = page.needs ? env.book.byKey.get(page.needs) : undefined;
   const out: Block[] = [text(KINDS[page.t], env, env.accent, true), gap(4)];
   if (after) out.push(link(after, env, 'after'), gap(4));
-  if (page.t === 'compound') {
-    if (page.size?.length === 3) out.push(text(`${page.size.join(' x ')} blocks`, env, BRIGHT, true), gap(6));
-    return [...out, text('The 3D view comes later.', env, DIM, true)];
+  if (!itemsReady) return [...out, text('Loading the items...', env, DIM, true)];
+  if (!handlerList().length) {
+    return [...out, text('NEI\'s items and recipes could not load.', env), button('Try again', env, retryRecipes)];
   }
-  if (page.t === 'enchant') {
-    for (const r of page.recipes ?? []) {
-      if (Array.isArray(r) || !r.name) continue;
-      const line = r.name + ((r.maxLevel ?? 1) > 1 ? ` §7up to level ${r.maxLevel}` : '');
-      out.push({
-        h: 20,
-        draw(gfx) {
-          drawPicture(gfx, GLYPHS.enchantment, 2, 3, 12, BRIGHT, env.accent);
-          drawString(gfx, line, 22, 6, BRIGHT);
-        },
-      });
-    }
-    return [...out, gap(6), text('The recipe follows later.', env, DIM)];
-  }
-  const made = (page.recipes ?? []).map(madeBy).filter((m): m is Made => !!m);
-  const one = made.filter((m, i) => made.findIndex((x) => x.key === m.key && x.n === m.n) === i);
-  for (const m of one) out.push(itemRow(m.key, m.name, m.n, env), gap(2));
-  return [...out, gap(6), text(one.length ? 'The recipe follows later. Until then the item opens NEI.' : 'The recipe follows later.', env, DIM)];
+  return [...out, ...(page.t === 'compound' ? multiblock(page, env) : recipes(page, page.recipes ?? [], env))];
 }

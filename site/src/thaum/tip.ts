@@ -59,5 +59,6 @@ export function describe(book: Book, e: Entry, here: number, names: Names): TipP
 }
 
 export const aspectOf = (book: Book, tag: string): Aspect => book.aspects.get(tag) ?? { tag, name: tag, color: '#888888' };
-/** An entry's aspects, most first. */
-export const aspectsOf = (book: Book, e: Entry) => Object.entries(e.aspects ?? {}).sort((a, b) => b[1] - a[1]).map(([tag, n]): [Aspect, number] => [aspectOf(book, tag), n]);
+/** The aspects of an entry, a recipe or a page, most first. */
+export const aspectsOf = (book: Book, of: { aspects?: Record<string, number> }) =>
+  Object.entries(of.aspects ?? {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([tag, n]): [Aspect, number] => [aspectOf(book, tag), n]);

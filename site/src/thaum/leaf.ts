@@ -1,17 +1,24 @@
 // A side of the open book: blocks one under the other, which scroll when they don't fit.
 
-import { BasePanel, Rect, SwipePager, contains, type Gfx, type Tooltip, type TouchView } from '../gui/core.ts';
+import { BasePanel, Rect, SwipePager, contains, keys, type Gfx, type Tooltip, type TouchView } from '../gui/core.ts';
+import { invalidate } from '../gui/frame.ts';
 import { CanvasScrolling } from '../gui/widgets.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { splitString } from '../gui/text.ts';
-import { drawIcon, drawItem } from './art.ts';
+import { shiftSlot, slotItems } from '../nei/data.ts';
+import type { PlacedSlot } from '../nei/handlers.ts';
+import type { NeiHandler } from '../nei/model.ts';
+import { drawIcon } from './art.ts';
 import type { Book, Entry } from './model.ts';
-import type { Body, Leaf } from './pages.ts';
-import { trim } from './parts.ts';
+import type { Body, Leaf, Page } from './pages.ts';
+import { aspectCell, aspectLine, trim } from './parts.ts';
+import { aspectsOf } from './tip.ts';
 
 /** What the mouse is over in a block. */
 export interface Hit {
   tip?: Tooltip;
+  /** A stack of a recipe, for NEI's tooltip. */
+  stack?: { ps: PlacedSlot; item: number; h: NeiHandler };
   /** NEI's key of an item: a click shows its recipes, a right click its uses. */
   item?: string;
   press?: () => void;
@@ -21,6 +28,12 @@ export interface Block {
   h: number;
   draw(gfx: Gfx, mx: number, my: number): void;
   at?(mx: number, my: number): Hit | null;
+}
+
+/** Which of a page's recipes shows: `at` is where they start from while they go round, or the one they stand still at. */
+export interface Turn {
+  still: boolean;
+  at: number;
 }
 
 /** What drawing a page may use. */
@@ -39,6 +52,7 @@ export interface PageEnv {
   tip: (e: Entry) => Tooltip;
   /** Lists shown whole. */
   whole: Set<string>;
+  turns: Map<Page, Turn>;
   refresh: () => void;
 }
 
@@ -106,19 +120,42 @@ export function link(e: Entry, env: PageEnv, before = ''): Block {
   };
 }
 
-/** An item with its name beside it. */
-export function itemRow(key: string, name: string, n: number, env: PageEnv): Block {
-  const lines = splitString(name, env.width - 22, true);
-  const h = Math.max(20, lines.length * 10 + 2);
-  const top = Math.floor((h - 16) / 2);
+/** Aspects with their names and amounts, under a heading. */
+export function aspectRows(of: { aspects?: Record<string, number> }, env: PageEnv): Block[] {
+  const list = aspectsOf(env.book, of);
+  if (!list.length) return [];
+  const cell = aspectCell(list);
+  const cols = Math.min(3, Math.max(1, Math.floor(env.width / cell)));
+  const rows: Block[] = [heading('Aspects', env)];
+  for (let i = 0; i < list.length; i += cols) {
+    const line = aspectLine(env.book, list.slice(i, i + cols), cell);
+    rows.push({ h: 11, draw: (gfx) => line.draw(gfx, 0, 1) });
+  }
+  return [...rows, gap(6)];
+}
+
+/** Blocks one under the other, as one. */
+export function column(blocks: Block[]): Block {
   return {
-    h,
+    h: blocks.reduce((n, b) => n + b.h, 0),
     draw(gfx, mx, my) {
-      if (mx >= 0 && mx < 16 && my >= top && my < top + 16) gfx.fill(-1, top - 1, 18, 18, 0x30ffffff);
-      drawItem(gfx, key, 0, top, 16, n > 1 ? String(n) : '');
-      lines.forEach((l, i) => drawString(gfx, l, 22, Math.floor((h - lines.length * 10) / 2) + 1 + i * 10, BRIGHT));
+      let y = 0;
+      for (const b of blocks) {
+        gfx.push();
+        gfx.translate(0, y);
+        b.draw(gfx, mx, my - y);
+        gfx.pop();
+        y += b.h;
+      }
     },
-    at: (mx, my) => (mx >= 0 && mx < env.width && my >= 0 && my < h ? { item: key } : null),
+    at(mx, my) {
+      let y = 0;
+      for (const b of blocks) {
+        if (my >= y && my < y + b.h) return b.at?.(mx, my - y) ?? null;
+        y += b.h;
+      }
+      return null;
+    },
   };
 }
 
@@ -127,7 +164,7 @@ export class LeafPanel extends BasePanel {
   private view: LeafView;
   private use: (hit: Hit, b: number) => boolean;
   private hover: (hit: Hit) => Tooltip;
-  private pressed: { x: number; y: number; b: number; top: number } | null = null;
+  private pressed: { x: number; y: number; b: number; top: number; hit: Hit | null } | null = null;
   constructor(blocks: Block[], view: LeafView, use: (hit: Hit, b: number) => boolean, hover: (hit: Hit) => Tooltip) {
     super(new Rect(0, 0, innerWidth(view), blocks.reduce((n, b) => n + b.h, PAD * 2)));
     this.blocks = blocks;
@@ -157,8 +194,9 @@ export class LeafPanel extends BasePanel {
     }
   }
   mouseDown(mx: number, my: number, b: number) {
-    const uses = b === 1 && !!this.at(mx, my)?.item;
-    this.pressed = b === 0 || uses ? { x: mx, y: my, b, top: this.view.window.ry } : null;
+    const hit = this.at(mx, my);
+    const uses = b === 1 && !!hit?.item;
+    this.pressed = b === 0 || uses ? { x: mx, y: my, b, top: this.view.window.ry, hit } : null;
     // A left press can drag the page; a right click on nothing goes back.
     return uses;
   }
@@ -166,8 +204,16 @@ export class LeafPanel extends BasePanel {
     const p = this.pressed;
     this.pressed = null;
     if (!p || b !== p.b || Math.abs(this.view.window.ry - p.top) > 3 || Math.hypot(mx - p.x, my - p.y) > 4) return false;
-    const hit = this.at(mx, my);
-    return !!hit && this.use(hit, b);
+    // What was pressed: a cycling stack may have moved on since.
+    return !!p.hit && this.use(p.hit, b);
+  }
+  /** NEI's Shift + scroll: the next item a stack can be. */
+  scroll(mx: number, my: number, d: number) {
+    const slot = keys.shift ? this.at(mx, my)?.stack?.ps.slot : undefined;
+    if (slot === undefined || new Set(slotItems(slot)).size < 2) return false;
+    shiftSlot(slot, d > 0 ? 1 : -1);
+    invalidate();
+    return true;
   }
   tooltip(mx: number, my: number): Tooltip {
     const hit = this.at(mx, my);
@@ -196,6 +242,11 @@ export class LeafView extends CanvasScrolling {
   canScroll(d: number) {
     const at = this.scrollY.readRaw();
     return this.scrollBounds.rh > 0 && (d < 0 ? at > 0 : at < 1);
+  }
+  /** Shift and the wheel over a stack; false when there is none to move on. */
+  shift(mx: number, my: number, d: number) {
+    const [x, y] = this.toLocal(mx, my);
+    return this.children.some((c) => c.scroll(x, y, d));
   }
   draw(gfx: Gfx, mx: number, my: number) {
     super.draw(gfx, mx, my);

@@ -4,12 +4,10 @@ import { drawString } from '../gui/font.ts';
 import { splitString } from '../gui/text.ts';
 import { itemsReady } from '../itemKeys.ts';
 import { drawEntry, drawPicture, iconKey } from './art.ts';
-import { button, DIM, gap, heading, link, text, type Block, type PageEnv } from './leaf.ts';
+import { aspectRows, button, DIM, gap, heading, link, text, type Block, type PageEnv } from './leaf.ts';
 import type { Entry } from './model.ts';
 import { childrenOf, entriesAt, missingText } from './pages.ts';
-import { aspectCell, aspectLine } from './parts.ts';
 import { MARKS } from './pictures.ts';
-import { aspectsOf } from './tip.ts';
 
 /** Links listed before the rest waits for a click. */
 const LISTED = 8;
@@ -35,19 +33,6 @@ function head(env: PageEnv): Block {
   };
 }
 
-function aspects(env: PageEnv): Block[] {
-  const list = aspectsOf(env.book, env.entry);
-  if (!list.length) return [];
-  const cell = aspectCell(list);
-  const cols = Math.min(3, Math.max(1, Math.floor(env.width / cell)));
-  const rows: Block[] = [heading('Aspects', env)];
-  for (let i = 0; i < list.length; i += cols) {
-    const line = aspectLine(env.book, list.slice(i, i + cols), cell);
-    rows.push({ h: 11, draw: (gfx) => line.draw(gfx, 0, 1) });
-  }
-  return [...rows, gap(6)];
-}
-
 function links(name: string, list: Entry[], env: PageEnv): Block[] {
   if (!list.length) return [];
   const all = env.whole.has(name) || list.length <= LISTED + 2;
@@ -70,7 +55,7 @@ export function openingPage(env: PageEnv): Block[] {
   if (env.failed) out.push(text('Its pages could not load.', env), button('Try again', env, env.retry), gap(6));
   else if (!body) out.push(text('Loading its pages...', env, DIM), gap(6));
   else if (missingText(body)) out.push(text(missingText(body), env, DIM), gap(6));
-  out.push(...aspects(env));
+  out.push(...aspectRows(e, env));
   if (e.warp) {
     out.push({
       h: 14,
