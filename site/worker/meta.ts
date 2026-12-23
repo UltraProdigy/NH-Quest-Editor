@@ -57,6 +57,31 @@ export function guidePageOf(url: URL): string | null {
   return at.args.length ? idOf(at.args.map(decode)) : 'gregtech:index.md';
 }
 
+/** What scripts/build-thaum.ts says of the Thaumonomicon's tabs and entries: names, and our own words on an entry. */
+export type ThaumPreviews = { tabs?: Record<string, string>; research?: Record<string, [name: string, words: string, tab: string]> };
+export const THAUM_DIR = 'data/latest/books/thaumonomicon/';
+
+/** The tab, entry and page at a Thaumonomicon address; null for other addresses, and for saved versions, which have none. */
+export function thaumPageOf(url: URL): string[] | null {
+  const at = matchPath(url.pathname);
+  return at?.page !== 'thaumonomicon' || url.searchParams.has('v') ? null : at.args.map(decode);
+}
+
+/** An address's title and description; null when the file isn't what it should be. An unknown entry or tab gets the book's own. */
+export function thaumTags(all: ThaumPreviews | null, [tab = '', key = '']: readonly string[]): { title: string; description: string } | null {
+  const { tabs, research } = all && typeof all === 'object' ? all : {};
+  if (!tabs || !research || typeof tabs !== 'object' || typeof research !== 'object') return null;
+  const nameOf = (k: string) => (Object.hasOwn(tabs, k) && typeof tabs[k] === 'string' ? tabs[k] : '');
+  const entry = Object.hasOwn(research, key) ? research[key] : null;
+  if (Array.isArray(entry) && entry[0] && typeof entry[0] === 'string') {
+    const [title, words, at] = entry, on = nameOf(String(at));
+    return { title, description: (typeof words === 'string' && words) || `Research in the Thaumonomicon${on && `, ${on} tab`}: its recipes, aspects and what it needs.` };
+  }
+  const name = nameOf(tab);
+  if (name) return { title: `${name} · Thaumonomicon`, description: `The map of the ${name} research.` };
+  return { title: 'Thaumonomicon', description: 'The research of Thaumcraft and its addons in GTNH: maps, recipes and aspects.' };
+}
+
 /** The page's own path, as the site writes it. */
 export function pagePath(p: URLSearchParams): string {
   const mode = modeOf(p);
@@ -105,8 +130,8 @@ export function tabAllows(p: URLSearchParams, tabs: TabIndex | null, quests: () 
 }
 
 /** The small line above the title: "GTNH <version> NEI Recipes", "GTNH <version> Questbook". */
-export function siteName(mode: Mode | 'guide', versionLabel: string): string {
-  const what = mode === 'guide' ? 'Guide' : mode === 'quest' ? 'Questbook' : mode === 'recipe' ? 'NEI Recipes' : 'NEI Uses';
+export function siteName(mode: Mode | 'guide' | 'thaumonomicon', versionLabel: string): string {
+  const what = mode === 'guide' ? 'Guide' : mode === 'thaumonomicon' ? 'Thaumonomicon' : mode === 'quest' ? 'Questbook' : mode === 'recipe' ? 'NEI Recipes' : 'NEI Uses';
   return ['GTNH', versionLabel, what].filter(Boolean).join(' ');
 }
 

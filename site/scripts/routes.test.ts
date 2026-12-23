@@ -136,6 +136,33 @@ test('guide pages get tags for link-preview apps only, from the site\'s own file
   assert.ok(!asked.includes('/data/latest/books/guide/previews.json'));
 });
 
+test('Thaumonomicon pages get tags for link-preview apps, and stay as they are without the book\'s file', async () => {
+  const file = '/data/latest/books/thaumonomicon/previews.json';
+  const json: Record<string, unknown> = { '/data/versions.json': { versions: [{ id: 'latest', label: '2.10' }] } };
+  const env = {
+    ASSETS: {
+      fetch: async (r: Request | URL) => {
+        const path = new URL(r instanceof Request ? r.url : r).pathname;
+        return path === '/' ? new Response('<html><head><title>x</title></head></html>') : path in json ? Response.json(json[path]) : new Response('', { status: 404 });
+      },
+    },
+  };
+  const get = async (path: string, ua = 'Mozilla/5.0 (compatible; Discordbot/2.0)') => {
+    const r = await worker.fetch(new Request(`https://questbook.gtnh.app${path}`, { headers: { 'user-agent': ua } }), env, { waitUntil() {}, passThroughOnException() {} });
+    assert.equal(r.status, 200, path);
+    return r.text();
+  };
+  assert.equal(await get('/thaumonomicon/ONE'), '<html><head><title>x</title></head></html>');
+  json[file] = { tabs: { ONE: 'First' }, research: { 'A B': ['Entry <A>', 'Our words.', 'ONE'], C: ['Entry C', '', 'ONE'] } };
+  const html = await get('/thaumonomicon/ONE/A%20B/3');
+  for (const s of ['og:title" content="Entry &lt;A&gt;"', 'Our words.', '2.10 Thaumonomicon', 'content="summary"']) assert.ok(html.includes(s), s);
+  assert.ok(!html.includes('og:image'));
+  assert.ok((await get('/thaumonomicon/ONE')).includes('og:title" content="First · Thaumonomicon"'));
+  assert.ok((await get('/thaumonomicon')).includes('og:title" content="Thaumonomicon"'));
+  assert.ok(!(await get('/thaumonomicon/ONE/C', 'Mozilla/5.0')).includes('og:'));
+  assert.ok(!(await get('/thaumonomicon/ONE/C?v=2.9.3')).includes('og:'));
+});
+
 test('a title or text with a $ in it stays as written', () => {
   const said = "Costs $& and $' and $$5 $1";
   const html = withPreviewTags('<html><head><title>x</title></head><body>B</body></html>', { site: 's', title: said, description: said, url: 'https://x/' });

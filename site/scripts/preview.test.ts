@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName } from '../worker/meta.ts';
+import { previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName, thaumTags, type ThaumPreviews } from '../worker/meta.ts';
 import { hostRedirect } from '../src/routes.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 import { shardOf } from '../src/nei/model.ts';
@@ -48,6 +48,19 @@ test('the line above the title names the version and what the page is', () => {
   assert.equal(siteName('recipe', '2.9.3'), 'GTNH 2.9.3 NEI Recipes');
   assert.equal(siteName('usage', 'Daily 412'), 'GTNH Daily 412 NEI Uses');
   assert.equal(siteName('quest', ''), 'GTNH Questbook');
+});
+
+test('the Thaumonomicon\'s tags: an entry, a tab, the book, and nothing from a file that makes no sense', () => {
+  const all = { tabs: { ONE: 'First' }, research: { A: ['Entry A', 'Our words.', 'ONE'], B: ['Entry B', '', 'ONE'], C: ['Entry C', '', 'GONE'] } } as ThaumPreviews;
+  assert.deepEqual(thaumTags(all, ['ONE', 'A', '2']), { title: 'Entry A', description: 'Our words.' });
+  // An entry that moved to another tab is still found.
+  assert.match(thaumTags(all, ['OLD', 'B'])!.description, /^Research in the Thaumonomicon, First tab: /);
+  assert.match(thaumTags(all, ['ONE', 'C'])!.description, /^Research in the Thaumonomicon: /);
+  assert.equal(thaumTags(all, ['ONE', 'constructor'])!.title, 'First · Thaumonomicon');
+  for (const args of [[], ['toString'], ['NOPE', 'NOPE']]) assert.equal(thaumTags(all, args)!.title, 'Thaumonomicon');
+  for (const bad of [null, 'text', 5, [], {}, { tabs: {} }, { tabs: 'x', research: {} }]) assert.equal(thaumTags(bad as never, ['ONE', 'A']), null);
+  assert.equal(thaumTags({ tabs: { ONE: 3 }, research: { A: 'x', B: [null] } } as never, ['ONE', 'A'])!.title, 'Thaumonomicon');
+  assert.equal(siteName('thaumonomicon', '2.10'), 'GTNH 2.10 Thaumonomicon');
 });
 
 test('quests are found by short id, with the lines they are in', () => {
