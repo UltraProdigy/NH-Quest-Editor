@@ -52,6 +52,26 @@ export function tabSlots(count: number, height: number, page: number): TabSlots 
   return { pages, page: now, slots, perSide };
 }
 
+/** What a tab's button needs besides its name, and the frame's header besides the open tab's: icons, search field, margins. */
+const BESIDE_NAME = 29, BESIDE_TITLE = 190;
+
+/**
+ * How wide the tabs at each side are, from the widths of their names: as wide as the longest there, on whichever page
+ * of tabs, so that turning those doesn't move the map. Icons alone when the frame would get less than half the
+ * window, or couldn't show a tab's name beside the search field.
+ */
+export function tabWidths(names: readonly number[], width: number, height: number): { named: boolean; sides: [number, number] } {
+  const sides: [number, number] = [TAB, TAB];
+  for (let page = 0, pages = 1; page < pages; page++) {
+    const s = tabSlots(names.length, height, page);
+    pages = s.pages;
+    for (const { tab, side } of s.slots) sides[side] = Math.max(sides[side], names[tab] + BESIDE_NAME);
+  }
+  const frame = width - sides[0] - sides[1] - 4;
+  const named = frame * 2 >= width && frame >= Math.max(...names) + BESIDE_TITLE;
+  return { named, sides: named ? sides : [TAB, TAB] };
+}
+
 /** The mouse position that has the tooltip code put a box of this size beside an entry, inside the window. */
 export function boxAt(entry: { x: number; y: number; size: number }, w: number, h: number, W: number, H: number): [number, number] {
   // The box is drawn 12 to the right of the mouse and 12 above it, with a border of 4.

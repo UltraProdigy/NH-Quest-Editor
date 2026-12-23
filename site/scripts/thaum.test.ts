@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { argsOf, entryAt, placeOf, readBook, searchBook, type Book } from '../src/thaum/model.ts';
-import { boxAt, cellAt, centreOf, secretOf, shapeOf, startOf, tabSlots } from '../src/thaum/map.ts';
+import { boxAt, cellAt, centreOf, secretOf, shapeOf, startOf, tabSlots, tabWidths } from '../src/thaum/map.ts';
 import { describe } from '../src/thaum/tip.ts';
 import { drawnTabs, glyphOf, GLYPHS, MARKS, tabHue, tabPicture, TILE, tileOf } from '../src/thaum/pictures.ts';
 import { matchPath, normRoute, pathOf } from '../src/routes.ts';
@@ -79,6 +79,23 @@ test('tabs go down both sides, in pages when the window is low', () => {
   assert.deepEqual(seen, Array.from({ length: 27 }, (_, i) => i));
   assert.equal(tabSlots(27, 6 * 24, 99).page, pages - 1);
   assert.ok(tabSlots(27, 0, 0).slots.length > 0);
+});
+
+test('tabs show their names when the map keeps half the window and its header', () => {
+  const names = [40, 90, 20, 60];
+  // Two on each side: the longest of a side is its width.
+  const wide = tabWidths(names, 640, 390);
+  assert.deepEqual(wide, { named: true, sides: [119, 89] });
+  const icons = { named: false, sides: [24, 24] };
+  // The frame needs 280 for its header here, and both sides take 212.
+  assert.deepEqual([tabWidths(names, 492, 390), tabWidths(names, 491, 390)], [wide, icons]);
+  // Longer names: half the window counts.
+  const long = [200, 200, 200, 200];
+  assert.deepEqual([tabWidths(long, 924, 390).named, tabWidths(long, 923, 390)], [true, icons]);
+  // In pages, a side has one width for all of them.
+  assert.deepEqual(tabWidths([10, 20, 30, 80], 640, 48).sides, tabWidths([10, 20, 30, 80], 640, 390).sides);
+  assert.deepEqual(tabWidths([10, 20, 30, 40, 90, 20], 640, 48).sides, [119, 69]);
+  assert.deepEqual(tabWidths([], 640, 390).sides, [24, 24]);
 });
 
 test('a tapped entry\'s box stays inside the window', () => {

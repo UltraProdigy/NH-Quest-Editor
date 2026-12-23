@@ -1,6 +1,7 @@
 // Draws the Thaumonomicon's frame, tabs, map and aspects.
 
 import type { Gfx, Rect } from '../gui/core.ts';
+import { drawString } from '../gui/font.ts';
 import { drawItemKey, itemInfo } from '../gui/items.ts';
 import { itemIndexOf } from '../nei/data.ts';
 import { itemsReady, neiKey } from '../itemKeys.ts';
@@ -86,14 +87,16 @@ export function drawBook(gfx: Gfx, x: number, y: number, w: number, h: number, b
   }
 }
 
-/** A tab's button at the left (0) or right (1) of the frame. */
-export function drawTab(gfx: Gfx, key: string, x: number, y: number, side: 0 | 1, here: boolean, over: boolean) {
-  const w = 24, h = 23;
+/** A tab's button at the left (0) or right (1) of the frame, with its name where that has room. */
+export function drawTab(gfx: Gfx, key: string, name: string, x: number, y: number, w: number, side: 0 | 1, here: boolean, over: boolean) {
+  const h = 23;
   gfx.fill(x, y, w, h, 0xff0b0c10);
   const x0 = side === 0 ? x + 1 : x;
   gfx.fill(x0, y + 1, w - 1, h - 2, here ? 0xff454a58 : over ? 0xff343843 : 0xff1c1f26);
   gfx.fill(side === 0 ? x + 1 : x + w - 3, y + 1, 2, h - 2, here ? accentOf(key) : mix(accentOf(key), 0xff1c1f26, 0.6));
-  drawTabIcon(gfx, key, x + (side === 0 ? 7 : 5), y + 5, 12);
+  const ix = x + (side === 0 ? 7 : 5);
+  drawTabIcon(gfx, key, ix, y + 5, 12);
+  if (name) drawString(gfx, name, ix + 17, y + 8, here || over ? 0xffffffff : 0xffc2c6d2);
 }
 
 /** A button with an arrow: left or right. */

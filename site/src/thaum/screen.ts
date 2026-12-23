@@ -12,7 +12,7 @@ import { isPhone, type MenuRow } from '../phoneMenu.ts';
 import { BookScreen } from './book.ts';
 import { loadThaum, thaum } from './data.ts';
 import { argsOf, entryAt, placeOf, searchBook, type Book, type Entry, type Tab } from './model.ts';
-import { areaOf, boxAt, CELL, cellAt, centreOf, startOf, TAB, tabSlots, type TabSlots } from './map.ts';
+import { areaOf, boxAt, CELL, cellAt, centreOf, startOf, TAB, tabSlots, tabWidths, type TabSlots } from './map.ts';
 import { drawTip, Paint, Press, tipOf, tipScale, trim } from './parts.ts';
 import { drawArrow, drawEntry, drawFrame, drawIcon, drawLink, drawPaper, drawTab, drawTabIcon } from './art.ts';
 
@@ -309,10 +309,11 @@ export class ThaumScreen extends Screen {
   build() {
     const W = this.width, H = this.height;
     const phone = isPhone();
-    const side = phone ? 2 : TAB + 2;
-    const head = phone ? 26 : 22;
-    const box = new Rect(side, 3, W - side * 2, H - 6);
     const book = this.book;
+    const tabs = tabWidths((book?.tabs ?? []).map((t) => stringWidth(t.name)), W, H - 10);
+    const [before, after] = phone ? [2, 2] : tabs.sides.map((w) => w + 2);
+    const head = phone ? 26 : 22;
+    const box = new Rect(before, 3, W - before - after, H - 6);
     const tab = book?.tabs[this.tab];
     this.root.add(new Paint(box, (gfx) => drawFrame(gfx, box.rx, box.ry, box.rw, box.rh, head, tab?.key ?? '')));
     if (!book || !tab) return this.buildMessage(box);
@@ -354,7 +355,7 @@ export class ThaumScreen extends Screen {
       drawTabIcon(gfx, tab.key, nx, y, 12);
       drawString(gfx, title, nx + 16, y + 2, 0xffffffff, true);
     }));
-    if (!phone) this.buildTabs(book, box);
+    if (!phone) this.buildTabs(book, box, tabs);
     this.root.add(this.field);
     if (this.searching && this.field.text.trim()) this.buildResults(book, box, head, phone);
   }
@@ -375,22 +376,22 @@ export class ThaumScreen extends Screen {
   }
 
   /** The tabs down both sides of the frame. */
-  private buildTabs(book: Book, box: Rect) {
+  private buildTabs(book: Book, box: Rect, { named, sides }: ReturnType<typeof tabWidths>) {
     const top = box.ry + 2, room = box.rh - 4;
     const { perSide } = tabSlots(book.tabs.length, room, 0);
     if (this.tabPage < 0) this.tabPage = Math.floor(this.tab / (perSide * 2));
     const s: TabSlots = tabSlots(book.tabs.length, room, this.tabPage);
-    const x = (side: 0 | 1) => (side === 0 ? box.rx - TAB + 1 : box.rx + box.rw - 1);
+    const x = (side: 0 | 1) => (side === 0 ? box.rx - sides[0] + 1 : box.rx + box.rw - 1);
     for (const { tab, side, row } of s.slots) {
-      const r = new Rect(x(side), top + row * TAB, TAB, TAB - 1);
+      const r = new Rect(x(side), top + row * TAB, sides[side], TAB - 1);
       const { key, name } = book.tabs[tab];
-      this.root.add(new Press(r, (gfx, mx, my) => drawTab(gfx, key, r.rx, r.ry, side, tab === this.tab, contains(r, mx, my)), () => this.showTab(tab), name));
+      this.root.add(new Press(r, (gfx, mx, my) => drawTab(gfx, key, named ? name : '', r.rx, r.ry, r.rw, side, tab === this.tab, contains(r, mx, my)), () => this.showTab(tab), named ? null : name));
     }
     if (s.pages < 2) return;
     for (const side of [0, 1] as const) {
       const to = s.page + (side ? 1 : -1);
       if (to < 0 || to >= s.pages) continue;
-      const r = new Rect(x(side), top + s.perSide * TAB, TAB, TAB - 1);
+      const r = new Rect(x(side), top + s.perSide * TAB, sides[side], TAB - 1);
       this.root.add(new Press(r, (gfx, mx, my) => drawArrow(gfx, r.rx, r.ry, r.rw, r.rh, side === 1, contains(r, mx, my)), () => {
         this.tabPage = to;
         this.host.refresh();
