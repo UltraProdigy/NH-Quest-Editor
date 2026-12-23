@@ -3,9 +3,11 @@
 import { drawString } from '../gui/font.ts';
 import { splitString } from '../gui/text.ts';
 import { itemsReady } from '../itemKeys.ts';
-import { drawEntry, drawPicture } from './art.ts';
-import { iconKey } from './icons.ts';
-import { aspectRows, button, DIM, gap, heading, link, text, type Block, type PageEnv } from './leaf.ts';
+import { drawPicture } from '../book/draw.ts';
+import { iconKey } from '../book/icons.ts';
+import { button, DIM, gap, heading, text, type Block } from '../book/leaf.ts';
+import { drawEntry } from './art.ts';
+import { aspectRows, link, type PageEnv } from './leaf.ts';
 import type { Entry } from './model.ts';
 import { childrenOf, entriesAt, missingText } from './pages.ts';
 import { MARKS } from './pictures.ts';

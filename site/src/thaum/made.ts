@@ -4,9 +4,10 @@
 import { itemKeyAt, slotAmount, slotItems } from '../nei/data.ts';
 import { recipeSlots, type PlacedSlot } from '../nei/handlers.ts';
 import type { NeiHandler, NeiRecipe } from '../nei/model.ts';
+import type { Ores, Stack, What } from '../book/stacks.ts';
 import { aspectTag } from './neiRecipes.ts';
-import type { Ores, RawRecipe, Stack } from './pages.ts';
-import { whatOf, type What } from './stacks.ts';
+import type { RawRecipe } from './pages.ts';
+import { whatOf } from './stacks.ts';
 
 export interface Made {
   kind: string;

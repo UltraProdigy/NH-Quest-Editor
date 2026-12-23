@@ -6,19 +6,21 @@ import { contains, mouseButtons, Rect, type Gfx, type TipLine, type Tooltip } fr
 import { drawString, stringWidth } from '../gui/font.ts';
 import { invalidate } from '../gui/frame.ts';
 import { itemLookup } from '../gui/widgets.ts';
-import { stackTip } from '../guide/recipeBox.ts';
-import { itemIndexOf, itemTooltipLines } from '../nei/data.ts';
-import { drawMultilineTip, LINESPACE } from '../nei/draw.ts';
+import { drawMultilineTip } from '../nei/draw.ts';
 import { itemsReady, loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
-import { accentOf, drawArrow, drawBook, drawClose, drawIcon, drawTabIcon } from './art.ts';
+import { drawArrow, drawClose } from '../book/draw.ts';
+import { hitTip, itemKey, useHit } from '../book/items.ts';
+import { LeafPanel, LeafView, leafWidth, PageWheel, text, type Block, type Hit } from '../book/leaf.ts';
+import { drawTip, Paint, Press, trim } from '../book/parts.ts';
+import { accentOf, drawBook, drawIcon, drawTabIcon } from './art.ts';
 import { loadBody } from './data.ts';
-import { LeafPanel, LeafView, leafWidth, text, type Block, type Hit, type PageEnv, type Turn } from './leaf.ts';
+import type { PageEnv, Turn } from './leaf.ts';
 import { argsOf, type Book, type Entry } from './model.ts';
 import { loadAspects } from './neiRecipes.ts';
 import { openingPage } from './opening.ts';
 import { leafAt, leavesOf, openAt, turned, type Body, type Leaf, type Page } from './pages.ts';
-import { drawTip, Paint, Press, tipOf, trim } from './parts.ts';
+import { tipOf } from './parts.ts';
 import { knownOf, recipePage } from './recipePage.ts';
 import type { ThaumScreen } from './screen.ts';
 
@@ -26,8 +28,6 @@ import type { ThaumScreen } from './screen.ts';
 const PAIR = 340, PAGE_W = 236, BOOK_H = 320;
 /** Text for reading is larger on phones. */
 const PHONE_ZOOM = 1.6;
-/** Milliseconds the wheel rests before it turns a page: after the end of a page that scrolls, and after a turn. */
-const REST = 300, PACE = 150;
 
 /** What a page shows; a kind of page that is new here gets its drawing in this place. */
 function blocksOf(leaf: Leaf, env: PageEnv): Block[] {
@@ -50,12 +50,12 @@ export class BookScreen extends Screen {
   private failed = false;
   private leaves: Leaf[] = leavesOf(null);
   private paired = false;
-  private views: LeafView[] = [];
+  private views: LeafView<Leaf>[] = [];
   /** How far each leaf is scrolled, for when the screen is built again. */
   private tops = new Map<Leaf, number>();
   private whole = new Set<string>();
   private built = '';
-  private wheel = { at: -1e9, rest: 0 };
+  private wheel = new PageWheel((d) => this.turn(d));
   /** The item under the mouse: NEI's keys act on it. */
   private item: string | null = null;
   /** Whether the tooltip is one of NEI's. */
@@ -208,7 +208,7 @@ export class BookScreen extends Screen {
       }
       const view = this.root.add(new LeafView(new Rect(plate.rx + 1, plate.ry + 1, plate.rw - 2, plate.rh - 2), leaf, (d) => this.turn(d)));
       view.setZoom(zoom);
-      view.add(new LeafPanel(blocksOf(leaf, this.env(leafWidth(view))), view, (hit, b) => this.use(hit, b), (hit) => this.hover(hit)));
+      view.add(new LeafPanel(blocksOf(leaf, this.env(leafWidth(view))), view, useHit, (hit) => this.hover(hit)));
       view.setScrollY(this.tops.get(leaf) ?? 0);
       this.views.push(view);
     });
@@ -257,57 +257,27 @@ export class BookScreen extends Screen {
     return super.tooltip(mx, my);
   }
   private hover(hit: Hit): Tooltip {
-    this.nei = !!hit.stack;
-    if (hit.stack) {
-      this.item = hit.item ?? null;
-      return stackTip(hit.stack, []);
-    }
-    const i = hit.item === undefined ? undefined : itemIndexOf(hit.item);
-    if (i === undefined) return hit.tip ?? null;
-    this.item = hit.item!;
-    const lines = itemTooltipLines(i);
-    lines[0] += LINESPACE;
-    return lines;
+    const { tip, nei, item } = hitTip(hit);
+    this.nei = nei;
+    this.item = item;
+    return tip;
   }
   drawTooltip(gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number) {
-    if (this.item || this.nei) drawMultilineTip(gfx, lines, mx + 12, my - 12, this.width, this.height);
+    if (this.nei) drawMultilineTip(gfx, lines, mx + 12, my - 12, this.width, this.height);
     else drawTip(gfx, lines, mx, my, this.width, this.height);
   }
 
   // ---------------------------------------------------------------- input
 
-  private use(hit: Hit, b: number): boolean {
-    if (hit.item) itemLookup.open(hit.item, b === 1 ? 'usage' : 'recipe');
-    else if (hit.press && b === 0) hit.press();
-    else return false;
-    return true;
-  }
-
-  /** The wheel scrolls a page that doesn't fit, then turns. */
   scroll(mx: number, my: number, d: number) {
-    const now = performance.now();
-    const waited = now - this.wheel.at;
-    const view = this.views.find((v) => contains(v.transform, mx, my));
-    if (view?.shift(mx, my, d)) return true;
-    if (view?.canScroll(d)) {
-      this.wheel = { at: now, rest: REST };
-      view.scroll(mx, my, d);
-    } else if (waited < this.wheel.rest) {
-      // The rest of the movement that reached the end.
-      if (this.wheel.rest === REST) this.wheel.at = now;
-    } else {
-      this.wheel = { at: now, rest: PACE };
-      this.turn(d);
-    }
-    return true;
+    return this.wheel.scroll(this.views, mx, my, d);
   }
 
   key(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey) return super.key(e);
     const k = e.key.toLowerCase();
-    if (this.item && (k === 'r' || k === 'u')) itemLookup.open(this.item, k === 'r' ? 'recipe' : 'usage');
-    else if (this.item && k === 'a') itemLookup.bookmark(this.item, e.shiftKey);
-    else if (this.item && k === 'g') {
+    if (this.item && itemKey(this.item, e)) return true;
+    if (this.item && k === 'g') {
       if (isThaumonomicon(this.item)) this.close();
       else itemLookup.guide(this.item);
     }

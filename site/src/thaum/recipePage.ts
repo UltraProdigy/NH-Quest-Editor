@@ -2,12 +2,14 @@
 
 import { itemsReady } from '../itemKeys.ts';
 import { handlerList } from '../nei/data.ts';
-import { aspectRows, BRIGHT, button, column, DIM, gap, heading, link, text, type Block, type PageEnv } from './leaf.ts';
+import { BRIGHT, button, column, DIM, gap, heading, text, type Block } from '../book/leaf.ts';
+import { stackRow, titleOf, type Stack } from '../book/stacks.ts';
+import { aspectRows, link, type PageEnv } from './leaf.ts';
 import { changes, fromBook, fromNei, itemsIn, type Made } from './made.ts';
 import { neiRecipe, reloadSite, retryRecipes } from './neiRecipes.ts';
-import { KINDS, type Page, type PageRecipe, type RawRecipe, type Stack } from './pages.ts';
+import { KINDS, type Page, type PageRecipe, type RawRecipe } from './pages.ts';
 import { recipeBlock, takeTurns } from './recipeDraw.ts';
-import { stackRow, titleOf, whatOf } from './stacks.ts';
+import { whatOf } from './stacks.ts';
 
 /** Loads what a page shown needs; changes when it has more to show than when it was laid out. */
 export const knownOf = (p: Page | null) => (p?.recipes ?? []).map((r) => {

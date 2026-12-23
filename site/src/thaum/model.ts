@@ -1,6 +1,8 @@
 // The Thaumonomicon's index (scripts/build-thaum.ts) as the map uses it: what shows where, the lines, search
 // and addresses. No browser.
 
+import { fitOf, plainName } from '../book/words.ts';
+
 export interface Aspect {
   tag: string;
   name: string;
@@ -73,8 +75,6 @@ export interface Book {
   byKey: Map<string, Entry>;
   aspects: Map<string, Aspect>;
 }
-
-export const plainName = (s: string) => s.replace(/§./g, '').trim();
 
 /** Gadomancy's auras stand in the registry with a language key for a name and no pages. */
 const nameless = (r: Research) => !r.pages && /^tc\.research_name\./.test(r.name);
@@ -162,20 +162,14 @@ export function readBook(raw: unknown): Book {
 
 // ---------------------------------------------------------------- search
 
-const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-
 /** The entries whose names hold every word asked for, on all tabs: names that start with it first. */
 export function searchBook(book: Book, query: string, limit = 80): Entry[] {
-  const q = fold(plainName(query));
-  const words = q.split(/\s+/).filter(Boolean);
-  if (!words.length) return [];
+  const fit = fitOf(query);
+  if (!fit) return [];
   const found: [number, Entry][] = [];
   for (const e of book.entries) {
-    if (!e) continue;
-    const name = fold(e.plain);
-    if (!words.every((w) => name.includes(w))) continue;
-    const at = name.indexOf(q);
-    found.push([name === q ? 0 : at === 0 ? 1 : at > 0 && !/[a-z0-9]/.test(name[at - 1]) ? 2 : at > 0 ? 3 : 4, e]);
+    const n = e && fit(e.plain);
+    if (e && n !== null) found.push([n, e]);
   }
   return found.sort((a, b) => a[0] - b[0] || a[1].plain.localeCompare(b[1].plain)).slice(0, limit).map((f) => f[1]);
 }

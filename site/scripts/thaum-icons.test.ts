@@ -27,7 +27,7 @@ Object.assign(document, { body: { classList: { contains: () => false } } });
 const quiet = () => new Promise((r) => setTimeout(r, 20));
 
 test('an entry\'s icon is its own item, the same one under another number, or none', async () => {
-  const { iconKey } = await src<typeof import('../src/thaum/icons.ts')>('thaum/icons.ts');
+  const { iconKey } = await src<typeof import('../src/book/icons.ts')>('book/icons.ts');
   const { loadItems } = await src<typeof import('../src/gui/items.ts')>('gui/items.ts');
   const { loadItemKeys } = await src<typeof import('../src/itemKeys.ts')>('itemKeys.ts');
   await loadItems();
@@ -44,7 +44,7 @@ test('an entry\'s icon is its own item, the same one under another number, or no
 });
 
 test('a light tile is for icons that are dark or see-through, by their pixels', async () => {
-  const { seenOn, SLOT_GROUND, TILE_GROUND } = await src<typeof import('../src/thaum/icons.ts')>('thaum/icons.ts');
+  const { seenOn, SLOT_GROUND, TILE_GROUND } = await src<typeof import('../src/book/icons.ts')>('book/icons.ts');
   /** An icon of 32 x 32 with `n` pixels of a colour. */
   const icon = (n: number, r: number, g: number, b: number, a = 255) => Uint8ClampedArray.from({ length: 32 * 32 * 4 }, (_, i) => (i < n * 4 ? [r, g, b, a][i % 4] : 0));
   const on = (px: Uint8ClampedArray) => seenOn(px, TILE_GROUND);

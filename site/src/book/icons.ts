@@ -5,7 +5,7 @@ import { pendingImages } from '../gui/assets.ts';
 import { drawItemKey, itemIndexKeys, itemInfo } from '../gui/items.ts';
 import { itemsReady, neiKey } from '../itemKeys.ts';
 import { itemCount, itemIndexOf, itemKeyAt, itemName } from '../nei/data.ts';
-import { plainName } from './model.ts';
+import { plainName } from './words.ts';
 
 const metaOf = (key: string) => /@(\d+)/.exec(key)?.[1] ?? '0';
 
@@ -95,7 +95,7 @@ export function iconSeen(key: string, ground: number): Seen {
     if (!px) return out;
     out = seenOn(px, ground);
   } catch (e) {
-    console.warn('Thaumonomicon icon:', key, e);
+    console.warn('Book icon:', key, e);
   }
   measured.set(at, out);
   return out;

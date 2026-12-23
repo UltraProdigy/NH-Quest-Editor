@@ -3,19 +3,21 @@
 
 import { Screen } from '../gui/screen.ts';
 import { BasePanel, CanvasEmpty, Rect, contains, pointer, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
-import { CanvasScrolling, FloatIO, PanelButton } from '../gui/widgets.ts';
+import { CanvasScrolling, FloatIO } from '../gui/widgets.ts';
 import { PanelTextField } from '../gui/textfield.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { splitString } from '../gui/text.ts';
 import { invalidate } from '../gui/frame.ts';
 import { loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
+import { drawArrow } from '../book/draw.ts';
+import { addMessage, drawTip, Paint, Press, tipScale, trim } from '../book/parts.ts';
 import { BookScreen } from './book.ts';
 import { loadThaum, thaum } from './data.ts';
 import { argsOf, entryAt, placeOf, searchBook, type Book, type Entry, type Tab } from './model.ts';
 import { areaOf, boxAt, CELL, cellAt, centreOf, startOf, TAB, tabSlots, tabWidths, type TabSlots } from './map.ts';
-import { drawTip, Paint, Press, tipOf, tipScale, trim } from './parts.ts';
-import { drawArrow, drawEntry, drawFrame, drawIcon, drawLink, drawPaper, drawTab, drawTabIcon } from './art.ts';
+import { tipOf } from './parts.ts';
+import { drawEntry, drawFrame, drawIcon, drawLink, drawPaper, drawTab, drawTabIcon } from './art.ts';
 
 const CREDIT = ['Thaumcraft by Azanor, its addons by their authors.', 'Unofficial fan site with its own artwork.'];
 const ROW = 14;
@@ -370,18 +372,12 @@ export class ThaumScreen extends Screen {
   }
 
   private buildMessage(box: Rect) {
-    const text = this.failed ? 'The Thaumonomicon could not load.' : 'Loading...';
-    const y = box.ry + Math.floor(box.rh / 2) - 14;
-    this.root.add(new Paint(box, (gfx) => drawString(gfx, text, box.rx + Math.floor((box.rw - stringWidth(text)) / 2), y, 0xffe6e6ea, true)));
-    if (!this.failed) return;
-    this.root.add(new PanelButton(new Rect(box.rx + Math.floor(box.rw / 2) - 40, y + 14, 80, 16), {
-      text: 'Try again',
-      onClick: () => {
-        this.failed = false;
-        this.host.refresh();
-        void this.load();
-      },
-    }));
+    if (!this.failed) return addMessage(this.root, box, 'Loading...');
+    addMessage(this.root, box, 'The Thaumonomicon could not load.', () => {
+      this.failed = false;
+      this.host.refresh();
+      void this.load();
+    });
   }
 
   /** The tabs down both sides of the frame. */

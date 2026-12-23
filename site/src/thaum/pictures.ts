@@ -1,9 +1,8 @@
 // The Thaumonomicon's pictures: this site's own, made here, none of them from the game's book. "#" is
 // the main colour, "a" the second one. No browser.
 
+import { UNKNOWN, type Picture } from '../book/pictures.ts';
 import type { Entry } from './model.ts';
-
-export type Picture = readonly string[];
 
 const FLASK: Picture = [
   '...######...',
@@ -638,7 +637,7 @@ export const glyphOf = (e: Pick<Entry, 'key' | 'plain' | 'icon'>): Glyph =>
 export const MARKS = {
   // A drawn curtain, a question mark, a cross.
   concealed: ['.....', '.....', '#.#.#', '.###.', '.....'],
-  hidden: ['.###.', '...#.', '..#..', '.....', '..#..'],
+  hidden: UNKNOWN,
   lost: ['#...#', '.#.#.', '..#..', '.#.#.', '#...#'],
   // Warp: a zigzag.
   warp: ['..##.', '.##..', '####.', '..##.', '.##..'],

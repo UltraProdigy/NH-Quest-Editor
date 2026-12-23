@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import type { Block, Hit, PageEnv } from '../src/thaum/leaf.ts';
+import type { Block, Hit } from '../src/book/leaf.ts';
+import { ringOf } from '../src/book/ring.ts';
+import type { PageEnv } from '../src/thaum/leaf.ts';
 import { readBook } from '../src/thaum/model.ts';
 import type { NeiRecipe } from '../src/nei/model.ts';
 import type { NeiPlace, Page, PageRecipe } from '../src/thaum/pages.ts';
@@ -73,10 +75,9 @@ async function setup() {
   const { recipePage, knownOf, blocksOf } = await src<typeof import('../src/thaum/recipePage.ts')>('thaum/recipePage.ts');
   const { loadAspects } = await src<typeof import('../src/thaum/neiRecipes.ts')>('thaum/neiRecipes.ts');
   const { loadItemKeys } = await src<typeof import('../src/itemKeys.ts')>('itemKeys.ts');
-  const { column } = await src<typeof import('../src/thaum/leaf.ts')>('thaum/leaf.ts');
+  const { column } = await src<typeof import('../src/book/leaf.ts')>('book/leaf.ts');
   const { stackTip } = await src<typeof import('../src/guide/recipeBox.ts')>('guide/recipeBox.ts');
   const { Gfx } = await src<typeof import('../src/gui/core.ts')>('gui/core.ts');
-  const { ringOf } = await src<typeof import('../src/thaum/recipeDraw.ts')>('thaum/recipeDraw.ts');
   const env = {
     book, entry: book.byKey.get('E')!, failed: false, width: 216, accent: 0xffffffff, whole: new Set<string>(), turns: new Map(), open() {}, retry() {}, tip: () => null, refresh() {},
     body: { pages: [], ores: { gems: ['a:gem@0', 'a:gem@1'], none: [] } },
@@ -101,7 +102,7 @@ async function setup() {
   };
   const has = (list: Hit[]) => list.map((h) => h.stack?.ps.name ?? h.item ?? (h.tip?.[0] as string)).sort();
   await Promise.all([loadItemKeys(), loadAspects(book)]);
-  return { recipePage, knownOf, blocksOf, stackTip, ringOf, env, hits, page, has, quiet, column };
+  return { recipePage, knownOf, blocksOf, stackTip, env, hits, page, has, quiet, column };
 }
 const ready = setup();
 
@@ -129,9 +130,10 @@ test('no picture captured from the game: none is asked for, and the book\'s code
   for (const [t, id] of list) assert.ok((await page({ t, recipes: [at(id, 0)] })).some((h) => h.item), id);
   await page({ t: 'smelting', recipes: [{ out: 'a:rod@0', in: 'a:robe@0' }] });
   assert.deepEqual(pictures.filter((url) => !/\/icons\//.test(url)), []);
-  const dir = new URL('../src/thaum/', import.meta.url);
-  for (const f of readdirSync(dir)) {
-    assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), /drawRecipe(Widget|Background|Foreground|Box)|drawMob|\bpicture\(|\btexture\(|\bimage\(|loadImage|\.(bg|fg|pics|anim)\b/, f);
+  for (const dir of ['thaum', 'book'].map((d) => new URL(`../src/${d}/`, import.meta.url))) {
+    for (const f of readdirSync(dir)) {
+      assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), /drawRecipe(Widget|Background|Foreground|Box)|drawMob|\bpicture\(|\btexture\(|\bimage\(|loadImage|\.(bg|fg|pics|anim)\b/, f);
+    }
   }
 });
 
@@ -288,8 +290,7 @@ test('a recipe the game hasn\'t registered says so, whether NEI has it or not', 
   assert.ok(await height(at('crafting.shaped', 0, 1)) > await height(at('crafting.shaped', 0)));
 });
 
-test('the slots around an infusion never touch', async () => {
-  const { ringOf } = await ready;
+test('the slots around an infusion never touch', () => {
   for (let n = 0; n <= 32; n++) {
     const at = ringOf(n);
     assert.equal(at.length, n);

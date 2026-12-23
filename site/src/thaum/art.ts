@@ -2,26 +2,14 @@
 
 import type { Gfx, Rect } from '../gui/core.ts';
 import { drawString } from '../gui/font.ts';
-import { drawItemKey } from '../gui/items.ts';
 import { itemsReady } from '../itemKeys.ts';
-import { iconKey, iconSeen, LIGHT_GROUND, TILE_GROUND } from './icons.ts';
+import { drawEntryItem, drawPicture, hsl, mix } from '../book/draw.ts';
+import { LIGHT_GROUND, TILE_GROUND } from '../book/icons.ts';
+import type { Picture } from '../book/pictures.ts';
 import { secretOf, shapeOf, type Shape } from './map.ts';
 import type { Aspect, Book, Entry } from './model.ts';
-import { GLYPHS, glyphOf, hasInkCount, MARKS, tabHue, tabPicture, TILE, tileOf, type Picture } from './pictures.ts';
+import { GLYPHS, glyphOf, hasInkCount, MARKS, tabHue, tabPicture, TILE, tileOf } from './pictures.ts';
 
-/** 0xffRRGGBB of a hue (degrees), saturation and lightness (0..1). */
-function hsl(h: number, s: number, l: number): number {
-  const f = (n: number) => {
-    const k = (n + h / 30) % 12;
-    return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
-  };
-  return (0xff000000 | (f(0) << 16) | (f(8) << 8) | f(4)) >>> 0;
-}
-
-const mix = (a: number, b: number, k: number) => {
-  const c = (s: number) => Math.round(((a >>> s) & 255) * (1 - k) + ((b >>> s) & 255) * k);
-  return (0xff000000 | (c(16) << 16) | (c(8) << 8) | c(0)) >>> 0;
-};
 const light = (c: number) => ((c >>> 16) & 255) * 0.3 + ((c >>> 8) & 255) * 0.59 + (c & 255) * 0.11;
 
 export const aspectColor = (a: Aspect | undefined): number => {
@@ -34,19 +22,6 @@ const readable = (c: number) => (light(c) < 110 ? mix(c, 0xffffffff, 0.5) : c);
 /** A tab's colours. */
 export const accentOf = (key: string) => hsl(tabHue(key), 0.5, 0.66);
 const paperOf = (key: string) => [hsl(tabHue(key), 0.32, 0.1), hsl(tabHue(key), 0.34, 0.145), hsl(tabHue(key), 0.4, 0.3)];
-
-/** Draws a picture of this site's own; each run of one colour is one rectangle. */
-export function drawPicture(gfx: Gfx, p: Picture, x: number, y: number, size: number, main: number, second = main) {
-  const px = size / p.length;
-  p.forEach((row, j) => {
-    for (let i = 0; i < row.length; ) {
-      let n = 1;
-      while (row[i + n] === row[i]) n++;
-      if (row[i] !== '.') gfx.fill(x + i * px, y + j * px, n * px, px, row[i] === 'a' ? second : main);
-      i += n;
-    }
-  });
-}
 
 export const drawTabIcon = (gfx: Gfx, key: string, x: number, y: number, size: number) => drawPicture(gfx, tabPicture(key), x, y, size, 0xffe6e6ea, accentOf(key));
 
@@ -97,22 +72,6 @@ export function drawTab(gfx: Gfx, key: string, name: string, x: number, y: numbe
   const ix = x + (side === 0 ? 7 : 5);
   drawTabIcon(gfx, key, ix, y + 5, 12);
   if (name) drawString(gfx, name, ix + 17, y + 8, here || over ? 0xffffffff : 0xffc2c6d2);
-}
-
-/** A button with an arrow: left or right. */
-export function drawArrow(gfx: Gfx, x: number, y: number, w: number, h: number, right: boolean, over: boolean) {
-  gfx.fill(x, y, w, h, 0xff0b0c10);
-  gfx.fill(x + 1, y + 1, w - 2, h - 2, over ? 0xff454a58 : 0xff2b2f39);
-  const cx = Math.floor(x + w / 2) - 2, cy = Math.floor(y + h / 2);
-  for (let i = 0; i < 4; i++) gfx.fill(cx + (right ? 3 - i : i), cy - i, 1, i * 2 + 1, 0xffe6e6ea);
-}
-
-/** A button with a cross. */
-export function drawClose(gfx: Gfx, x: number, y: number, w: number, h: number, over: boolean) {
-  gfx.fill(x, y, w, h, 0xff0b0c10);
-  gfx.fill(x + 1, y + 1, w - 2, h - 2, over ? 0xff454a58 : 0xff2b2f39);
-  const cx = Math.floor(x + w / 2) - 4, cy = Math.floor(y + h / 2) - 3;
-  for (let i = 0; i < 7; i++) for (const dx of [i, 6 - i]) gfx.fill(cx + dx, cy + i, 2, 1, 0xffe6e6ea);
 }
 
 const tiles = new Map<string, HTMLCanvasElement>();
@@ -184,23 +143,10 @@ function mark(gfx: Gfx, p: Picture, x: number, y: number, color: number) {
   drawPicture(gfx, p, x + 1, y + 1, 5, color);
 }
 
-/** An item with the inventory's light at any size; BetterQuesting's changes with the scale an item is drawn at. */
-export function drawItem(gfx: Gfx, key: string, x: number, y: number, size: number, text = '') {
-  const base = gfx.base;
-  gfx.base = (gfx.s * size) / 16;
-  drawItemKey(gfx, key, x, y, size, text);
-  gfx.base = base;
-}
-
 /** An entry's item, on a light tile where it would hardly be seen, or a glyph in the colour of its strongest aspect. */
-export function drawIcon(gfx: Gfx, book: Book, e: Entry, x: number, y: number, size: number, lightTile = () => gfx.fill(x, y, size, size, LIGHT_GROUND)) {
+export function drawIcon(gfx: Gfx, book: Book, e: Entry, x: number, y: number, size: number, lightTile?: () => void) {
   if (e.icon && !itemsReady) return;
-  const key = e.icon && !hasInkCount(e.icon) && iconKey(e.icon, e.plain);
-  const seen = key ? iconSeen(key, TILE_GROUND) : 'empty';
-  if (key && seen !== 'empty') {
-    if (seen === 'light') lightTile();
-    return drawItem(gfx, key, x, y, size);
-  }
+  if (e.icon && !hasInkCount(e.icon) && drawEntryItem(gfx, e.icon, e.plain, x, y, size, lightTile)) return;
   const main = Object.entries(e.aspects ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0];
   const color = main ? readable(aspectColor(book.aspects.get(main))) : accentOf(book.tabs[e.tab].key);
   drawPicture(gfx, GLYPHS[glyphOf(e)], x + size / 8, y + size / 8, size * 0.75, 0xffe6e6ea, color);

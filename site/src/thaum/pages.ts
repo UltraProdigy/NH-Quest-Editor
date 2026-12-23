@@ -1,10 +1,9 @@
 // An entry's pages: which ones show, and turning them. No browser.
 
+import type { Ores, Stack } from '../book/stacks.ts';
+import { onlyInGame } from '../book/words.ts';
 import type { Book, Entry } from './model.ts';
 
-/** A stack: an item's key, or that with an amount, an ore name, or several to pick from. */
-export type Stack = string | { item: string; n?: number } | { ore: string; n?: number } | { any: (Stack | null)[]; n?: number };
-export type Ores = Record<string, (Stack | null)[]>;
 export interface RawRecipe {
   out?: Stack;
   /** Grids: columns and rows; none = shapeless. */
@@ -83,10 +82,7 @@ export function turned(count: number, i: number, d: number, wide: boolean): numb
 }
 
 /** What the opening page says of the pages that don't show. */
-export function missingText(body: Body): string {
-  const n = body.pages.filter((p) => p?.t === 'text').length;
-  return n ? `${n} page${n === 1 ? '' : 's'} of text ${n === 1 ? 'is' : 'are'} only in the game's book.` : '';
-}
+export const missingText = (body: Body) => onlyInGame(body.pages.filter((p) => p?.t === 'text').length);
 
 /** The entries that need this one. */
 export function childrenOf(book: Book, e: Entry): Entry[] {

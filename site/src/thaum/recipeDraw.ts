@@ -6,13 +6,16 @@ import { animating, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { cycleTime, preloadNeiItems } from '../nei/data.ts';
 import { inside } from '../nei/draw.ts';
-import { aspectColor, drawArrow, drawPicture } from './art.ts';
-import { LINK, type Block, type Hit, type PageEnv } from './leaf.ts';
-import { SLOT_GROUND } from './icons.ts';
+import { drawArrow, drawPicture } from '../book/draw.ts';
+import { SLOT_GROUND } from '../book/icons.ts';
+import { LINK, type Block, type Hit } from '../book/leaf.ts';
+import { ringOf, SLOT } from '../book/ring.ts';
+import { drawWhat, hitOf, type What } from '../book/stacks.ts';
+import { aspectColor } from './art.ts';
+import type { PageEnv } from './leaf.ts';
 import type { Made } from './made.ts';
 import type { Page } from './pages.ts';
 import { FLAME, GLYPHS } from './pictures.ts';
-import { drawWhat, hitOf, type What } from './stacks.ts';
 import { aspectsOf } from './tip.ts';
 
 /** A drawing `w` wide in the page's middle, smaller where the page is narrower. */
@@ -55,30 +58,12 @@ interface Plan {
   arrow?: { x: number; y: number; down: boolean };
 }
 
-const SLOT = 18, BIG = 24, ARROW = 14, SPACE = 6;
+const BIG = 24, ARROW = 14, SPACE = 6;
 const EDGE = 0xff3a3f4c, GREY = 0xffa7acb8;
 const ENCHANTED: What = { slot: -1, name: 'The item to enchant', glyph: GLYPHS.enchantment };
 
 /** A colour seen through. */
 const faint = (color: number, alpha: number) => ((alpha << 24) | (color & 0xffffff)) >>> 0;
-
-/** The widest circle of stacks; more of them than that has room for stand in a square, which is smaller. */
-const WIDEST = 72;
-/** How far from the middle `n` slots stand around it without touching each other. */
-export function ringOf(n: number): [number, number][] {
-  for (let r = 28; r <= WIDEST; r++) {
-    const at = Array.from({ length: n }, (_, i): [number, number] => {
-      const turn = (i / n) * Math.PI * 2;
-      return [Math.round(Math.sin(turn) * r), Math.round(-Math.cos(turn) * r)];
-    });
-    if (at.every(([x, y], i) => at.every(([u, v], j) => i >= j || Math.max(Math.abs(x - u), Math.abs(y - v)) > SLOT))) return at;
-  }
-  const side = Math.ceil(n / 4), step = SLOT + 2, half = (side * step) / 2;
-  return Array.from({ length: n }, (_, i): [number, number] => {
-    const at = Math.floor((i * side * 4) / n), along = (at % side) * step - half;
-    return ([[along, -half], [half, along], [-along, half], [-half, -along]] as [number, number][])[Math.floor(at / side)];
-  });
-}
 
 /** Stacks around the one in the middle, each with a line to it. */
 function ringPlan(m: Made): Plan {
