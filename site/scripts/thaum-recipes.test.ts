@@ -20,7 +20,7 @@ const stack = (x: number, y: number, r: number, s: unknown) => ({ x, y, r, s });
 const files: Record<string, unknown> = {
   'nei/items.json': items, 'nei/handlers.json': handlers,
   'nei/recipes/0.json': { h: 0, r: [
-    { ps: [stack(75, 63, 0, 3), stack(75, 23, 0, 0), stack(45, 130, 0, { i: 4, n: 320 }), stack(75, 5, 1, 2)], tx: [['§lResearch', 0, 2, 0, 0, 1], ['X', 0, 0, 0, 0, 1], ['Instability: 3', 50, 120, 0, 0, 1]], fg: 0 },
+    { ps: [stack(75, 63, 0, 3), stack(75, 23, 0, 0), stack(45, 105, 0,{ i: 4, n: 320 }), stack(75, 5, 1, 2)], tx: [['§lResearch', 0, 2, 0, 0, 1], ['X', 0, 0, 0, 0, 1], ['Instability: 3', 50, 120, 0, 0, 1]], fg: 0 },
     { ps: [stack(75, 63, 0, 3), stack(75, 5, 1, 3)] },
   ] },
   'nei/recipes/1.json': { h: 1, r: [{ w: 1, g: [0, 2], o: { i: 1, n: 4 } }, { w: 1, g: [0], o: 2 }] },

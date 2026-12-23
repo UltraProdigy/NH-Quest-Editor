@@ -212,7 +212,7 @@ export function takeTurns(page: Page, blocks: Block[], env: PageEnv): Block {
   const count = stringWidth(`${n} / ${n}`);
   const word = Math.max(stringWidth('Stop'), stringWidth('Play'));
   const w = 18 + 4 + count + 4 + 18 + 8 + word, x0 = Math.floor((env.width - w) / 2);
-  const back = { x: x0, y: 1, w: 18, h: 13 }, on = { ...back, x: x0 + 26 + count }, play = { x: on.x + 26, y: 1, w: word, h: 13 };
+  const back = { x: x0, y: 1, w: 18, h: 13 }, on = { ...back, x: x0 + 26 + count }, play = { x: on.x + 22, y: 0, w: word + 8, h: 15 };
   return {
     h: ROW + Math.max(...blocks.map((b) => b.h)),
     draw(gfx, mx, my) {
@@ -221,7 +221,7 @@ export function takeTurns(page: Page, blocks: Block[], env: PageEnv): Block {
       for (const r of [back, on]) drawArrow(gfx, r.x, r.y, r.w, r.h, r === on, inside(r, mx, my));
       const says = `${i + 1} / ${n}`;
       drawString(gfx, says, x0 + 22 + Math.floor((count - stringWidth(says)) / 2), 4, 0xffc2c6d2);
-      drawString(gfx, turn.still ? 'Play' : 'Stop', play.x, 4, inside(play, mx, my) ? 0xffffffff : LINK);
+      drawString(gfx, turn.still ? 'Play' : 'Stop', play.x + 4, 4, inside(play, mx, my) ? 0xffffffff : LINK);
       gfx.push();
       gfx.translate(0, ROW);
       blocks[i].draw(gfx, mx, my - ROW);
