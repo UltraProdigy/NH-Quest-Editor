@@ -90,6 +90,31 @@ export function thaumTags(all: ThaumPreviews | null, [tab = '', key = '']: reado
   return { title: 'Thaumonomicon', description: 'The research of Thaumcraft and its addons in GTNH: maps, recipes and aspects.' };
 }
 
+/** What scripts/build-lexica.ts says of the Lexica Botania's categories and entries: names, and an entry's tagline with its author. */
+export type LexicaPreviews = { categories?: Record<string, string>; entries?: Record<string, [name: string, tagline: string, category: string, author?: string]> };
+export const LEXICA_DIR = 'data/latest/books/lexica/';
+
+/** The category, entry and page at a Lexica Botania address; null like thaumPageOf. */
+export function lexicaPageOf(url: URL): string[] | null {
+  const at = matchPath(url.pathname);
+  return at?.page !== 'lexica' || url.searchParams.has('v') ? null : at.args.map(decode);
+}
+
+/** As thaumTags; an entry's description is its tagline, whose that is, and its category. */
+export function lexicaTags(all: LexicaPreviews | null, [category = '', key = '']: readonly string[]): { title: string; description: string } | null {
+  const { categories, entries } = all && typeof all === 'object' ? all : {};
+  if (!categories || !entries || typeof categories !== 'object' || typeof entries !== 'object') return null;
+  const nameOf = (k: string) => (Object.hasOwn(categories, k) && typeof categories[k] === 'string' ? categories[k] : '');
+  const entry = Object.hasOwn(entries, key) ? entries[key] : null;
+  if (Array.isArray(entry) && entry[0] && typeof entry[0] === 'string') {
+    const [title, tagline, at, by] = entry;
+    return { title, description: [typeof tagline === 'string' && tagline && (typeof by === 'string' ? `${tagline} (${by})` : tagline), nameOf(String(at)) || 'Lexica Botania'].filter(Boolean).join(' · ') };
+  }
+  const name = nameOf(category);
+  if (name) return { title: `${name} · Lexica Botania`, description: `The entries on ${name}.` };
+  return { title: 'Lexica Botania', description: 'The book of Botania and its addons in GTNH: entries, recipes and mana costs.' };
+}
+
 /** The page's own path, as the site writes it. */
 export function pagePath(p: URLSearchParams): string {
   const mode = modeOf(p);
@@ -138,8 +163,8 @@ export function tabAllows(p: URLSearchParams, tabs: TabIndex | null, quests: () 
 }
 
 /** The small line above the title: "GTNH <version> NEI Recipes", "GTNH <version> Questbook". */
-export function siteName(mode: Mode | 'guide' | 'thaumonomicon', versionLabel: string): string {
-  const what = mode === 'guide' ? 'Guide' : mode === 'thaumonomicon' ? 'Thaumonomicon' : mode === 'quest' ? 'Questbook' : mode === 'recipe' ? 'NEI Recipes' : 'NEI Uses';
+export function siteName(mode: Mode | 'guide' | 'thaumonomicon' | 'lexica', versionLabel: string): string {
+  const what = { guide: 'Guide', thaumonomicon: 'Thaumonomicon', lexica: 'Lexica Botania', quest: 'Questbook', recipe: 'NEI Recipes', usage: 'NEI Uses' }[mode];
   return ['GTNH', versionLabel, what].filter(Boolean).join(' ');
 }
 

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keepNoMiss, previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName, thaumTags, type ThaumPreviews } from '../worker/meta.ts';
+import {
+  keepNoMiss, lexicaPageOf, lexicaTags, previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName, thaumTags, type LexicaPreviews, type ThaumPreviews,
+} from '../worker/meta.ts';
 import { hostRedirect } from '../src/routes.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 import { shardOf } from '../src/nei/model.ts';
@@ -70,6 +72,19 @@ test('the Thaumonomicon\'s tags: an entry, a tab, the book, and nothing from a f
   for (const bad of [null, 'text', 5, [], {}, { tabs: {} }, { tabs: 'x', research: {} }]) assert.equal(thaumTags(bad as never, ['ONE', 'A']), null);
   assert.equal(thaumTags({ tabs: { ONE: 3 }, research: { A: 'x', B: [null] } } as never, ['ONE', 'A'])!.title, 'Thaumonomicon');
   assert.equal(siteName('thaumonomicon', '2.10'), 'GTNH 2.10 Thaumonomicon');
+});
+
+test('the Lexica Botania\'s tags: an entry with its tagline and whose that is, a category, the book', () => {
+  const all = { categories: { wet: 'Wet' }, entries: { pond: ['The Pond', 'Made up', 'wet', 'Nobody'], reeds: ['Reeds', '', 'wet'], lost: ['Lost', 'Made up', 'gone'] } } as LexicaPreviews;
+  assert.deepEqual(lexicaTags(all, ['wet', 'pond', '2']), { title: 'The Pond', description: 'Made up (Nobody) · Wet' });
+  assert.equal(lexicaTags(all, ['old', 'reeds'])!.description, 'Wet');
+  assert.equal(lexicaTags(all, ['wet', 'lost'])!.description, 'Made up · Lexica Botania');
+  assert.equal(lexicaTags(all, ['wet', 'constructor'])!.title, 'Wet · Lexica Botania');
+  for (const args of [[], ['toString'], ['nope', 'nope']]) assert.equal(lexicaTags(all, args)!.title, 'Lexica Botania');
+  for (const bad of [null, 'text', 5, [], {}, { categories: {} }, { categories: 'x', entries: {} }]) assert.equal(lexicaTags(bad as never, ['wet', 'pond']), null);
+  assert.equal(siteName('lexica', '2.10'), 'GTNH 2.10 Lexica Botania');
+  const at = (path: string) => lexicaPageOf(new URL(path, 'https://questbook.gtnh.app'));
+  assert.deepEqual([at('/lexica'), at('/lexica/wet/a%3Ab.name/2'), at('/lexica/wet?v=2.9.3'), at('/thaumonomicon/wet')], [[], ['wet', 'a:b.name', '2'], null, null]);
 });
 
 test('quests are found by short id, with the lines they are in', () => {

@@ -4,7 +4,7 @@
 // - recipe and quest pages (/recipe/<item>/<handler>/<page>, /usage/..., /quest/<id>) get it with
 //   Open Graph tags: the name, the NEI tab or quest line, and a picture of the window;
 // - guide pages (/guide/...) get tags too, but only for link-preview apps, with a picture of the page's own;
-//   the Thaumonomicon's (/thaumonomicon/...) likewise, without a picture;
+//   the Thaumonomicon's (/thaumonomicon/...) and the Lexica Botania's (/lexica/...) likewise, without a picture;
 // - /preview.png?<same query> opens that page in a headless browser (Browser Rendering), takes a
 //   screenshot of the window once it has drawn (src/preview.ts) and keeps it in R2 (previews.ts).
 //   Only link-preview apps start a render, and only while the month's render budget lasts.
@@ -13,7 +13,8 @@
 import puppeteer from '@cloudflare/puppeteer';
 import {
   keepNoMiss, previewParams, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, tabIndex, tabAllows, guidePageOf, GUIDE_DIR,
-  thaumPageOf, thaumTags, THAUM_DIR, type QuestIndex, type TabIndex, type GuidePreviews, type ThaumPreviews,
+  thaumPageOf, thaumTags, THAUM_DIR, lexicaPageOf, lexicaTags, LEXICA_DIR,
+  type QuestIndex, type TabIndex, type GuidePreviews, type ThaumPreviews, type LexicaPreviews,
 } from './meta.ts';
 import {
   isLinkPreviewer, previewsIn, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
@@ -69,7 +70,9 @@ async function respond(request: Request, env: Env, ctx: ExecutionContext): Promi
     const guide = previewer ? guidePageOf(url) : null;
     if (guide) return guidePreview(request, url, guide, env);
     const thaum = previewer ? thaumPageOf(url) : null;
-    if (thaum) return thaumPreview(request, url, thaum, env);
+    if (thaum) return bookPreview(request, url, env, 'thaumonomicon', thaums, THAUM_DIR, (all) => thaumTags(all, thaum));
+    const lexica = previewer ? lexicaPageOf(url) : null;
+    if (lexica) return bookPreview(request, url, env, 'lexica', lexicas, LEXICA_DIR, (all) => lexicaTags(all, lexica));
     if (matchPath(url.pathname)?.page) return env.ASSETS.fetch(new URL('/', url.origin));
   }
   return env.ASSETS.fetch(request);
@@ -177,14 +180,17 @@ async function guidePreview(request: Request, url: URL, id: string, env: Env): P
 }
 
 const thaums: VersionCache<ThaumPreviews> = new Map();
+const lexicas: VersionCache<LexicaPreviews> = new Map();
 
-/** A Thaumonomicon page with tags, without a picture; the page as it is when the book's file is missing or broken. */
-async function thaumPreview(request: Request, url: URL, args: string[], env: Env): Promise<Response> {
+/** A Thaumonomicon or Lexica Botania page with tags, without a picture; the page as it is when the book's file is missing or broken. */
+async function bookPreview<T>(
+  request: Request, url: URL, env: Env, book: 'thaumonomicon' | 'lexica', cache: VersionCache<T>, dir: string, tagsOf: (all: T | null) => { title: string; description: string } | null,
+): Promise<Response> {
   const page = await env.ASSETS.fetch(new URL('/', url.origin));
   const none = new URLSearchParams();
-  const tags = page.ok ? thaumTags(await perVersion(thaums, none, () => assetJson<ThaumPreviews>(env, url, `${THAUM_DIR}previews.json`)), args) : null;
+  const tags = page.ok ? tagsOf(await perVersion(cache, none, () => assetJson<T>(env, url, `${dir}previews.json`))) : null;
   if (!tags) return page;
-  return tagged(request, page, { site: siteName('thaumonomicon', await versionLabel(env, url, none)), ...tags, url: url.href });
+  return tagged(request, page, { site: siteName(book, await versionLabel(env, url, none)), ...tags, url: url.href });
 }
 
 async function tagged(request: Request, page: Response, tags: Parameters<typeof withPreviewTags>[1]): Promise<Response> {
