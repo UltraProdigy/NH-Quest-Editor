@@ -1,7 +1,6 @@
 // An entry's pages: which ones show, and turning them. No browser.
 
 import type { Ores, Stack } from '../book/stacks.ts';
-import { lighter } from '../book/words.ts';
 import type { Book, Entry } from './model.ts';
 
 export interface RawRecipe {
@@ -106,14 +105,14 @@ export function withheldText(book: Book, out: string | undefined): string {
 /** A piece of a text: a paragraph with the codes this site draws, or a line across the page. */
 export type Piece = { text: string } | { line: true };
 
-/** A text of the book for a dark page: its breaks part paragraphs, codes go on over them, and pictures only leave a break. */
+/** A text of the book: its breaks part paragraphs, codes go on over them, and pictures only leave a break. */
 export function piecesOf(s: string): Piece[] {
   const out: Piece[] = [];
   let codes = '';
   for (const part of s.replace(/<IMG>.*?<\/IMG>/gis, '<BR>').split(/(<(?:BR|LINE|DIV)\s*\/?>|\n)/i)) {
     if (/^<(LINE|DIV)/i.test(part)) out.push({ line: true });
     else if (part !== '\n' && !/^<BR/i.test(part)) {
-      const text = part.replace(/§([0-9a-fk-or])/gi, (_, c: string) => `§${lighter(c.toLowerCase())}`);
+      const text = part.replace(/§[0-9a-fk-or]/gi, (c) => c.toLowerCase());
       if (text.replace(/§./g, '').trim()) out.push({ text: codes + text.trim() });
       // A colour ends the styles before it.
       for (const [code, c] of text.matchAll(/§(.)/g)) codes = c === 'r' ? '' : /[0-9a-f]/.test(c) ? code : codes + code;

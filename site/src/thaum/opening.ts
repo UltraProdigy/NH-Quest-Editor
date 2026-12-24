@@ -5,12 +5,13 @@ import { splitString } from '../gui/text.ts';
 import { itemsReady } from '../itemKeys.ts';
 import { drawPicture } from '../book/draw.ts';
 import { iconKey } from '../book/icons.ts';
-import { button, DIM, gap, heading, text, type Block } from '../book/leaf.ts';
-import { drawEntry } from './art.ts';
+import { button, gap, heading, text, type Block } from '../book/leaf.ts';
+import { drawEntry, INK } from './art.ts';
 import { aspectRows, link, type PageEnv } from './leaf.ts';
 import type { Entry } from './model.ts';
 import { childrenOf, entriesAt, piecesOf } from './pages.ts';
 import { MARKS } from './pictures.ts';
+import { itemOf } from './symbols.ts';
 
 /** Links listed before the rest waits for a click. */
 const LISTED = 8;
@@ -18,16 +19,16 @@ const NAME_X = 34;
 
 function head(env: PageEnv): Block {
   const { book, entry: e } = env;
-  const name = splitString(e.name, env.width - NAME_X, true);
+  const name = splitString(INK.words!(e.name), env.width - NAME_X, true);
   const tab = splitString(book.tabs[e.tab].name, env.width - NAME_X, true);
   const h = Math.max(32, (name.length + tab.length) * 10 + 8);
-  const item = () => (e.icon && itemsReady ? iconKey(e.icon, e.plain) : null);
+  const icon = itemOf(e), item = () => (icon && itemsReady ? iconKey(icon, e.plain) : null);
   return {
     h,
     draw(gfx) {
       drawEntry(gfx, book, e, 14, 15, { over: false, marked: false });
-      name.forEach((l, i) => drawString(gfx, l, NAME_X, 2 + i * 10, 0xffffffff, true));
-      tab.forEach((l, i) => drawString(gfx, l, NAME_X, 4 + (name.length + i) * 10, env.accent));
+      name.forEach((l, i) => drawString(gfx, l, NAME_X, 4 + i * 10, INK.text));
+      tab.forEach((l, i) => drawString(gfx, l, NAME_X, 6 + (name.length + i) * 10, env.accent));
     },
     at(mx, my) {
       const key = mx >= 3 && mx < 25 && my >= 4 && my < 26 ? item() : null;
@@ -52,19 +53,19 @@ function links(name: string, list: Entry[], env: PageEnv): Block[] {
 export function openingPage(env: PageEnv): Block[] {
   const { book, entry: e, body } = env;
   const out: Block[] = [head(env), gap(4)];
-  if (e.about) out.push(...piecesOf(e.about).flatMap((p) => ('text' in p ? [text(p.text, env, DIM)] : [])), gap(6));
+  if (e.about) out.push(...piecesOf(e.about).flatMap((p) => ('text' in p ? [text(`§o${INK.words!(p.text)}`, env, INK.dim)] : [])), gap(6));
   const from = e.from ? book.byKey.get(e.from) : undefined;
   if (from) out.push(link(from, env, 'Copied from'), gap(4));
   if (body?.words) out.push(text(body.words, env), gap(6));
   if (env.failed) out.push(text('Its pages could not load.', env), button('Try again', env, env.retry), gap(6));
-  else if (!body) out.push(text('Loading its pages...', env, DIM), gap(6));
+  else if (!body) out.push(text('Loading its pages...', env, INK.dim), gap(6));
   out.push(...aspectRows(e, env));
   if (e.warp) {
     out.push({
       h: 14,
       draw(gfx) {
-        drawPicture(gfx, MARKS.warp, 1, 2, 7, 0xffff7bf0);
-        drawString(gfx, `Warp: ${e.warp}`, 12, 2, 0xffff9df4);
+        drawPicture(gfx, MARKS.warp, 1, 2, 7, INK.link);
+        drawString(gfx, `Warp: ${e.warp}`, 12, 2, INK.link);
       },
     }, gap(4));
   }

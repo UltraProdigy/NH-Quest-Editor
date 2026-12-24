@@ -41,6 +41,9 @@ export interface MenuRow {
   /** Draws its 12-pixel icon. */
   icon: (gfx: Gfx, x: number, y: number) => void;
   pick: () => void;
+  /** What its row is made of, and the colour of its name on that. */
+  back?: (gfx: Gfx, x: number, y: number, w: number, h: number) => void;
+  color?: number;
 }
 const rowsOf = (s: Screen | null): MenuRow[] => (s as { menuRows?(): MenuRow[] } | null)?.menuRows?.() ?? [];
 
@@ -122,12 +125,13 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
     for (const r of rows) {
       const ty = r.y + Math.trunc((ROW - 8) / 2);
       if (typeof r.id === 'object') {
-        const { here, name, icon } = r.id;
-        if (here) gfx.fill(0, r.y, w, ROW, 0xff3a3a42);
+        const { here, name, icon, back, color } = r.id;
+        if (back) back(gfx, 0, r.y, w, ROW);
+        else if (here) gfx.fill(0, r.y, w, ROW, 0xff3a3a42);
         icon(gfx, PAD + 2, r.y + 5);
         // On two lines where even the widest menu is too narrow.
         const lines = fontReady() ? splitString(name, w - NAME_X - PAD, true).slice(0, 2) : [];
-        lines.forEach((l, i) => drawString(gfx, l, NAME_X, ty + i * 9 - (lines.length - 1) * 4, here ? 0xffffffff : 0xffa0a0a0, true));
+        lines.forEach((l, i) => drawString(gfx, l, NAME_X, ty + i * 9 - (lines.length - 1) * 4, color ?? (here ? 0xffffffff : 0xffa0a0a0), true));
         continue;
       }
       if (r.id === 'share') {

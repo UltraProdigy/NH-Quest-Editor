@@ -8,7 +8,7 @@ import { cycleTime, preloadNeiItems } from '../nei/data.ts';
 import { inside } from '../nei/draw.ts';
 import { drawArrow } from './draw.ts';
 import { SLOT_GROUND } from './icons.ts';
-import { DARK, type Ink } from './ink.ts';
+import { DARK, type Hand, type Ink } from './ink.ts';
 import { inkOf, type Block, type Hit, type Room } from './leaf.ts';
 import { ringOf, SLOT } from './ring.ts';
 import { drawWhat, hitOf, type What } from './stacks.ts';
@@ -60,6 +60,8 @@ export interface Plan {
   under?: (gfx: Gfx) => void;
   /** Where an arrow to the result starts, and whether it points down. */
   arrow?: { x: number; y: number; down: boolean };
+  /** Draws the stacks' places in a way of its own. */
+  box?: Hand['box'];
   /** What lies under them is a picture with their places on it: they get no boxes, and it is drawn up to this many times its size. */
   picture?: number;
 }
@@ -102,7 +104,7 @@ export function withResult(p: Plan, out: What | null, width: number): Plan {
   const dx = down ? (w - p.w) / 2 : 0, dy = down ? 0 : (h - p.h) / 2;
   const mid = dy + (p.mid ?? p.h / 2);
   return {
-    w, h,
+    w, h, ...(p.box ? { box: p.box } : {}),
     cells: [
       ...p.cells.map((c) => ({ ...c, x: c.x + dx, y: c.y + dy })),
       { x: down ? w / 2 : w - BIG / 2, y: down ? h - BIG / 2 : mid, what: out, kind: 'result' },
@@ -150,11 +152,14 @@ export function planBlock(plan: Plan, env: Room): Block {
     plan.under?.(gfx);
     for (const c of plan.cells) {
       const size = c.kind === 'slot' ? SLOT : BIG;
-      if (!plan.picture) drawBox(gfx, c.x - size / 2, c.y - size / 2, size, c.kind === 'slot' ? EDGE : env.accent, ink);
+      const own = plan.box ?? ink.hand?.box;
+      if (own) own(gfx, c.x - size / 2, c.y - size / 2, size, c.kind);
+      else if (!plan.picture) drawBox(gfx, c.x - size / 2, c.y - size / 2, size, c.kind === 'slot' ? EDGE : env.accent, ink);
       if (c.what) drawSized(gfx, c.what, c, c === over, ink);
     }
     if (!plan.arrow) return;
     const { x, y, down } = plan.arrow;
+    if (ink.hand) return ink.hand.arrow(gfx, x, y, ARROW, down);
     // Along the arrow, across it.
     const bar = (a: number, b: number, l: number, t: number) => (down ? gfx.fill(x + b, y + a, t, l, ink.arrow) : gfx.fill(x + a, y + b, l, t, ink.arrow));
     bar(0, -1, ARROW - 5, 2);

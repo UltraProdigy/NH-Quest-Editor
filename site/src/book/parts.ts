@@ -61,20 +61,20 @@ export class Press extends Paint {
 }
 
 /** A credit's lines (words.ts creditLines) in the middle of a width, from `y` down. */
-export function addCredit(root: CanvasEmpty, left: number, top: number, width: number, lines: Run[][], color: number) {
+export function addCredit(root: CanvasEmpty, left: number, top: number, width: number, lines: Run[][], color: number, link = 0xff8fc7ff) {
   lines.forEach((line, i) => {
     let x = left + Math.floor((width - line.reduce((n, r) => n + stringWidth(r.text), 0)) / 2);
     const y = top + i * 10;
-    for (const { text, link } of line) {
+    for (const { text, link: to } of line) {
       const at = x, w = stringWidth(text);
       x += w;
-      if (!link) root.add(new Paint(new Rect(at, y, w, 10), (gfx) => drawString(gfx, text, at, y, color)));
+      if (!to) root.add(new Paint(new Rect(at, y, w, 10), (gfx) => drawString(gfx, text, at, y, color)));
       else {
         const r = new Rect(at, y - 1, w, 11);
         root.add(new Press(r, (gfx, mx, my) => {
-          drawString(gfx, text, at, y, 0xff8fc7ff);
-          if (contains(r, mx, my)) gfx.fill(at, y + 8, w, 1, 0xff8fc7ff);
-        }, () => void window.open(link, '_blank', 'noopener'), link));
+          drawString(gfx, text, at, y, link);
+          if (contains(r, mx, my)) gfx.fill(at, y + 8, w, 1, link);
+        }, () => void window.open(to, '_blank', 'noopener'), to));
       }
     }
   });

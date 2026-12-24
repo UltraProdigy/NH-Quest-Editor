@@ -65,8 +65,10 @@ export function heading(s: string, env: Room): Block {
   return {
     h: 14,
     draw(gfx) {
-      drawString(gfx, name, 0, 1, env.accent);
-      gfx.fill(0, 11, env.width, 1, inkOf(env).line);
+      const { hand, line } = inkOf(env);
+      drawString(gfx, name, 0, hand ? 0 : 1, env.accent);
+      if (hand) hand.stroke(gfx, 8, env.width);
+      else gfx.fill(0, 11, env.width, 1, line);
     },
   };
 }

@@ -2,10 +2,10 @@
 
 import type { Tooltip } from '../gui/core.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
-import { BRIGHT, DIM, gap, heading, LINK, type Block, type Room } from '../book/leaf.ts';
+import { gap, heading, type Block, type Room } from '../book/leaf.ts';
 import { trim } from '../book/parts.ts';
 import type { Turn } from '../book/recipe.ts';
-import { drawIcon } from './art.ts';
+import { drawIcon, INK } from './art.ts';
 import type { Book, Entry } from './model.ts';
 import type { Body, Page } from './pages.ts';
 import { aspectCell, aspectLine } from './parts.ts';
@@ -40,11 +40,12 @@ export function link(e: Entry, env: PageEnv, before = ''): Block {
   return {
     h: 14,
     draw(gfx, mx, my) {
-      if (e.pages && on(mx, my)) gfx.fill(x - 2, 0, env.width - x + 4, 14, 0x24ffffff);
-      if (before) drawString(gfx, before, 0, 3, DIM);
-      drawIcon(gfx, env.book, e, x, 1, 12);
-      drawString(gfx, name, x + 16, 3, e.pages ? LINK : BRIGHT);
-      if (tab) drawString(gfx, tab, tx, 3, 0xff7d8494);
+      const lit = e.pages && on(mx, my);
+      if (lit) gfx.fill(x - 2, 0, env.width - x + 4, 14, INK.over!);
+      if (before) drawString(gfx, before, 0, 3, INK.dim);
+      drawIcon(gfx, env.book, e, x, 1, 12, true);
+      drawString(gfx, name, x + 16, 3, lit ? INK.lit : e.pages ? INK.link : INK.text);
+      if (tab) drawString(gfx, tab, tx, 3, INK.dim);
     },
     at: (mx, my) => (on(mx, my) ? { tip: env.tip(e), press: e.pages ? () => env.open(e) : undefined } : null),
   };
@@ -58,7 +59,7 @@ export function aspectRows(of: { aspects?: Record<string, number> }, env: PageEn
   const cols = Math.min(3, Math.max(1, Math.floor(env.width / cell)));
   const rows: Block[] = [heading('Aspects', env)];
   for (let i = 0; i < list.length; i += cols) {
-    const some = list.slice(i, i + cols), line = aspectLine(env.book, some, cell);
+    const some = list.slice(i, i + cols), line = aspectLine(env.book, some, cell, true);
     rows.push({
       h: 11, draw: (gfx) => line.draw(gfx, 0, 1),
       at(mx) {

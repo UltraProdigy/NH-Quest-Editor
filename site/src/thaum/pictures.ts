@@ -611,20 +611,7 @@ export const ROD: Picture = [
   '.aa.........',
 ];
 
-/** A fire, under what is smelted. */
-export const FLAME: Picture = [
-  '....#.....',
-  '....##....',
-  '..#.##....',
-  '..#####.#.',
-  '.########.',
-  '.###a####.',
-  '.##aaa###.',
-  '.##aaaa##.',
-  '..#aaaa#..',
-  '...aaa#...',
-];
-
+export const QUILL: Picture = GLYPHS.quill;
 /** Scribing tools: their exported icons have Duradisplay's count of the ink left drawn over them. */
 const SCRIBING = /^(thaumcraft:iteminkwell|forbiddenmagic:(crystal|prime|blood)well|witchinggadgets:item\.wg_advancedscribingtools|emt:electricscribingtools)@/;
 export const hasInkCount = (icon: string | undefined) => !!icon && SCRIBING.test(icon);
@@ -642,43 +629,3 @@ export const MARKS = {
   // Warp: a zigzag.
   warp: ['..##.', '.##..', '####.', '..##.', '.##..'],
 } as const satisfies Record<string, Picture>;
-
-// ---------------------------------------------------------------- backgrounds
-
-/** A background tile's size. */
-export const TILE = 64;
-
-const wave = (v: number, turns: number) => Math.sin((v / TILE) * Math.PI * 2 * turns);
-const mod = (a: number, n: number) => ((a % n) + n) % n;
-/** Patterns that repeat every TILE pixels: whether a pixel is on a line. */
-const PATTERNS: ((x: number, y: number) => boolean)[] = [
-  // Rings.
-  (x, y) => Math.floor(Math.hypot(mod(x, 32) - 15.5, mod(y, 32) - 15.5)) % 6 === 2,
-  // Lattice.
-  (x, y) => mod(x + y, 16) === 0 || mod(x - y, 16) === 0,
-  // Scales.
-  (x, y) => {
-    const row = Math.floor(y / 16);
-    return Math.floor(Math.hypot(mod(x + (row % 2) * 16, 32) - 15.5, mod(y, 16))) === 15;
-  },
-  // Contour lines.
-  (x, y) => Math.floor(mod(y + 5 * wave(x, 1) + 3 * wave(x, 2), 16)) === 0,
-  // Blocks.
-  (x, y) => mod(y, 16) === 0 || mod(x + (Math.floor(y / 16) % 2) * 16, 32) === 0,
-  // Steps.
-  (x, y) => mod(x + Math.floor(y / 8) * 8, 32) < 1 || (mod(y, 8) === 0 && mod(x + Math.floor(y / 8) * 8, 32) < 9),
-];
-
-/** A tab's background: per pixel 0 (plain), 1 (its pattern) or 2 (a fleck). */
-export function tileOf(key: string): Uint8Array {
-  const seed = seedOf(key);
-  const on = PATTERNS[seed % PATTERNS.length];
-  const out = new Uint8Array(TILE * TILE);
-  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) out[y * TILE + x] = on(x, y) ? 1 : 0;
-  let r = seed;
-  for (let i = 0; i < 26; i++) {
-    r = (Math.imul(r, 1664525) + 1013904223) >>> 0;
-    out[((r >>> 8) % TILE) * TILE + ((r >>> 18) % TILE)] = 2;
-  }
-  return out;
-}

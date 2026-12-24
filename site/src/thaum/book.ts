@@ -9,13 +9,13 @@ import { itemLookup } from '../gui/widgets.ts';
 import { drawMultilineTip } from '../nei/draw.ts';
 import { itemsReady, loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
-import { drawArrow, drawClose } from '../book/draw.ts';
 import { hitTip, itemKey, useHit } from '../book/items.ts';
 import { LeafPanel, LeafView, leafWidth, PageWheel, text, type Block, type Hit } from '../book/leaf.ts';
-import { drawTip, Paint, Press, trim } from '../book/parts.ts';
+import { Paint, Press, trim } from '../book/parts.ts';
 import type { Turn } from '../book/recipe.ts';
-import { accentOf, drawBook, drawIcon, drawTabIcon } from './art.ts';
+import { accentOf, BAR, drawBook, drawClasp, drawHideTip, drawPlate, drawPlateIcon, drawTabIcon, drawTurn, INK, penArrow, PLATE_PAD } from './art.ts';
 import { loadBody } from './data.ts';
+import { bookLayout } from './layout.ts';
 import type { PageEnv } from './leaf.ts';
 import { argsOf, type Book, type Entry } from './model.ts';
 import { loadAspects } from './neiRecipes.ts';
@@ -26,8 +26,6 @@ import { knownOf, recipePage } from './recipePage.ts';
 import type { ThaumScreen } from './screen.ts';
 import { textPage } from './textPage.ts';
 
-/** Room (GUI pixels) from which two pages show, the widest a page gets, and the tallest. */
-const PAIR = 340, PAGE_W = 236, BOOK_H = 320;
 /** Text for reading is larger on phones. */
 const PHONE_ZOOM = 1.6;
 
@@ -153,7 +151,7 @@ export class BookScreen extends Screen {
   private env(width: number): PageEnv {
     const { book, entry, body, failed, whole, turns } = this;
     return {
-      book, entry, body, failed, whole, turns, width, accent: accentOf(book.tabs[entry.tab].key),
+      book, entry, body, failed, whole, turns, width, accent: accentOf(book.tabs[entry.tab].key), ink: INK, arrow: penArrow,
       open: (e) => this.host.show(new BookScreen(this, this.map, book, e)),
       retry: () => {
         void this.load();
@@ -179,77 +177,62 @@ export class BookScreen extends Screen {
     this.map.host = this.host;
     if (!this.built || this.map.width !== W || this.map.height !== H) this.map.layout(W, H);
 
-    const margin = phone ? 2 : 10, bar = phone ? 28 : 22;
-    const room = W - margin * 2;
+    const zoom = phone ? PHONE_ZOOM : 1, pad = phone ? 3 : 5;
     // Only an entry known to have nothing after its opening page gets a single one in a wide window.
-    this.paired = !phone && room >= PAIR && !(this.body && this.leaves.length === 1);
-    const zoom = phone ? PHONE_ZOOM : 1;
-    const w = Math.min(room, this.paired ? PAGE_W * 2 + 18 : PAGE_W * zoom + 10);
-    const h = Math.min(H - margin * 2, phone ? H : BOOK_H);
-    const x = Math.floor((W - w) / 2), y = Math.floor((H - h) / 2);
-    const plateW = this.paired ? Math.floor((w - 18) / 2) : w - 10;
-    const plates = (this.paired ? [x + 5, x + w - 5 - plateW] : [x + 5]).map((px) => new Rect(px, y + bar + 2, plateW, h - bar * 2 - 4));
+    const at = bookLayout(W, H, { phone, alone: !!this.body && this.leaves.length === 1, zoom });
+    this.paired = at.split > 0;
+    const rect = (b: { x: number; y: number; w: number; h: number }) => new Rect(b.x, b.y, b.w, b.h);
     const { key } = this.book.tabs[this.entry.tab];
-    this.root.add(new Paint(new Rect(x, y, w, h), (gfx) => drawBook(gfx, x, y, w, h, bar, plates, key)));
+    this.root.add(new Paint(rect(at.frame), (gfx) => drawBook(gfx, at)));
 
     // ---- the pages
     for (const v of this.views) this.tops.set(v.leaf, v.getScrollY());
     const shown = this.shown();
     this.built = this.known();
     this.views = [];
-    plates.forEach((plate, i) => {
-      const leaf = shown[i];
+    at.pages.forEach((page, i) => {
+      const leaf = shown[i], foot = at.feet[i];
       if (!leaf) {
         // Nothing follows here: the tab's sign, faintly.
-        this.root.add(new Paint(plate, (gfx) => {
+        this.root.add(new Paint(rect(page), (gfx) => {
           const alpha = gfx.g.globalAlpha;
-          gfx.g.globalAlpha = alpha * 0.1;
-          drawTabIcon(gfx, key, plate.rx + Math.floor((plate.rw - 48) / 2), plate.ry + Math.floor((plate.rh - 48) / 2), 48);
+          gfx.g.globalAlpha = alpha * 0.16;
+          drawTabIcon(gfx, key, page.x + Math.floor((page.w - 72) / 2), page.y + Math.floor((page.h - 72) / 2), 72, true);
           gfx.g.globalAlpha = alpha;
         }));
         return;
       }
-      const view = this.root.add(new LeafView(new Rect(plate.rx + 1, plate.ry + 1, plate.rw - 2, plate.rh - 2), leaf, (d) => this.turn(d)));
+      const view = this.root.add(new LeafView(rect(page), leaf, (d) => this.turn(d)));
       view.setZoom(zoom);
-      view.add(new LeafPanel(blocksOf(leaf, this.env(leafWidth(view))), view, useHit, (hit) => this.hover(hit)));
+      view.bar = BAR;
+      view.add(new LeafPanel(blocksOf(leaf, this.env(leafWidth(view, pad))), view, useHit, (hit) => this.hover(hit), { pad }));
       view.setScrollY(this.tops.get(leaf) ?? 0);
       this.views.push(view);
+      const says = this.pageText(leaf);
+      this.root.add(new Paint(rect(foot), (gfx) => drawString(gfx, says, foot.x + Math.floor((foot.w - stringWidth(says)) / 2), foot.y + foot.h - 9, INK.dim)));
     });
 
-    // ---- the bars over and under them
-    const size = bar - 6;
-    const shut = new Rect(x + w - size - 4, y + 3, size, size - 1);
-    this.root.add(new Paint(new Rect(x, y, w, bar), (gfx) => {
-      const ty = y + Math.floor((bar - 12) / 2);
-      drawIcon(gfx, this.book, this.entry, x + 7, ty, 12);
-      drawString(gfx, trim(this.entry.plain, w - size - 38), x + 24, ty + 2, 0xffffffff, true);
-    }));
-    this.root.add(new Press(shut, (gfx, mx, my) => drawClose(gfx, shut.rx, shut.ry, shut.rw, shut.rh, contains(shut, mx, my)), () => this.close(), 'Back to the map'));
-    const says = this.pageText(shown);
-    this.root.add(new Paint(new Rect(x, y + h - bar, w, bar), (gfx) => {
-      drawString(gfx, says, x + Math.floor((w - stringWidth(says)) / 2), y + h - bar + Math.floor((bar - 8) / 2), 0xffc2c6d2);
-    }));
+    // ---- what lies on them
+    const { plate, clasp } = at, shut = rect(clasp);
+    const name = trim(this.entry.plain, plate.w - 16 - PLATE_PAD * 2);
+    this.root.add(new Paint(rect(plate), (gfx) => drawPlate(gfx, name, plate.x, plate.y, plate.w, plate.h, (x, y) => drawPlateIcon(gfx, this.book, this.entry, x, y))));
+    this.root.add(new Press(shut, (gfx, mx, my) => drawClasp(gfx, shut.rx, shut.ry, clasp.w, contains(shut, mx, my)), () => this.close(), 'Back to the map'));
     for (const d of [-1, 1]) {
       if (turned(this.leaves.length, this.leaf, d, this.paired) === null) continue;
-      const wide = size * 2;
-      const r = new Rect(d < 0 ? x + 5 : x + w - 5 - wide, y + h - bar + 3, wide, size - 1);
-      this.root.add(new Press(r, (gfx, mx, my) => drawArrow(gfx, r.rx, r.ry, r.rw, r.rh, d > 0, contains(r, mx, my)), () => this.turn(d)));
+      const r = rect(d < 0 ? at.back : at.on);
+      this.root.add(new Press(r, (gfx, mx, my) => drawTurn(gfx, r.rx, r.ry, r.rw, r.rh, d > 0, contains(r, mx, my), d > 0 || this.paired), () => this.turn(d)));
     }
   }
 
-  private pageText(shown: Leaf[]): string {
-    if (!this.body) return '';
-    const leaves = shown.filter((l) => l.number);
-    if (!leaves.length) return '';
-    const many = leaves.length > 1 || leaves[0].last;
-    return `Page${many ? 's' : ''} ${leaves.map((l) => (l.last ? `${l.number}-${l.last}` : l.number)).join(' and ')} of ${this.body.pages.length}`;
+  private pageText({ number, last }: Leaf): string {
+    return this.body && number ? `Page${last ? 's' : ''} ${last ? `${number}-${last}` : number} of ${this.body.pages.length}` : '';
   }
 
   // ---------------------------------------------------------------- drawing
 
   draw(gfx: Gfx, mx: number, my: number) {
     this.map.draw(gfx, -1, -1);
-    gfx.fill(0, 0, this.width, this.height, 0xa0101014);
+    gfx.fill(0, 0, this.width, this.height, 0xb00c0806);
     super.draw(gfx, mx, my);
     // A recipe or the items' names have loaded: lay the pages out again, but not under a finger.
     if (this.known() !== this.built && !mouseButtons[0]) this.host.refresh();
@@ -268,7 +251,7 @@ export class BookScreen extends Screen {
   }
   drawTooltip(gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number) {
     if (this.nei) drawMultilineTip(gfx, lines, mx + 12, my - 12, this.width, this.height);
-    else drawTip(gfx, lines, mx, my, this.width, this.height);
+    else drawHideTip(gfx, lines, mx, my, this.width, this.height);
   }
 
   // ---------------------------------------------------------------- input

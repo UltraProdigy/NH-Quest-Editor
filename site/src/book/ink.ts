@@ -1,5 +1,17 @@
 // Colours for reading on a book's ground, dark or paper. No browser.
 
+import type { Gfx } from '../gui/core.ts';
+
+/** How a book draws what stands around its stacks and words, where it has a way of its own. */
+export interface Hand {
+  /** A stack's place. */
+  box: (gfx: Gfx, x: number, y: number, size: number, kind: 'slot' | 'middle' | 'result') => void;
+  /** The arrow to the result, `length` long, from the middle of its start. */
+  arrow: (gfx: Gfx, x: number, y: number, length: number, down: boolean) => void;
+  /** What is under a heading, in a strip 5 high. */
+  stroke: (gfx: Gfx, y: number, width: number) => void;
+}
+
 /** What a page is written with. */
 export interface Ink {
   text: number;
@@ -14,6 +26,7 @@ export interface Ink {
   over?: number;
   /** Makes the codes in an item's name readable on this ground. */
   words?: (s: string) => string;
+  hand?: Hand;
 }
 
 /** For a dark ground. */

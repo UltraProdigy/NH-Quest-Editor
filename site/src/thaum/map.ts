@@ -53,7 +53,7 @@ export function tabSlots(count: number, height: number, page: number): TabSlots 
 }
 
 /** What a tab's button needs besides its name, and the frame's header besides the open tab's: icons, search field, margins. */
-const BESIDE_NAME = 29, BESIDE_TITLE = 190;
+const BESIDE_NAME = 32, BESIDE_TITLE = 190;
 
 /**
  * How wide the tabs at each side are, from the widths of their names: as wide as the longest there, on whichever page

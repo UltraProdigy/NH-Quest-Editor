@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { argsOf, entryAt, placeOf, readBook, searchBook, type Book } from '../src/thaum/model.ts';
 import { boxAt, cellAt, centreOf, secretOf, shapeOf, startOf, tabSlots, tabWidths } from '../src/thaum/map.ts';
 import { describe } from '../src/thaum/tip.ts';
-import { drawnTabs, glyphOf, GLYPHS, MARKS, tabHue, tabPicture, TILE, tileOf } from '../src/thaum/pictures.ts';
+import { drawnTabs, glyphOf, GLYPHS, MARKS, tabHue, tabPicture } from '../src/thaum/pictures.ts';
 import { matchPath, normRoute, pathOf } from '../src/routes.ts';
 import { siteModules } from './site-modules.ts';
 
@@ -85,16 +85,16 @@ test('tabs show their names when the map keeps half the window and its header', 
   const names = [40, 90, 20, 60];
   // Two on each side: the longest of a side is its width.
   const wide = tabWidths(names, 640, 390);
-  assert.deepEqual(wide, { named: true, sides: [119, 89] });
+  assert.deepEqual(wide, { named: true, sides: [122, 92] });
   const icons = { named: false, sides: [24, 24] };
-  // The frame needs 280 for its header here, and both sides take 212.
-  assert.deepEqual([tabWidths(names, 492, 390), tabWidths(names, 491, 390)], [wide, icons]);
+  // The frame needs 280 for its header here, and both sides take 218.
+  assert.deepEqual([tabWidths(names, 498, 390), tabWidths(names, 497, 390)], [wide, icons]);
   // Longer names: half the window counts.
   const long = [200, 200, 200, 200];
-  assert.deepEqual([tabWidths(long, 924, 390).named, tabWidths(long, 923, 390)], [true, icons]);
+  assert.deepEqual([tabWidths(long, 936, 390).named, tabWidths(long, 935, 390)], [true, icons]);
   // In pages, a side has one width for all of them.
   assert.deepEqual(tabWidths([10, 20, 30, 80], 640, 48).sides, tabWidths([10, 20, 30, 80], 640, 390).sides);
-  assert.deepEqual(tabWidths([10, 20, 30, 40, 90, 20], 640, 48).sides, [119, 69]);
+  assert.deepEqual(tabWidths([10, 20, 30, 40, 90, 20], 640, 48).sides, [122, 72]);
   assert.deepEqual(tabWidths([], 640, 390).sides, [24, 24]);
 });
 
@@ -171,17 +171,12 @@ test('an index that makes no sense is refused; an entry that doesn\'t is left ou
   assert.ok(describe(b, get('CHILD', b), 0, names).length);
 });
 
-test('our own pictures: one per tab, all square, and backgrounds that repeat', () => {
+test('our own pictures: one per tab, all square', () => {
   assert.equal(new Set(drawnTabs.map((k) => tabPicture(k).join())).size, 27);
   for (const p of [...drawnTabs.map(tabPicture), tabPicture('nope'), ...Object.values(GLYPHS), ...Object.values(MARKS)]) {
     assert.ok(p.every((row) => row.length === p.length && /^[.#a]+$/.test(row)), p.join('\n'));
   }
   assert.ok(tabHue('constructor') >= 0 && tabHue('constructor') < 360);
-  for (const k of [...drawnTabs, 'nope']) {
-    const t = tileOf(k);
-    assert.equal(t.length, TILE * TILE);
-    assert.ok(t.includes(1) && t.filter((v) => v === 0).length > t.length * 0.7, k);
-  }
   const kind = (key: string, plain: string) => glyphOf({ key, plain });
   assert.deepEqual(['thaumcraft:iteminkwell@0', 'thaumcraft:itemthaumometer@0'].map((icon) => glyphOf({ key: 'X', plain: 'X', icon })), ['quill', 'notes']);
   assert.deepEqual([kind('A', 'Enchantment: B'),kind('B', 'Focus Upgrades'), kind('C', 'Auras and Nodes'), kind('D', 'Anything')], ['enchantment', 'upgrade', 'aura', 'notes']);

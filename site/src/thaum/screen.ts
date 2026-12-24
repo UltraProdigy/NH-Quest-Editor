@@ -10,8 +10,7 @@ import { splitString } from '../gui/text.ts';
 import { invalidate } from '../gui/frame.ts';
 import { loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
-import { drawArrow } from '../book/draw.ts';
-import { addCredit, addMessage, drawTip, Paint, Press, tipScale, trim } from '../book/parts.ts';
+import { addCredit, addMessage, Paint, Press, tipScale, trim } from '../book/parts.ts';
 import { creditLines, plainName, type Run } from '../book/words.ts';
 import { dataUrl } from '../gui/assets.ts';
 import { BookScreen } from './book.ts';
@@ -19,7 +18,10 @@ import { loadThaum, thaum } from './data.ts';
 import { argsOf, entryAt, placeOf, searchBook, type Book, type Entry, type Tab } from './model.ts';
 import { areaOf, boxAt, CELL, cellAt, centreOf, startOf, TAB, tabSlots, tabWidths, type TabSlots } from './map.ts';
 import { tipOf } from './parts.ts';
-import { drawEntry, drawFrame, drawIcon, drawLink, drawPaper, drawTab, drawTabIcon } from './art.ts';
+import {
+  CREAM, drawEntry, drawFrame, drawHideTip, drawIcon, drawLink, drawMenuRow, drawMore, drawPlate, drawSheetOf, drawSky, drawSlip, drawTab, drawTabIcon, giltArrow, GILT, INK, PLATE_PAD,
+} from './art.ts';
+import { SMALL, WIDE } from './tome.ts';
 
 /** With the addons' texts their authors are named behind the link. */
 const creditOf = (book: Book): Run[] => [
@@ -28,7 +30,8 @@ const creditOf = (book: Book): Run[] => [
   { text: 'Unofficial fan site with its own artwork.' },
 ];
 const ROW = 14;
-const LINE = 0xffc2c6d2, HIDDEN_LINE = 0xb0a7a0c8, TO_PARENT = 0xffffc845, TO_MANY = 0x60ffc845, TO_CHILD = 0xff7fd4ff;
+/** Threads of gold and silver. */
+const LINE = 0xffc19a52, HIDDEN_LINE = 0xff8f96ad, TO_PARENT = 0xffffdc7a, TO_MANY = 0x60ffc845, TO_CHILD = 0xff8fdcff;
 
 /** The map as it was left: the tab, and each tab's middle and zoom. */
 const left = { tab: 0, views: new Map<string, { x: number; y: number; zoom: number }>() };
@@ -75,7 +78,7 @@ class MapView extends CanvasScrolling {
     const z = this.zoom.read();
     const { rx, ry, rw, rh } = this.window;
     // The background goes at half the map's speed, and doesn't zoom.
-    drawPaper(gfx, this.tab.key, rx, ry, rw + 1, rh + 1, (rx * z) / 2, (ry * z) / 2);
+    drawSky(gfx, this.tab.key, rx, ry, rw + 1, rh + 1, (rx * z) / 2, (ry * z) / 2);
     super.drawChildren(gfx, mx, my);
     this.onDraw();
   }
@@ -111,7 +114,7 @@ class MapPanel extends BasePanel {
     const links = this.tab.lines.filter((l) => near(l.from.col, l.to.col, c0, c1) && near(l.from.row, l.to.row, r0, r1));
     const own = (l: (typeof links)[number]) => !!over && (l.from === over || l.to === over);
     for (const l of links) if (!l.quiet && !own(l)) drawLink(gfx, centreOf(l.from), centreOf(l.to), l.hidden, l.hidden ? HIDDEN_LINE : LINE);
-    for (const l of links) if (own(l) && !(l.quiet && l.from === over)) drawLink(gfx, centreOf(l.from), centreOf(l.to), l.hidden, l.quiet ? TO_MANY : l.to === over ? TO_PARENT : TO_CHILD);
+    for (const l of links) if (own(l) && !(l.quiet && l.from === over)) drawLink(gfx, centreOf(l.from), centreOf(l.to), l.hidden, l.quiet ? TO_MANY : l.to === over ? TO_PARENT : TO_CHILD, !l.quiet);
     for (const e of this.tab.entries) {
       if (near(e.col, e.col, c0, c1) && near(e.row, e.row, r0, r1)) drawEntry(gfx, this.book, e, ...centreOf(e), { over: e === over, marked: e === this.marked() });
     }
@@ -154,18 +157,18 @@ class Results extends BasePanel {
   }
   draw(gfx: Gfx, mx: number, my: number) {
     const w = this.transform.w();
-    if (!this.found.length) drawString(gfx, 'No research by that name', 4, 3, 0xffa0a0a0);
+    if (!this.found.length) drawString(gfx, 'No research by that name', 4, 3, INK.dim);
     const over = this.at(mx, my);
     const { ry, rh } = this.view.window;
     this.found.forEach((e, i) => {
       const y = i * ROW;
       if (y + ROW < ry || y > ry + rh) return;
-      if (e === over) gfx.fill(0, y, w, ROW, 0x30ffffff);
-      drawIcon(gfx, this.book, e, 2, y + 1, 12);
+      if (e === over) gfx.fill(0, y, w, ROW, INK.over!);
+      drawIcon(gfx, this.book, e, 2, y + 1, 12, true);
       const tab = trim(this.book.tabs[e.tab].name, w * 0.4);
       const tx = w - stringWidth(tab) - 4;
-      drawString(gfx, trim(e.plain, tx - 22), 17, y + 3, 0xffffffff);
-      drawString(gfx, tab, tx, y + 3, 0xff8a90a0);
+      drawString(gfx, trim(e.plain, tx - 22), 17, y + 3, e === over ? INK.lit : INK.text);
+      drawString(gfx, tab, tx, y + 3, INK.dim);
     });
   }
   mouseDown(mx: number, my: number, b: number) {
@@ -212,6 +215,8 @@ export class ThaumScreen extends Screen {
     super(parent);
     this.args = [...args];
     this.field.watermark = 'Search...';
+    this.field.background = false;
+    this.field.colors = { text: INK.text, watermark: INK.dim };
     this.field.onChange = () => {
       this.searching = true;
       this.tapped = null;
@@ -314,6 +319,7 @@ export class ThaumScreen extends Screen {
   menuRows(): MenuRow[] {
     return (this.book?.tabs ?? []).map((t, i) => ({
       name: t.name, here: i === this.tab, icon: (gfx, x, y) => drawTabIcon(gfx, t.key, x, y, 12), pick: () => this.showTab(i),
+      back: (gfx, x, y, w, h) => drawMenuRow(gfx, t.key, x, y, w, h, i === this.tab), color: i === this.tab ? GILT : CREAM,
     }));
   }
 
@@ -325,20 +331,21 @@ export class ThaumScreen extends Screen {
     const book = this.book;
     const tabs = tabWidths((book?.tabs ?? []).map((t) => stringWidth(t.name)), W, H - 10);
     const [before, after] = phone ? [2, 2] : tabs.sides.map((w) => w + 2);
-    const head = phone ? 26 : 22;
     const box = new Rect(before, 3, W - before - after, H - 6);
     const tab = book?.tabs[this.tab];
-    this.root.add(new Paint(box, (gfx) => drawFrame(gfx, box.rx, box.ry, box.rw, box.rh, head, tab?.key ?? '')));
+    // The search field goes under the name where both have no room beside each other.
+    const fit = phone ? SMALL : WIDE, low = phone && box.rw < 330, bar = phone ? 28 : 27, head = low ? bar + 21 : bar, side = phone ? 6 : 10;
+    const credit = book && tab ? creditLines(creditOf(book), box.rw - fit.corner * 2 - 4, stringWidth) : [];
+    const foot = Math.max(side, credit.length * 10 + (phone ? 6 : 9));
+    const inner = new Rect(box.rx + side, box.ry + head, box.rw - side * 2, box.rh - head - foot);
+    this.root.add(new Paint(box, (gfx) => drawFrame(gfx, box.rx, box.ry, box.rw, box.rh, [side, head, inner.rw, inner.rh], fit)));
     if (!book || !tab) return this.buildMessage(box);
     left.tab = this.tab;
 
     // ---- the credit, under the map
-    const credit = creditLines(creditOf(book), box.rw - 12, stringWidth);
-    const foot = credit.length * 10 + 3;
-    addCredit(this.root, box.rx, box.ry + box.rh - 1 - foot, box.rw, credit, 0xff8a90a0);
+    addCredit(this.root, box.rx, inner.ry + inner.rh + 4, box.rw, credit, 0xffa58a5e, 0xffd9b872);
 
     // ---- the map
-    const inner = new Rect(box.rx + 3, box.ry + head, box.rw - 6, box.rh - head - 3 - foot);
     const was = this.view ? this.view.place() : left.views.get(tab.key);
     const view: MapView = new MapView(inner, tab, () => left.views.set(tab.key, view.place()));
     this.root.add(view);
@@ -351,31 +358,30 @@ export class ThaumScreen extends Screen {
     this.view = view;
 
     // ---- the header
-    const fieldW = Math.round(Math.min(150, box.rw * 0.38));
-    const fieldX = box.rx + box.rw - fieldW - 5;
-    this.field.transform = new Rect(fieldX, box.ry + Math.floor((head - 16) / 2), fieldW, 16);
+    const clear = phone ? 10 : 18;
+    const fieldW = low ? box.rw - side * 2 - 8 : Math.round(Math.min(150, box.rw * 0.38));
+    const fieldX = low ? box.rx + side + 4 : box.rx + box.rw - fieldW - clear;
+    const field = new Rect(fieldX, low ? box.ry + bar - 2 : box.ry + Math.floor((bar - 16) / 2), fieldW, 16);
+    this.field.transform = field;
+    const lit = () => this.field.focused;
     // A finger that misses the field by a little still reaches it.
-    if (phone) this.root.add(new Press(new Rect(fieldX, box.ry, fieldW, head), () => {}, () => this.field.focus()));
-    let nx = box.rx + 7;
-    const nameW = box.rw - fieldW - 24 - (phone ? 48 : 0);
+    this.root.add(new Press(phone ? new Rect(fieldX, field.ry - 3, fieldW, 22) : field, (gfx) => drawSlip(gfx, field.rx, field.ry, field.rw, field.rh, lit()), () => this.field.focus()));
+    const plate = { x: box.rx + clear, w: box.rw - clear * 2 - (low ? 0 : fieldW + 4) };
     if (phone) {
       const step = (x: number, right: boolean) => {
-        const r = new Rect(x, box.ry + 3, 22, 20);
-        this.root.add(new Press(r, (gfx, mx, my) => drawArrow(gfx, r.rx, r.ry, r.rw, r.rh, right, contains(r, mx, my)), () => this.step(right ? 1 : -1)));
+        const r = new Rect(x, box.ry + 2, 24, 24);
+        this.root.add(new Press(r, (gfx, mx, my) => giltArrow(gfx, r.rx, r.ry, r.rw, r.rh, right, contains(r, mx, my)), () => this.step(right ? 1 : -1)));
       };
-      step(box.rx + 4, false);
-      step(box.rx + box.rw - fieldW - 30, true);
-      nx += 24;
+      step(plate.x, false);
+      step(plate.x + plate.w - 24, true);
+      plate.x += 26;
+      plate.w -= 52;
     }
-    const title = trim(tab.name, nameW - 16);
-    this.root.add(new Paint(new Rect(nx, box.ry, nameW, head), (gfx) => {
-      const y = box.ry + Math.floor((head - 12) / 2);
-      drawTabIcon(gfx, tab.key, nx, y, 12);
-      drawString(gfx, title, nx + 16, y + 2, 0xffffffff, true);
-    }));
+    const title = trim(tab.name, plate.w - 16 - PLATE_PAD * 2), py = box.ry + Math.floor((bar - 22) / 2);
+    this.root.add(new Paint(new Rect(plate.x, py, plate.w, 22), (gfx) => drawPlate(gfx, title, plate.x, py, plate.w, 22, (x, y) => drawTabIcon(gfx, tab.key, x, y, 12))));
     if (!phone) this.buildTabs(book, box, tabs);
     this.root.add(this.field);
-    if (this.searching && this.field.text.trim()) this.buildResults(book, box, head, phone);
+    if (this.searching && this.field.text.trim()) this.buildResults(book, inner, phone);
   }
 
   private buildMessage(box: Rect) {
@@ -404,30 +410,31 @@ export class ThaumScreen extends Screen {
       const to = s.page + (side ? 1 : -1);
       if (to < 0 || to >= s.pages) continue;
       const r = new Rect(x(side), top + s.perSide * TAB, sides[side], TAB - 1);
-      this.root.add(new Press(r, (gfx, mx, my) => drawArrow(gfx, r.rx, r.ry, r.rw, r.rh, side === 1, contains(r, mx, my)), () => {
+      this.root.add(new Press(r, (gfx, mx, my) => drawMore(gfx, r.rx, r.ry, r.rw, side, contains(r, mx, my)), () => {
         this.tabPage = to;
         this.host.refresh();
       }, `More tabs (${s.page + 1} of ${s.pages})`));
     }
   }
 
-  private buildResults(book: Book, box: Rect, head: number, phone: boolean) {
+  /** What was found, on a sheet over the map. */
+  private buildResults(book: Book, map: Rect, phone: boolean) {
     const found = searchBook(book, this.field.text);
-    const z = phone ? 1.5 : 1;
-    const w = phone ? box.rw - 8 : Math.min(300, box.rw - 8);
-    const h = Math.min(Math.max(1, found.length) * ROW * z, (box.rh - head - 12) * (phone ? 0.5 : 0.7));
-    const r = new Rect(box.rx + box.rw - w - 4, box.ry + head, w, Math.floor(h) + 2);
+    const z = phone ? 1.5 : 1, edge = 5;
+    const w = phone ? map.rw - 2 : Math.min(310, map.rw - 6);
+    const h = Math.min(Math.max(1, found.length) * ROW * z, (map.rh - 12) * (phone ? 0.5 : 0.7));
+    const r = new Rect(map.rx + map.rw - w - (phone ? 1 : 3), map.ry + 1, w, Math.floor(h) + edge * 2);
     this.view!.cover = r;
     const back = this.root.add(new CanvasEmpty(r));
     back.add(new Press(new Rect(0, 0, r.rw, r.rh), (gfx) => {
-      gfx.fill(r.rx, r.ry, r.rw, r.rh, 0xff0b0c10);
-      gfx.fill(r.rx + 1, r.ry, r.rw - 2, r.rh - 1, 0xff23262e);
+      gfx.fill(r.rx + 2, r.ry, r.rw, r.rh + 2, 0x70000000);
+      drawSheetOf(gfx, r.rx, r.ry, r.rw, r.rh);
     }, () => {}));
-    const list = new CanvasScrolling(new Rect(1, 0, r.rw - 2, r.rh - 1));
+    const list = new CanvasScrolling(new Rect(edge, edge, r.rw - edge * 2, r.rh - edge * 2));
     list.scrollSpeed = ROW * 2;
     back.add(list);
     list.setZoom(z);
-    list.add(new Results(Math.floor((r.rw - 2) / z), book, found, list, (e) => this.goTo(e)));
+    list.add(new Results(Math.floor((r.rw - edge * 2) / z), book, found, list, (e) => this.goTo(e)));
   }
 
   private step(d: number) {
@@ -496,7 +503,7 @@ export class ThaumScreen extends Screen {
   }
 
   drawTooltip(gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number) {
-    drawTip(gfx, lines, mx, my, this.width, this.height);
+    drawHideTip(gfx, lines, mx, my, this.width, this.height);
   }
 }
 

@@ -137,10 +137,12 @@ export abstract class Screen {
 
 /**
  * Forge's GuiUtils.drawHoveringText as BQ uses it (RenderUtils.drawHoveringText). Lines may also be
- * drawn by code (TipLine), each as tall as it says, as NEI's tooltips allow.
+ * drawn by code (TipLine), each as tall as it says, as NEI's tooltips allow. `box` draws another
+ * background than the game's.
  */
 export function drawHoveringText(
   gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number, sw: number, sh: number, maxW = -1,
+  box?: (x: number, y: number, w: number, h: number) => void,
 ) {
   if (!lines.length) return;
   const widthOf = (l: string | TipLine) => (typeof l === 'string' ? stringWidth(l) : l.width);
@@ -183,8 +185,10 @@ export function drawHoveringText(
   else if (ty + th + 4 > sh) ty = sh - th - 4;
 
   const bg = 0xf0100010, b0 = 0x505000ff, b1 = ((b0 & 0xfefefe) >> 1) | (b0 & 0xff000000);
-  const r = (x0: number, y0: number, x1: number, y1: number, c0: number, c1: number) =>
-    gfx.gradient(x0, y0, x1 - x0, y1 - y0, c0 >>> 0, c1 >>> 0);
+  const r = (x0: number, y0: number, x1: number, y1: number, c0: number, c1: number) => {
+    if (!box) gfx.gradient(x0, y0, x1 - x0, y1 - y0, c0 >>> 0, c1 >>> 0);
+  };
+  box?.(tx - 4, ty - 4, tw + 8, th + 8);
   r(tx - 3, ty - 4, tx + tw + 3, ty - 3, bg, bg);
   r(tx - 3, ty + th + 3, tx + tw + 3, ty + th + 4, bg, bg);
   r(tx - 3, ty - 3, tx + tw + 3, ty + th + 3, bg, bg);

@@ -59,7 +59,7 @@ test('a text\'s breaks part paragraphs, its codes go on over them, and pictures 
     { text: 'One two.' }, { text: '§lThree' }, { text: '§lfour§r five' }, { line: true }, { text: 'Six' }, { text: '§oSeven' },
   ]);
   // A colour ends the style before it.
-  assert.equal((piecesOf('§l§6A<BR>B')[1] as { text: string }).text, '§eB');
+  assert.equal((piecesOf('§l§6A<BR>B')[1] as { text: string }).text, '§6B');
   assert.deepEqual(piecesOf('<IMG>a:b.png</IMG>§r '), []);
   assert.deepEqual(piecesOf('§nHead§r<IMG>a:b.png</IMG>Body'), [{ text: '§nHead§r' }, { text: 'Body' }]);
 });
