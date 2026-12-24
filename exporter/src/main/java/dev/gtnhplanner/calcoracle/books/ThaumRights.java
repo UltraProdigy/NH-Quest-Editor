@@ -91,9 +91,16 @@ final class ThaumRights {
     }
 
     /** GregTech registers these in code, so they are in no lang file. */
-    private static final Pattern GREGTECH_KEYS = Pattern.compile("gt\\.research\\.page\\..+|tc\\.research_text\\.(GT|ESSENTIA)_.+|research\\.ESSENTIA_.+\\.page\\..+");
-    /** What an addon's own code puts before a subtitle: "[EMT] ". */
-    private static final Pattern TAG = Pattern.compile("^(\\s|\u00a7.)*\\[[^\\]]{1,30}\\](\\s|\u00a7.)*");
+    private static final Pattern GREGTECH_KEYS = Pattern.compile("gt\\.research\\.page\\..+|KT\\.research\\..+|tc\\.research_text\\.(GT|ESSENTIA)_.+|research\\.ESSENTIA_.+\\.page\\..+");
+    /** What addons put before a subtitle, in code or in the lang file: "[EMT] ", "[FM][BM] ". */
+    private static final Pattern TAG = Pattern.compile("^((\\s|\u00a7.)*\\[[^\\[\\]]{1,30}\\])+(\\s|\u00a7.)*");
+    /** Where the game puts a number or a name into a text. */
+    private static final Pattern BLANKS = Pattern.compile("%(\\d+\\$)?[\\d.]*[dfs]");
+
+    private static Words untagged(String text) {
+        Words words = new Words(TAG.matcher(text).replaceFirst(""));
+        return words.count == 0 ? new Words(text) : words;
+    }
 
     /** A loaded mod's file: the mods in it with their versions, and its English texts. */
     static final class Jar {
@@ -127,7 +134,7 @@ final class ThaumRights {
             this.research = research.toLowerCase(Locale.ROOT);
             this.tab = tab;
             this.text = text;
-            this.words = new Words(key == null ? TAG.matcher(text).replaceFirst("") : text);
+            this.words = untagged(text);
         }
 
         void out(String who, String why) {
@@ -266,7 +273,7 @@ final class ThaumRights {
             int least = jar.leftOut == null ? 5 : 3;
             for (Map.Entry<String, Set<String>> e : jar.lang.entrySet()) {
                 for (String text : e.getValue()) {
-                    Words words = new Words(text);
+                    Words words = untagged(text);
                     jar.corpus.add(words, wanted, least);
                     if (words.count == 0 || !wanted.contains(words.whole)) continue;
                     Set<String> keys = jar.keys.get(words.whole);
@@ -335,11 +342,32 @@ final class ThaumRights {
         if (!t.by.equals(CORE)) return;
         double most = 0.2;
         for (Jar jar : open) {
-            double share = jar.allowed.equals(CORE) ? 0 : jar.corpus.share(t.words);
+            if (jar.allowed.equals(CORE)) continue;
+            double share = same(jar, t) ? 1 : jar.corpus.share(t.words);
             if (share < most) continue;
             most = share;
             t.by = jar.allowed;
         }
+    }
+
+    /** Whether a mod has exactly this text, under a key that names the research if it is so short that others may have it too. */
+    private static boolean same(Jar jar, Text t) {
+        return jar.keys.containsKey(t.words.whole) && (t.words.count >= 3 || named(jar, t));
+    }
+
+    private static boolean named(Jar jar, Text t) {
+        for (String key : jar.keys.get(t.words.whole)) if (key.toLowerCase(Locale.ROOT).contains(t.research)) return true;
+        return false;
+    }
+
+    /** Whether a text is one of these with its blanks filled in. */
+    private static boolean filled(Set<String> texts, String text) {
+        for (String s : texts) {
+            StringBuilder like = new StringBuilder();
+            for (String part : BLANKS.split(s, -1)) like.append(like.length() == 0 ? "" : "[\\w.,+-]{0,12}").append(Pattern.quote(part.replace("%%", "%")));
+            if (Pattern.matches(like.toString(), text)) return true;
+        }
+        return false;
     }
 
     /** The mods that have the key with this text; null when that is settled here. */
@@ -350,7 +378,7 @@ final class ThaumRights {
             if (!jar.lang.containsKey(t.key)) continue;
             known = true;
             Set<String> keys = jar.keys.get(t.words.whole);
-            if (keys != null && keys.contains(t.key)) found.add(jar);
+            if (keys != null && keys.contains(t.key) || filled(jar.lang.get(t.key), t.text)) found.add(jar);
         }
         if (known && found.isEmpty()) {
             t.out(UNKNOWN, "changed in the pack");
@@ -364,14 +392,9 @@ final class ThaumRights {
     private List<Jar> byText(Text t) {
         List<Jar> found = new ArrayList<Jar>(), named = new ArrayList<Jar>();
         for (Jar jar : open) {
-            Set<String> keys = jar.keys.get(t.words.whole);
-            if (keys == null) continue;
+            if (!jar.keys.containsKey(t.words.whole)) continue;
             found.add(jar);
-            for (String key : keys) {
-                if (!key.toLowerCase(Locale.ROOT).contains(t.research)) continue;
-                named.add(jar);
-                break;
-            }
+            if (named(jar, t)) named.add(jar);
         }
         return named.isEmpty() ? found : named;
     }
@@ -462,7 +485,7 @@ final class ThaumRights {
             if (lang != null && hidden.contains(lang)) found.add(where + ": the key of a withheld text");
             if (text != null && by != null && by.equals(allowed.get(text))) {
                 if (o.has("withheld")) found.add(where + ": withheld and there");
-                else if (closed(new Words(lang == null ? TAG.matcher(text).replaceFirst("") : text))) found.add(where + ": like a withheld text");
+                else if (closed(untagged(text))) found.add(where + ": like a withheld text");
                 else o.remove("text");
             }
             for (Map.Entry<String, JsonElement> x : o.entrySet()) {

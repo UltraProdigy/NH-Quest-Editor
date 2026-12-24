@@ -141,6 +141,23 @@ class ThaumRightsTest {
     }
 
     @Test
+    void tagsAndFilledBlanksDontHideTheWriter() {
+        jars.get(2).put("emt.text.SPOON", "[EMT] Stir!");
+        jars.get(2).put("emt.page.SPOON", "Holds %d drops at 50%% heat (%1$s).");
+        jars.get(2).put("emt.text.LADLE", "[EMT] Whisk!");
+        jars.get(3).put("core.text.LADLE", "Whisk!");
+        JsonObject tagged = page(null, "SPOON", "TAB", "\u00a75[EMT]\u00a7r Stir!"), twice = page(null, "TEAPOT", "TAB", "[EMT][TT] Sparks for tea");
+        JsonObject copied = page("core.text.LADLE", "LADLE", "TAB", "[EMT] Whisk!"), filled = page("emt.page.SPOON", "Holds 250 drops at 50% heat (tea).");
+        JsonObject other = page("emt.page.SPOON", "Holds 250 drops.");
+        JsonObject closed = page(null, "CLOCK", "TAB", "[EMT][TC] Hourglasses drip upwards on Tuesdays.");
+        rights.decide();
+        for (JsonObject o : new JsonObject[] { tagged, twice, copied, filled }) assertEquals("EMT", o.get("by").getAsString());
+        assertEquals("Holds 250 drops at 50% heat (tea).", filled.get("text").getAsString());
+        withheld("unknown", other);
+        withheld("Automagy", closed);
+    }
+
+    @Test
     void gregtechsKeysInCodeAreItsOwnButTested() {
         JsonObject own = page("gt.research.page.1.MADEUP", "Boil the made up ore twice."), copied = page("tc.research_text.GT_MADEUP", WIZARD);
         rights.decide();
