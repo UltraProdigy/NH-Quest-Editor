@@ -446,7 +446,7 @@ test('the Lexica Botania is published apart from the other two books', () => {
 test('only the checked files of the Thaumonomicon and the Lexica Botania are packed, and only when they are done', () => {
   const root = mkdtempSync(join(tmpdir(), 'pack-'));
   try {
-    const files = ['books/guide/guide.json', 'books/guide/assets/a.png', 'books/thaum/thaum.json', 'books/thaum/assets/b.png', 'books/lexica/lexica.json', 'books/lexica/assets/c.png', 'books/lexica/NOTICE.txt', 'books/lexica/pictures/botania/d.png'];
+    const files = ['books/guide/guide.json', 'books/guide/assets/a.png', 'books/thaum/thaum.json', 'books/thaum/NOTICE.txt', 'books/thaum/assets/b.png', 'books/lexica/lexica.json', 'books/lexica/assets/c.png', 'books/lexica/NOTICE.txt', 'books/lexica/pictures/botania/d.png'];
     for (const f of files) {
       mkdirSync(join(root, 'oracle', dirname(f)), { recursive: true });
       writeFileSync(join(root, 'oracle', f), 'x');
@@ -460,12 +460,13 @@ test('only the checked files of the Thaumonomicon and the Lexica Botania are pac
         return list.status === 0 ? list.stdout.split('\n').filter((l) => l && !l.endsWith('/')).sort() : null;
       });
     };
-    const g = ['books/guide/assets/a.png', 'books/guide/guide.json'], t = ['books/thaum/thaum.json'], l = ['books/lexica/NOTICE.txt', 'books/lexica/lexica.json', 'books/lexica/pictures/botania/d.png'];
+    const g = ['books/guide/assets/a.png', 'books/guide/guide.json'], t = ['books/thaum/NOTICE.txt', 'books/thaum/thaum.json'], l = ['books/lexica/NOTICE.txt', 'books/lexica/lexica.json', 'books/lexica/pictures/botania/d.png'];
     assert.deepEqual(packed('true', 'true', 'true'), [g, t, l]);
     assert.deepEqual(packed('true', 'false', 'true'), [g, null, l]);
     assert.deepEqual(packed('false', 'true', 'false'), [null, t, null]);
     for (const f of ['NOTICE.txt', 'pictures']) rmSync(join(root, 'oracle/books/lexica', f), { recursive: true });
-    assert.deepEqual(packed('false', 'false', 'true'), [null, null, ['books/lexica/lexica.json']]);
+    rmSync(join(root, 'oracle/books/thaum/NOTICE.txt'));
+    assert.deepEqual(packed('false', 'true', 'true'), [null, ['books/thaum/thaum.json'], ['books/lexica/lexica.json']]);
   } finally {
     rmSync(root, { recursive: true });
   }
@@ -536,13 +537,14 @@ test('the Thaumonomicon\'s counts are in the job summary', () => {
   const root = mkdtempSync(join(tmpdir(), 'counts-'));
   try {
     mkdirSync(join(root, 'out'));
-    const thaum = { tabs: 2, pageText: false, entriesPerTab: { A: 3, B: 4 }, pagesPerType: { TEXT: 9 }, recipesPerType: { arcane: 5 }, textCodes: { BR: 7 }, entryClasses: { 'x.Y': 1 }, pageClasses: {}, unknownRecipes: { 'x.Z': 2 } };
+    const thaum = { tabs: 2, pageText: false, entriesPerTab: { A: 3, B: 4 }, pagesPerType: { TEXT: 9 }, recipesPerType: { arcane: 5 }, textCodes: { BR: 7 }, entryClasses: { 'x.Y': 1 }, pageClasses: {}, unknownRecipes: { 'x.Z': 2 },
+      textsPerMod: { EMT: 12 }, withheldPerMod: { Thaumcraft: 13 }, withheldReasons: { 'its key': 14 }, likeUnlistedMods: { witchery: 15 } };
     writeFileSync(join(root, 'out/stages.json'), JSON.stringify({ books: { thaum } }));
     const summary = join(root, 'summary');
     const r = spawnSync('bash', ['-e', '-c', script(step('export.yml', 'Summarize the Thaumonomicon'))], { encoding: 'utf8', env: { ...process.env, WORK: root, GITHUB_STEP_SUMMARY: summary } });
     assert.equal(r.status, 0, r.stderr);
     const text = readFileSync(summary, 'utf8');
-    for (const line of ['| tabs | 2 |', '| pageText | false |', '| A | 3 |', '| TEXT | 9 |', '| arcane | 5 |', '| BR | 7 |', '| x.Y | 1 |', '| x.Z | 2 |']) assert.ok(text.includes(line + '\n'), line);
+    for (const line of ['| tabs | 2 |', '| pageText | false |', '| A | 3 |', '| TEXT | 9 |', '| arcane | 5 |', '| BR | 7 |', '| x.Y | 1 |', '| x.Z | 2 |', '| EMT | 12 |', '| Thaumcraft | 13 |', '| its key | 14 |', '| witchery | 15 |']) assert.ok(text.includes(line + '\n'), line);
   } finally {
     rmSync(root, { recursive: true });
   }

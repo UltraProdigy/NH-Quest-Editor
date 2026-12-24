@@ -36,13 +36,14 @@ import java.util.TreeMap;
  * The Thaumonomicon as Thaumcraft and its addons registered it: tabs, research, what is on each page with its
  * recipes, infusion enchantments and aspects, read from the live registry into one thaum.json.
  *
- * No pictures and no page text: textures are named, texts are described by lang key, length and codes.
- * ThaumFiles.problems checks that before anything counts as written. Runs on the client thread.
+ * No pictures: textures are named. Texts only as far as ThaumRights lets them through, which never is Thaumcraft's own;
+ * when it can't tell whose they are, they are described by lang key, length and codes. The output is checked before
+ * anything counts as written. Runs on the client thread.
  */
 public final class ThaumBookExporter {
 
-    /** Off until the owner says the book's text may be published. */
-    static final boolean EXPORT_PAGE_TEXT = false;
+    /** Off writes no text at all, subtitles included. */
+    static final boolean EXPORT_PAGE_TEXT = true;
 
     private static final String API = "thaumcraft.api.";
     private static final int MAX_WARNINGS = 200;
@@ -62,6 +63,11 @@ public final class ThaumBookExporter {
     private final Map<String, Integer> codes = new TreeMap<String, Integer>();
     private int pageCount, failedPages, failedEntries, unregistered, missingRecipes, literalTexts, unnamed, textPages;
     private long textLength;
+    /** Null when no text is written. */
+    private ThaumRights rights;
+    private String noTexts;
+    /** The entry being read, for whose texts it has. */
+    private String research, tabKey;
 
     public ThaumBookExporter(File booksDir) {
         this.out = new File(booksDir, "thaum");
@@ -85,6 +91,15 @@ public final class ThaumBookExporter {
         if (version == null || !(categories instanceof Map)) throw new ThaumFiles.Problem("Thaumcraft is not loaded.");
         if (((Map<?, ?>) categories).isEmpty()) throw new ThaumFiles.Problem("Thaumcraft has no research tabs.");
 
+        List<String> noJar = new ArrayList<String>();
+        if (EXPORT_PAGE_TEXT) {
+            try {
+                rights = new ThaumRights(ModJars.all(noJar));
+            } catch (Exception | LinkageError e) {
+                noTexts = ThaumFiles.reason(e);
+            }
+        }
+
         for (Object recipe : (Collection<?>) callStatic(API + "ThaumcraftApi", "getCraftingRecipes")) {
             if (recipe == null) continue;
             registered.put(recipe, Boolean.TRUE);
@@ -101,7 +116,7 @@ public final class ThaumBookExporter {
         int entries = 0, textureIcons = 0, warped = 0, killEntries = 0;
         int tab = 0;
         for (Map.Entry<?, ?> category : ((Map<?, ?>) categories).entrySet()) {
-            String tabKey = String.valueOf(category.getKey());
+            tabKey = String.valueOf(category.getKey());
             Object list = category.getValue();
             Map<?, ?> items = (Map<?, ?>) field(list, "research");
             JsonObject t = new JsonObject();
@@ -155,6 +170,7 @@ public final class ThaumBookExporter {
             else warn(label(o.get("key").getAsString()) + ": copies missing " + label(original));
             if (!there || !samePages(pagesOf(copy[1]), pagesOf(copy[2]))) {
                 // The original was removed, or got other pages after the copy was made.
+                tabKey = tabs.get(o.get("tab").getAsInt()).getAsJsonObject().get("key").getAsString();
                 pages(o, copy[1], null);
                 copiesWithPages++;
             }
@@ -168,18 +184,33 @@ public final class ThaumBookExporter {
         root.addProperty("format", ThaumFiles.FORMAT);
         root.addProperty("thaumcraftVersion", version);
         root.addProperty("language", "en_us");
-        root.addProperty("pageText", Boolean.valueOf(EXPORT_PAGE_TEXT));
+        root.addProperty("pageText", Boolean.valueOf(rights != null));
+        if (rights != null) {
+            rights.decide();
+            root.add("sources", rights.sources());
+            root.add("leftOut", rights.leftOut());
+        }
         root.add("tabs", tabs);
         root.add("research", research);
         root.add("enchantments", enchantments);
         root.add("aspects", aspects);
         root.add("ores", oreTable);
         root.add("warnings", warnings);
-        int bytes = ThaumFiles.write(out, "thaum.json", root, ThaumFiles.THAUM, EXPORT_PAGE_TEXT, texts);
+        int bytes = rights == null ? ThaumFiles.write(out, "thaum.json", root, ThaumFiles.THAUM, false, texts)
+            : rights.write(out, "thaum.json", root, BookFiles.resource("thaum-notice.txt"));
 
         Map<String, Object> info = new LinkedHashMap<String, Object>();
         info.put("thaumcraftVersion", version);
-        info.put("pageText", Boolean.valueOf(EXPORT_PAGE_TEXT));
+        info.put("pageText", Boolean.valueOf(rights != null));
+        if (noTexts != null) info.put("noTexts", noTexts);
+        if (rights != null) {
+            info.put("textsPerMod", rights.written);
+            info.put("withheldPerMod", rights.withheld);
+            info.put("withheldReasons", rights.reasons);
+            info.put("likeUnlistedMods", rights.unlisted);
+            info.put("blankTexts", Integer.valueOf(rights.blank));
+            info.put("modsWithoutJar", String.join(" ", noJar));
+        }
         info.put("tabs", Integer.valueOf(perTab.size()));
         info.put("entries", Integer.valueOf(entries));
         info.put("entriesPerTab", perTab);
@@ -216,7 +247,7 @@ public final class ThaumBookExporter {
     // ------------------------------------------------------------------------------------- research
 
     private JsonObject entry(Object item, int tab, Map<String, List<String>> kills) throws Exception {
-        String key = String.valueOf(field(item, "key"));
+        String key = research = String.valueOf(field(item, "key"));
         otherClass(entryClasses, item, API + "research.ResearchItem");
         JsonObject o = new JsonObject();
         o.addProperty("key", key);
@@ -233,7 +264,8 @@ public final class ThaumBookExporter {
             if (!StatCollector.canTranslate(lang)) lang = "Automagy.research_text." + key;
             if (about != null && !about.isEmpty() && !ThaumFiles.isLangKey(about)) {
                 boolean known = StatCollector.canTranslate(lang);
-                JsonObject info = text(known ? lang : null, about);
+                JsonObject info = new JsonObject();
+                text(info, known ? lang : null, about);
                 if (!known) {
                     // An addon's own key, which nothing here says.
                     info.remove("literal");
@@ -329,6 +361,7 @@ public final class ThaumBookExporter {
     private void pages(JsonObject o, Object item, Map<Object, String> owner) {
         Object[] pages = pagesOf(item);
         if (pages.length == 0) return;
+        research = o.get("key").getAsString();
         if (owner != null && pages[0] != null) {
             String first = owner.get(pages[0]);
             if (first == null) owner.put(pages[0], o.get("key").getAsString());
@@ -362,11 +395,15 @@ public final class ThaumBookExporter {
         if (t.equals("text")) {
             Object needs = field(page, "research");
             if (needs != null) o.addProperty("needs", String.valueOf(needs));
-            for (Map.Entry<String, JsonElement> e : pageText(page).entrySet()) o.add(e.getKey(), e.getValue());
+            pageText(o, page);
             textPages++;
         } else if (t.equals("image")) {
             texture(o, "texture", field(page, "image"));
-            if (field(page, "text") != null) o.add("label", pageText(page));
+            if (field(page, "text") != null) {
+                JsonObject label = new JsonObject();
+                pageText(label, page);
+                o.add("label", label);
+            }
         } else if (t.equals("aspects")) {
             o.add("aspects", aspects(field(page, "aspects")));
         } else if (t.equals("compound")) {
@@ -384,20 +421,22 @@ public final class ThaumBookExporter {
         return o;
     }
 
-    private JsonObject pageText(Object page) {
+    private void pageText(JsonObject into, Object page) {
         Object key = field(page, "text");
         Object text = safeCall(page, "getTranslatedText");
-        return text(key == null ? null : String.valueOf(key), text == null ? "" : String.valueOf(text));
+        text(into, key == null ? null : String.valueOf(key), text == null ? "" : String.valueOf(text));
     }
 
-    private JsonObject text(String key, String text) {
+    /** Describes a text, until ThaumRights decides about it. */
+    private void text(JsonObject into, String key, String text) {
         // An untranslated key comes back as itself.
         if (!text.equals(key) || !ThaumFiles.isLangKey(key)) texts.add(text);
         textLength += text.length();
-        JsonObject o = ThaumFiles.textInfo(key, text, EXPORT_PAGE_TEXT);
+        JsonObject o = ThaumFiles.textInfo(key, text, false);
+        for (Map.Entry<String, JsonElement> e : o.entrySet()) into.add(e.getKey(), e.getValue());
         if (o.has("literal")) literalTexts++;
         for (String code : ThaumFiles.codes(text).keySet()) ThaumFiles.count(codes, code);
-        return o;
+        if (rights != null) rights.add(into, key, research, tabKey, text);
     }
 
     /** A multiblock: [aspects, width, height, depth, blocks], as Thaumcraft's own page code reads it. */

@@ -20,7 +20,6 @@ import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.util.StatCollector;
 
 import java.io.File;
-import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -120,7 +119,7 @@ public final class LexicaBookExporter implements LexicaBook.Game {
         root.add("ores", ores);
         root.add("warnings", book.warnings);
         int bytes = rights == null ? ThaumFiles.write(out, "lexica.json", root, LexicaBook.TEXT, false, book.textsRead())
-            : rights.write(out, "lexica.json", root, notice(), book.textsRead());
+            : rights.write(out, "lexica.json", root, BookFiles.resource("lexica-notice.txt"), book.textsRead());
 
         Map<String, Object> info = new LinkedHashMap<String, Object>();
         info.put("botaniaVersion", version);
@@ -169,13 +168,6 @@ public final class LexicaBookExporter implements LexicaBook.Game {
         info.put("bytes", Integer.valueOf(bytes));
         info.put("seconds", Long.valueOf((System.currentTimeMillis() - started) / 1000L));
         return info;
-    }
-
-    private static byte[] notice() throws Exception {
-        try (InputStream in = LexicaBookExporter.class.getResourceAsStream("/lexica-notice.txt")) {
-            if (in == null) throw new ThaumFiles.Problem("lexica-notice.txt is not in the exporter's jar.");
-            return BookFiles.readAll(in);
-        }
     }
 
     private static Collection<?> list(Object found) {

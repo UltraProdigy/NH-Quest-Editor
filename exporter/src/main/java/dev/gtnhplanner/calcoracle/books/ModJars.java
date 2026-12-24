@@ -7,9 +7,13 @@ import net.minecraft.util.StringTranslate;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
@@ -58,6 +62,39 @@ final class ModJars implements LexicaRights.Jars {
         try (ZipFile zip = new ZipFile(mod(mod).getSource())) {
             ZipEntry entry = zip.getEntry(path);
             return entry == null ? null : read(zip, entry);
+        }
+    }
+
+    /** Every loaded mod's jar with its texts; throws when one can't be read. noFile: gets the ids of the mods that have none. */
+    static List<ThaumRights.Jar> all(Collection<String> noFile) throws ThaumFiles.Problem {
+        Map<File, ThaumRights.Jar> jars = new LinkedHashMap<File, ThaumRights.Jar>();
+        for (ModContainer mod : Loader.instance().getModList()) {
+            File source = mod.getSource();
+            if (source == null || !source.isFile()) {
+                noFile.add(mod.getModId());
+                continue;
+            }
+            ThaumRights.Jar jar = jars.get(source);
+            if (jar == null) {
+                jars.put(source, jar = new ThaumRights.Jar());
+                read(source, mod.getModId(), jar);
+            }
+            jar.versions.put(mod.getModId(), String.valueOf(mod.getVersion()));
+        }
+        return new ArrayList<ThaumRights.Jar>(jars.values());
+    }
+
+    static void read(File source, String mod, ThaumRights.Jar jar) throws ThaumFiles.Problem {
+        try (ZipFile zip = new ZipFile(source)) {
+            for (Enumeration<? extends ZipEntry> all = zip.entries(); all.hasMoreElements();) {
+                ZipEntry entry = all.nextElement();
+                if (!entry.getName().matches("(?i)assets/[^/]+/lang/en_US\\.lang")) continue;
+                try (InputStream in = zip.getInputStream(entry)) {
+                    for (Map.Entry<String, String> e : StringTranslate.parseLangFile(in).entrySet()) jar.put(e.getKey(), e.getValue());
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            throw new ThaumFiles.Problem(mod + ": its jar could not be read (" + e.getClass().getSimpleName() + ")");
         }
     }
 

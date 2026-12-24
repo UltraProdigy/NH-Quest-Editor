@@ -218,6 +218,14 @@ public final class BookFiles {
         return hex("SHA-256", bytes);
     }
 
+    /** A file of the exporter's own jar. */
+    static byte[] resource(String name) throws IOException, ThaumFiles.Problem {
+        try (InputStream in = BookFiles.class.getResourceAsStream("/" + name)) {
+            if (in == null) throw new ThaumFiles.Problem(name + " is not in the exporter's jar.");
+            return readAll(in);
+        }
+    }
+
     public static byte[] readAll(InputStream in) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[65536];

@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 /**
  * The parts of the Thaumonomicon export that don't need the game, and the check of a book's output, which the
  * Lexica Botania shares: the books' pictures and page text belong to their authors and everything this
- * repository publishes is public. What the Lexica's authors allow is in LexicaRights.
+ * repository publishes is public. What the authors allow is in LexicaRights and ThaumRights.
  */
 public final class ThaumFiles {
 

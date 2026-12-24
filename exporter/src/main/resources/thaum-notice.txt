@@ -1,0 +1,122 @@
+THE THAUMONOMICON'S TEXT
+
+The Thaumonomicon is the book of the Minecraft mod Thaumcraft 4 by Azanor. Many other mods add research of their own to
+it. The texts here are only those of the mods listed below, as shipped with GT New Horizons, each under its own license.
+In thaum.json "by" names the mod of a text. This is an unofficial fan project; none of the authors endorse it.
+
+Not included, as their authors keep all rights or allow no changed copies: the texts of Thaumcraft itself, Automagy,
+Railcraft, Extra Utilities and Tainted Magic, texts that repeat theirs, and texts whose author isn't known. No pictures
+of any mod are included.
+
+What was changed: the texts are taken out of the mods' language files and reformatted for the web: line breaks, lines and
+colours are drawn by the site, and pictures inside a text are left out. The words are as GT New Horizons ships them, which
+may differ from the original mods.
+
+Is a text of yours here and you want it changed or removed? Open an issue at
+https://github.com/UltraProdigy/NH-Quest-Editor/issues and it will be.
+
+
+CREATIVE COMMONS
+
+These texts stay under the license named, also as shown on the site: whoever shares them has to credit the author, link
+the license and say what was changed. NC: not for commercial use. SA: changed versions under the same license only.
+
+Thaumic Tinkerer, by Vazkii
+  CC BY-NC-SA 3.0, https://creativecommons.org/licenses/by-nc-sa/3.0/
+  https://github.com/GTNewHorizons/ThaumicTinkerer
+Thaumic Exploration, by Flaxbeard
+  CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/
+  https://github.com/GTNewHorizons/Thaumic_Exploration
+Botanic Horizons, by Marcel "(com)buster" Sondaar
+  CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/
+  https://github.com/GTNewHorizons/Botanic-horizons
+Thaumic Bases, by Modbder and KryptonCaptain
+  CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/ (its LICENSE file says CC0; the stricter one is followed)
+  https://github.com/GTNewHorizons/ThaumicBases
+Blood Magic, by WayofTime
+  CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+  https://github.com/GTNewHorizons/BloodMagic
+Blood Arsenal, by Arcaratus
+  CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+  https://github.com/GTNewHorizons/BloodArsenal
+
+
+GNU LICENSES
+
+Free software without any warranty; the repositories hold the source, and the licenses in full.
+
+GNU General Public License 3.0, https://www.gnu.org/licenses/gpl-3.0.html
+  GT New Horizons Core Mod, by the GTNH team
+    https://github.com/GTNewHorizons/NewHorizonsCoreMod
+  Electro-Magic Tools, by Tombenpotter, fewizz and TheSilentium
+    https://github.com/GTNewHorizons/Electro-Magic-Tools
+  Thaumic Insurgence, by Alastor
+    https://github.com/GTNewHorizons/ThaumicInsurgence
+
+GNU Lesser General Public License 3.0, https://www.gnu.org/licenses/lgpl-3.0.html
+  Thaumic Horizons, by Kentington
+    https://github.com/GTNewHorizons/ThaumicHorizons
+  Witching Gadgets, by BluSunrize, who asks to be named where its parts are used; the GTNH team's changes are LGPL
+    https://github.com/GTNewHorizons/WitchingGadgets
+  Gadomancy, by makeo and HellFirePvP
+    https://github.com/GTNewHorizons/Gadomancy
+  GregTech 5 Unofficial, by the GregTech and GTNH teams
+    https://github.com/GTNewHorizons/GT5-Unofficial
+  Random Boubles, by its contributors
+    https://github.com/GTNewHorizons/RandomBoubles
+  Salis Arcana, by rndmorris
+    https://github.com/GTNewHorizons/Salis-Arcana
+  Alchemical Grate, by TechnicianLP
+    https://github.com/GTNewHorizons/AlchemyGrate
+  Super TiC, by Zokonius
+    https://github.com/GTNewHorizons/Super-TiC
+
+
+FREE WITH ATTRIBUTION
+
+Warp Theory, by shukaro
+  "You are free to do whatever you wish with this mod and this source code, provided that you provide proper
+  attribution.", https://github.com/GTNewHorizons/WarpTheory#license
+Nodal Mechanics, by shukaro and AKA-Syenite
+  the same words, https://github.com/GTNewHorizons/Nodal-Mechanics#license
+
+
+WTFPL 2, http://www.wtfpl.net/txt/copying/
+
+Forbidden Magic, by Spiteful Fox
+  https://github.com/GTNewHorizons/ForbiddenMagic
+Magic Bees, by MysteriousAges
+  https://github.com/GTNewHorizons/MagicBees
+
+
+MIT LICENSE, https://opensource.org/license/mit
+
+Thaumic Machina, by jcm2606: Copyright (c) 2014 jcm2606; the GTNH team's changes are LGPL-3.0 (above)
+  https://github.com/GTNewHorizons/ThaumicMachina
+Thaumic Energistics, by Nividica: Copyright (c) 2014 Chris; the GTNH team's changes are LGPL-3.0 (above)
+  https://github.com/GTNewHorizons/Applied-Energistics-2-NH
+Thaumic Boots, by Alastors: Copyright (c) 2023 Alastors
+  https://github.com/GTNewHorizons/ThaumicBoots
+Avaritia, by Spiteful Fox: Copyright (c) 2015-2018 Spiteful Fox
+  https://github.com/GTNewHorizons/Avaritia
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Minecraft is a trademark of Mojang Studios; this project isn't associated with Mojang or Microsoft.

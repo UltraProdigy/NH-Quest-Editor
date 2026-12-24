@@ -241,6 +241,7 @@ public final class GtnhCalcOracleMod {
             done.add("thaum");
             partFailed("books/thaum-pages", thaum, "failedPages", "page(s) could not be read; left out");
             partFailed("books/thaum-entries", thaum, "failedEntries", "research entries could not be read; left out");
+            if (thaum.containsKey("noTexts")) StageManifest.partFailed("books/thaum-texts", "no text written: " + thaum.get("noTexts"));
         } catch (Throwable t) {
             // The log is public: only what ThaumFiles.reason lets through, never the exception itself.
             failed.put("thaum", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));

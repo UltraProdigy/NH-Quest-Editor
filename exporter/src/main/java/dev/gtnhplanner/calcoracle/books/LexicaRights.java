@@ -241,7 +241,7 @@ final class LexicaRights {
         return found;
     }
 
-    private static List<String> list(File dir, String path, List<String> out) {
+    static List<String> list(File dir, String path, List<String> out) {
         File[] children = dir.listFiles();
         if (children == null) return out;
         Arrays.sort(children);

@@ -98,9 +98,7 @@ class ThaumFilesTest {
             ThaumFiles.textInfo("tc.research_page.X.1", text, false));
         // Words where a lang key belongs aren't written out.
         assertEquals(JsonParser.parseString("{\"literal\":true,\"length\":8}"), ThaumFiles.textInfo("Made up.", "Made up.", false));
-        assertEquals("Made up.", ThaumFiles.textInfo("a.b", "Made up.", true).get("text").getAsString());
-        assertFalse(ThaumBookExporter.EXPORT_PAGE_TEXT);
-    }
+        assertEquals("Made up.", ThaumFiles.textInfo("a.b", "Made up.", true).get("text").getAsString());    }
 
     @Test
     void langKeys() {

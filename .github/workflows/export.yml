@@ -14,7 +14,7 @@ name: Export game data
 #
 # "stages" picks what the exporter does: data (recipes and NEI), items (item and fluid icons; needs
 # data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships, and the
-# Thaumonomicon's structure without its pictures or page text and the Lexica Botania; dropped for a saved
+# Thaumonomicon without its pictures or Thaumcraft's own text and the Lexica Botania; dropped for a saved
 # version) and structures (no exporter yet). The run writes stages.json to the results saying what it holds. A partial
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
@@ -606,6 +606,10 @@ jobs:
             (.pagesPerType | table("Pages per type"; "Type")),
             (.recipesPerType | table("Recipes per type"; "Type")),
             (.textCodes | table("Pages and subtitles with a code"; "Code")),
+            (.textsPerMod // {} | table("Texts written per mod"; "Mod")),
+            (.withheldPerMod // {} | table("Texts withheld per mod"; "Mod")),
+            (.withheldReasons // {} | table("Why texts were withheld"; "Reason")),
+            (.likeUnlistedMods // {} | table("Texts like one of a mod that isn'"'"'t listed"; "Mod")),
             (.entryClasses + .pageClasses + .unknownRecipes | table("Classes that aren'"'"'t Thaumcraft'"'"'s own"; "Class"))' \
             "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
 
@@ -755,9 +759,11 @@ jobs:
           if [ "$GUIDE_DONE" = true ] && [ -f "$WORK/oracle/books/guide/guide.json" ]; then
             tar -C "$WORK/oracle" -czf "$WORK/books.guide.tar.gz" books/guide
           fi
-          # That one file only, so nothing else of the book can leave the runner.
+          # Those two files only, so nothing else of the book can leave the runner; without texts there is no notice.
           if [ "$THAUM_DONE" = true ] && [ -f "$WORK/oracle/books/thaum/thaum.json" ]; then
-            tar -C "$WORK/oracle" -czf "$WORK/books.thaum.tar.gz" books/thaum/thaum.json
+            files=(books/thaum/thaum.json)
+            if [ -e "$WORK/oracle/books/thaum/NOTICE.txt" ]; then files+=(books/thaum/NOTICE.txt); fi
+            tar -C "$WORK/oracle" -czf "$WORK/books.thaum.tar.gz" "${files[@]}"
           fi
           if [ "$LEXICA_DONE" = true ] && [ -f "$WORK/oracle/books/lexica/lexica.json" ]; then
             # What the exporter checked and nothing else; without texts there is only the first.

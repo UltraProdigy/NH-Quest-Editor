@@ -53,3 +53,15 @@ Text and pictures that addons put into the book are under their own licenses:
 
 exporter/src/main/resources/lexica-notice.txt lists every picture with its
 author, and holds Avaritia's license notice in full.
+
+--------------------------------------------------------------------------------
+
+Text of the Thaumonomicon
+
+The MIT License above does not cover the texts of the Thaumonomicon that the
+project exports and the site shows either. They were written by the authors of
+the mods that add to the book and stay under those mods' own licenses, among
+them CC BY-NC-SA, CC BY-SA, GPL and LGPL. Thaumcraft's own text is not included.
+
+exporter/src/main/resources/thaum-notice.txt lists every mod with its author,
+license and repository, says what was changed, and how to ask for a removal.
