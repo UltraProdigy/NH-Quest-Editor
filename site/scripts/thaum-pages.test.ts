@@ -61,6 +61,7 @@ test('a text\'s breaks part paragraphs, its codes go on over them, and pictures 
   // A colour ends the style before it.
   assert.equal((piecesOf('§l§6A<BR>B')[1] as { text: string }).text, '§eB');
   assert.deepEqual(piecesOf('<IMG>a:b.png</IMG>§r '), []);
+  assert.deepEqual(piecesOf('§nHead§r<IMG>a:b.png</IMG>Body'), [{ text: '§nHead§r' }, { text: 'Body' }]);
 });
 
 test('pages turn one or two at a time and stop at the ends', () => {

@@ -106,11 +106,11 @@ export function withheldText(book: Book, out: string | undefined): string {
 /** A piece of a text: a paragraph with the codes this site draws, or a line across the page. */
 export type Piece = { text: string } | { line: true };
 
-/** A text of the book for a dark page: its breaks part paragraphs, codes go on over them, and pictures are left out. */
+/** A text of the book for a dark page: its breaks part paragraphs, codes go on over them, and pictures only leave a break. */
 export function piecesOf(s: string): Piece[] {
   const out: Piece[] = [];
   let codes = '';
-  for (const part of s.replace(/<IMG>.*?<\/IMG>/gis, '').split(/(<(?:BR|LINE|DIV)\s*\/?>|\n)/i)) {
+  for (const part of s.replace(/<IMG>.*?<\/IMG>/gis, '<BR>').split(/(<(?:BR|LINE|DIV)\s*\/?>|\n)/i)) {
     if (/^<(LINE|DIV)/i.test(part)) out.push({ line: true });
     else if (part !== '\n' && !/^<BR/i.test(part)) {
       const text = part.replace(/§([0-9a-fk-or])/gi, (_, c: string) => `§${lighter(c.toLowerCase())}`);
