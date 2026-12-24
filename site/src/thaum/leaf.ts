@@ -26,6 +26,8 @@ export interface PageEnv extends Room {
   whole: Set<string>;
   turns: Map<Page, Turn>;
   refresh: () => void;
+  /** The way to the other book's entry on the same item. */
+  other?: { title: string; press: () => void } | null;
 }
 
 /** An entry to go to, after `before`; one without pages only has its box. */

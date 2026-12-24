@@ -7,12 +7,13 @@ import { itemIndexOf, itemTooltipLines } from '../nei/data.ts';
 import { LINESPACE } from '../nei/draw.ts';
 import type { Hit } from './leaf.ts';
 
-/** What the box over a hit says, whether it is NEI's, and the item NEI's keys act on meanwhile. */
-export function hitTip(hit: Hit): { tip: Tooltip; nei: boolean; item: string | null } {
-  if (hit.stack) return { tip: stackTip(hit.stack, []), nei: true, item: hit.item ?? null };
+/** What the box over a hit says, whether it is NEI's, and the item NEI's keys act on meanwhile. `hint`: lines under an item's name. */
+export function hitTip(hit: Hit, hint: (item: string) => string[] = () => []): { tip: Tooltip; nei: boolean; item: string | null } {
+  if (hit.stack) return { tip: stackTip(hit.stack, hit.item ? hint(hit.item) : []), nei: true, item: hit.item ?? null };
   const i = hit.item === undefined ? undefined : itemIndexOf(hit.item);
   if (i === undefined) return { tip: hit.tip ?? null, nei: false, item: null };
   const lines = itemTooltipLines(i);
+  lines.splice(1, 0, ...hint(hit.item!));
   lines[0] += LINESPACE;
   return { tip: lines, nei: true, item: hit.item! };
 }

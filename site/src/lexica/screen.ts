@@ -1,8 +1,9 @@
 // The Lexica Botania: its categories and entries beside the open page, or one after the other where there is no room
 // for both. Loaded when its tab is first opened (main.ts).
 
+import { isLexica, otherBook } from '../books.ts';
 import { Screen } from '../gui/screen.ts';
-import { contains, mouseButtons, Rect, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
+import { contains, keys, mouseButtons, pointer, Rect, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
 import { PanelTextField } from '../gui/textfield.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { dataUrl } from '../gui/assets.ts';
@@ -18,10 +19,10 @@ import { addCredit, addMessage, drawTip, Paint, Press, trim } from '../book/part
 import type { Turn } from '../book/recipe.ts';
 import { creditLines, type Run } from '../book/words.ts';
 import { accentOf, arrowsOf, BAR, drawBack, drawBook, drawBow, drawCategory, drawEntry, drawLens, drawRibbon, INK, PAPER, RIBBON_H, RIBBON_INK } from './art.ts';
-import { lexica, loadBody, loadLexica } from './data.ts';
+import { lexica, loadBody, loadIndex, loadLexica } from './data.ts';
 import { layoutOf, type Box, type Layout } from './layout.ts';
 import { ListView, RowsPanel } from './lists.ts';
-import { argsOf, placeOf, searchBook, type Book, type Category, type Entry, type Found, type Place } from './model.ts';
+import { argsOf, entryOf, placeOf, searchBook, type Book, type Category, type Entry, type Found, type Place } from './model.ts';
 import { blocksOf, lieOf, picturesFor, type PageEnv } from './page.ts';
 import { leafAt, leavesOf, type Body, type Leaf, type Page } from './pages.ts';
 import { categoryColumn, foundRows, indexRows, START, type Row } from './rows.ts';
@@ -83,6 +84,8 @@ export class LexicaScreen extends Screen {
   private built = false;
   /** The item under the mouse: NEI's keys act on it. */
   private item: string | null = null;
+  /** The item whose box a resting finger opened. */
+  private held: string | null = null;
   private nei = false;
 
   constructor(parent: Screen | null, args: readonly string[] = [], kept: Kept = { start: false, search: '' }) {
@@ -190,6 +193,9 @@ export class LexicaScreen extends Screen {
   /** Whether another place is one step from this one, when the browser goes forward to it. */
   leadsTo(to: Place) {
     return this.book !== null && !this.place.entry && (this.place.cat === null || (!!to.entry && this.place.cat === to.cat));
+  }
+  shows(entry: string) {
+    return this.place.entry?.key === entry;
   }
   get listsStart() {
     return this.listed === null;
@@ -345,7 +351,7 @@ export class LexicaScreen extends Screen {
     const view = this.root.add(new LeafView(rect(at), leaf, (d) => this.turn(d))), zoom = phone ? PAGE_ZOOM : 1;
     view.setZoom(zoom);
     view.bar = BAR;
-    const ready = this.hasPictures(leaf), lie = lieOf(leaf, book);
+    const ready = this.hasPictures(leaf), lie = lieOf(leaf, book), other = otherBook.ofLexica(entry.research);
     const env: PageEnv = {
       book, entry, body: this.body, failed: this.bodyFailed, whole: this.whole, turns: this.turns, accent: accentOf(book.categories[entry.cat].key), ink: INK, arrow: arrowsOf(book),
       width: leafWidth(view, lie.pad), height: Math.floor(at.h / zoom) - lie.pad * 2, scale: this.host.scale * zoom,
@@ -357,8 +363,9 @@ export class LexicaScreen extends Screen {
         void this.loadPages();
         this.host.refresh();
       },
+      other: other && { title: other.title, press: () => other.open(this) },
     };
-    view.add(new LeafPanel(ready ? blocksOf(leaf, env) : [], view, useHit, (hit) => this.hover(hit), ready ? lie : {}));
+    view.add(new LeafPanel(ready ? blocksOf(leaf, env) : [], view, (hit, b) => this.use(hit, b), (hit) => this.hover(hit), ready ? lie : {}));
     view.setScrollY(top);
     this.view = view;
 
@@ -386,12 +393,30 @@ export class LexicaScreen extends Screen {
     return super.tooltip(mx, my);
   }
   private hover(hit: Hit): Tooltip {
-    const { tip, nei, item } = hitTip(hit);
+    const { tip, nei, item } = hitTip(hit, (key) => (this.leadOf(key) ? [pointer.touch ? '§8Tap it now: its entry' : '§8Shift+click: its entry'] : []));
     this.nei = nei;
     this.item = item;
     return tip;
   }
+  /** The entry of an item, unless it is the one that is open. */
+  private leadOf(item: string) {
+    const to = entryOf(this.book!, item);
+    return to && to.entry !== this.place.entry ? to : null;
+  }
+  /** A click goes to NEI; as in the game Shift leads to the item's entry. A finger has that on the item whose box it has just opened. */
+  private use(hit: Hit, b: number): boolean {
+    const to = hit.item && b === 0 && (keys.shift || (pointer.touch && this.held === hit.item)) ? this.leadOf(hit.item) : null;
+    if (!to) return useHit(hit, b);
+    this.go({ cat: to.entry.cat, entry: to.entry, page: to.page }, { start: false, search: '' });
+    return true;
+  }
+  mouseUp(mx: number, my: number, b: number) {
+    const used = super.mouseUp(mx, my, b);
+    this.held = null;
+    return used;
+  }
   drawTooltip(gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number) {
+    if (pointer.touch) this.held = this.item;
     if (this.nei) drawMultilineTip(gfx, lines, mx + 12, my - 12, this.width, this.height);
     else drawTip(gfx, lines, mx, my, this.width, this.height);
   }
@@ -409,7 +434,8 @@ export class LexicaScreen extends Screen {
     const k = e.key.toLowerCase();
     if (this.item && itemKey(this.item, e)) return true;
     if (this.item && k === 'g') {
-      itemLookup.guide(this.item);
+      if (isLexica(this.item)) this.category(null);
+      else itemLookup.guide(this.item);
       return true;
     }
     if (k === 'escape' && this.typed) {
@@ -431,6 +457,17 @@ export class LexicaScreen extends Screen {
 }
 
 const rect = ({ x, y, w, h }: Box) => new Rect(x, y, w, h);
+
+/** Opens an entry over another tab's screen, which Back returns to; without a key the book. */
+export async function openEntry(from: Screen, key: string, page: number) {
+  const book = await loadIndex().catch(() => null);
+  if (from.host.screen === from) from.host.show(new LexicaScreen(from, book && key ? argsOf(book, placeOf(book, ['', key, String(page)])) : []));
+}
+/** The same for an item; nothing happens without an entry. */
+export async function openItem(from: Screen, item: string) {
+  const to = entryOf(await loadIndex(), item);
+  if (to && !(from instanceof LexicaScreen && from.shows(to.entry.key))) await openEntry(from, to.entry.key, to.page);
+}
 
 /** The screen for an address: over the list it was opened from when that is open already, else over `under`. */
 export function lexicaAt(from: Screen | null, under: () => Screen, args: readonly string[]): Screen {

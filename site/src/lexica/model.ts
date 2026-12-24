@@ -33,6 +33,10 @@ interface RawEntry {
   by?: string;
   /** The items that lead to it, with the page each is on. */
   items?: Record<string, number>;
+  /** More items that it is about, by the book's own list. */
+  extra?: Stack[];
+  /** The Thaumonomicon's research about the same item. */
+  research?: string;
   chunk?: number;
   pages?: number;
 }
@@ -59,6 +63,8 @@ export interface Book {
   chunks: string[];
   categories: Category[];
   byKey: Map<string, Entry>;
+  /** An item's entry and page (0: its first); none for an item of two entries. */
+  byItem: Map<string, { entry: Entry; page: number }>;
   /** The tutorial's entries in its order. */
   start: Entry[];
   /** The block that each kind of recipe is made in, and the pool's catalysts. */
@@ -92,9 +98,25 @@ export function readBook(raw: unknown): Book {
   });
   for (const c of categories) c.entries = [...c.entries.filter((e) => e.first), ...c.entries.filter((e) => !e.first)];
   return {
-    chunks: list(index.chunks), categories, byKey, start: list<number>(index.start).map((i) => entries[i]).filter((e): e is Entry => !!e), stations: { ...index.stations },
+    chunks: list(index.chunks), categories, byKey, byItem: itemsOf([...byKey.values()]), start: list<number>(index.start).map((i) => entries[i]).filter((e): e is Entry => !!e), stations: { ...index.stations },
     botania: sources.get(BOTANIA), pictures: { ...index.pictures },
   };
+}
+
+function itemsOf(entries: Entry[]): Book['byItem'] {
+  const all = entries.flatMap((entry) => Object.entries(entry.items).map(([key, page]) => ({ key, entry, page })));
+  const extra = entries.flatMap((entry) => list<Stack>(entry.extra).flatMap((s) => (typeof s === 'string' ? s : s && 'item' in s ? s.item : [])).map((key) => ({ key, entry, page: 0 })));
+  const out: Book['byItem'] = new Map();
+  // What a page explains goes before what an entry only names besides.
+  for (const some of [all, extra.filter((x) => !all.some((a) => a.key === x.key))]) {
+    for (const { key, entry, page } of some) if (!some.some((o) => o.key === key && o.entry !== entry)) out.set(key.toLowerCase(), { entry, page });
+  }
+  return out;
+}
+/** The entry about an item, by NEI's key; one with data of its own that the book doesn't know counts as the plain item. */
+export function entryOf(book: Book, item: string): { entry: Entry; page: number } | null {
+  const key = item.toLowerCase();
+  return book.byItem.get(key) ?? book.byItem.get(key.replace(/#.*$/, '')) ?? null;
 }
 
 /** What an entry's type says; nothing for one that anybody can read. */

@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { argsOf, kindOf, placeOf, readBook, searchBook, standIn } from '../src/lexica/model.ts';
+import { argsOf, entryOf, kindOf, placeOf, readBook, searchBook, standIn } from '../src/lexica/model.ts';
 import { bodyFrom, leafAt, leavesOf, missingText, pageText, paperText, type Page } from '../src/lexica/pages.ts';
 import { categoryColumn, foundRows, heightOf, indexRows, rowAt, type Row } from '../src/lexica/rows.ts';
 import { creditLines } from '../src/book/words.ts';
@@ -56,6 +56,18 @@ test('an entry without an icon borrows the item of its name, or the only one tha
   assert.equal(standIn(e('Else', 'a:gem@0'), nameOf), 'a:gem@0');
   assert.equal(standIn(e('Else', 'a:gem@0', 'a:rod@0'), nameOf), null);
   assert.equal(standIn(e('Else'), nameOf), null);
+});
+
+test('an item\'s entry: by its page, by the entry\'s other items, and none when two entries have it', () => {
+  const raw = index();
+  Object.assign(raw.entries[1]!, { extra: ['a:twig@0', { item: 'a:leaf@0', n: 2 }, { ore: 'x' }, null, 'a:gem@0'] });
+  const b = readBook(raw), of = (key: string) => {
+    const to = entryOf(b, key);
+    return to && [to.entry.key, to.page];
+  };
+  assert.deepEqual(of('A:Gem@0'), ['pond', 1]);
+  assert.deepEqual([of('a:twig@0'), of('A:Leaf@0#12345678')], [['a:b.name', 0], ['a:b.name', 0]]);
+  assert.deepEqual([of('a:rod@0'), of('a:gem@1'), of('constructor')], [null, null, null]);
 });
 
 test('addresses: category, entry and page, and what isn\'t known falls back', () => {
@@ -343,6 +355,70 @@ test('search: Enter opens a single hit, Back returns to what was found, Escape c
   assert.equal(inner().found.length, 2);
   key('Escape');
   assert.deepEqual([past, inner().found.length], [[at()], 2]);
+});
+
+test('from NEI or a quest Back and Escape return there; an item leads to its entry with Shift, or with a second tap', async () => {
+  const { go, host, past, key, LexicaScreen } = await ready();
+  const { openEntry, openItem } = await src<typeof import('../src/lexica/screen.ts')>('lexica/screen.ts');
+  const { Screen: Base } = await src<typeof import('../src/gui/screen.ts')>('gui/screen.ts');
+  const { keys, pointer } = await src<typeof import('../src/gui/core.ts')>('gui/core.ts');
+  const { itemLookup } = await src<typeof import('../src/gui/widgets.ts')>('gui/widgets.ts');
+  const from = new (class extends Base {
+    build() {}
+    route() {
+      return '#/nei';
+    }
+  })(null);
+  for (const back of ['Escape', 'Backspace']) {
+    past.length = 0;
+    host.show(from);
+    await openEntry(from, 'told', 3);
+    await quiet();
+    assert.deepEqual(past, ['#/nei', at('two', 'told', '3')]);
+    key(back);
+    assert.deepEqual([past, host.screen], [['#/nei'], from]);
+  }
+  await openItem(from, 'a:rod@0');
+  assert.equal(host.screen, from);
+  await openItem(from, 'A:Robe@0');
+  assert.deepEqual(past, ['#/nei', at('two', 'told', '1')]);
+  // Not over itself, and not once something else is open.
+  await openItem(host.screen!, 'A:Robe@0');
+  await openEntry(from, 'pond', 0);
+  assert.equal(past.length, 2);
+  await openEntry(host.screen!, '', 0);
+  assert.equal(past.at(-1), at());
+
+  await go(WIDE, 'two', 'told');
+  const nei: string[] = [];
+  itemLookup.open = (k, mode) => void nei.push(`${mode} ${k}`);
+  type Uses = { use(hit: { item: string }, b: number): boolean; hover(hit: { item: string }): unknown[] | null; held: string | null };
+  const s = () => host.screen as unknown as Uses, gem = { item: 'a:gem@0' };
+  s().use(gem, 0);
+  assert.ok(JSON.stringify(s().hover(gem)).includes('Shift+click: its entry'));
+  // The entry that is open has no way to itself.
+  assert.ok(!JSON.stringify(s().hover({ item: 'a:robe@0' })).includes('its entry'));
+  keys.shift = true;
+  s().use({ item: 'a:robe@0' }, 0);
+  s().use(gem, 1);
+  assert.deepEqual([nei, past.length], [['recipe a:gem@0', 'recipe a:robe@0', 'usage a:gem@0'], 1]);
+  s().use(gem, 0);
+  keys.shift = false;
+  assert.deepEqual([past, nei.length], [[at('two', 'told'), at('one', 'pond', '1')], 3]);
+  key('Escape');
+  pointer.touch = true;
+  s().use(gem, 0);
+  assert.equal(nei.length, 4);
+  assert.ok(JSON.stringify(s().hover(gem)).includes('Tap it now: its entry'));
+  s().held = gem.item;
+  s().use(gem, 0);
+  pointer.touch = false;
+  assert.deepEqual([past.at(-1), nei.length], [at('one', 'pond', '1'), 4]);
+
+  // G on the book's own item goes to its front.
+  Object.assign(host.screen!, { item: 'Botania:lexicon@0' });
+  key('g');
+  assert.deepEqual([past.at(-1), host.screen instanceof LexicaScreen], [at(), true]);
 });
 
 test('Forward opens a place over the list that is open already', async () => {

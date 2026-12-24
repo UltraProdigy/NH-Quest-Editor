@@ -5,14 +5,14 @@ import { loadLang, tr } from './gui/lang.ts';
 import { registerThemes, setTheme, setShowDependencyArrows, type ThemeJson } from './gui/theme.ts';
 import { loadItems } from './gui/items.ts';
 import { fetchJson, resourceUrl, dataUrl } from './gui/assets.ts';
-import { boundPages, boundResearch, withReader } from './guideEntry.ts';
+import { boundLexica, boundPages, boundResearch, sameInLexica, withReader } from './guideEntry.ts';
 import { loadVersions, isSnapshot, canChange, versionLabel } from './version.ts';
 import { textLinks, itemLookup } from './gui/widgets.ts';
 import { PopItemList, PopMessage } from './gui/popup.ts';
 import { openLookup, RecipeScreen, type RecipeMode } from './nei/recipeScreen.ts';
 import { NeiInventoryScreen, openNeiInventory } from './nei/inventoryScreen.ts';
 import { neiItemUnder } from './neiHover.ts';
-import { NeiResearch, overlays } from './neiResearch.ts';
+import { NeiBooks, overlays } from './neiBooks.ts';
 import { splitString, plainText, setForceMonochrome } from './gui/text.ts';
 import { loadQuestbook, loadVending, quest as getQuest, fullId, linesContaining, view, questNbtFluid, questNbtSpecies, type QuestState } from './store.ts';
 import { nbtFluidOf, nbtSpeciesOf, questTab, loadNei, itemIndexOf, itemKeyAt } from './nei/data.ts';
@@ -35,8 +35,8 @@ import { startReview } from './review/session.ts';
 import { installTouchBar } from './touchbar.ts';
 import { currentRoute, addressFor, showsRoute, normRoute, routeParts, previewMode } from './address.ts';
 import { neiPageUnder, type HistoryState } from './tabs.ts';
-import type { Page } from './routes.ts';
-import { installBooks, bookOf, eKey, isThaumonomicon, openBook, questGuide, shownBooks, tabMemory, typing } from './books.ts';
+import type { BookId, Page } from './routes.ts';
+import { installBooks, bookOf, eKey, isLexica, isThaumonomicon, openBook, otherBook, questGuide, shownBooks, tabMemory, typing } from './books.ts';
 import { NeiOptions } from './screens/neiOptions.ts';
 import { installTabBar } from './tabBar.ts';
 import { watchLoading, installPreview, PREVIEW_SCALE } from './preview.ts';
@@ -239,16 +239,25 @@ async function start() {
   });
   const openResearch = (from: Screen, key: string, page: number) =>
     void thaumReader().then((r) => r.openResearch(from, key, page), (e) => console.warn('Thaumonomicon:', e));
-  // GuideNH's G key, which loads the guide's index, and the books' links from quests, which don't.
+  const openEntry = (from: Screen, key: string, page: number) =>
+    void lexicaReader().then((r) => r.openEntry(from, key, page)).catch((e) => console.warn('Lexica Botania:', e));
+  // GuideNH's G key, which loads the books' indexes, and the books' links from quests, which don't.
   itemLookup.guide = (key) => {
-    const from = host.screen;
-    // The Thaumonomicon opens itself, rather than the guide's page about it.
-    if (from && isThaumonomicon(key) && shownBooks().includes('thaumonomicon')) return openBook(from, 'thaumonomicon');
-    if (!from || !shownBooks().includes('guide')) return;
-    void Promise.all([guideReader(), import('./guide/data.ts')]).then(async ([{ openPage }, { loadGuide, itemPage }]) => {
-      const to = itemPage(await loadGuide(), key);
-      if (to && host.screen === from) openPage(from, to);
-    }).catch((e) => console.warn('Guide:', e));
+    const from = host.screen, books = shownBooks();
+    if (!from) return;
+    // A book opens itself, rather than the guide's page about it.
+    if (isThaumonomicon(key) && books.includes('thaumonomicon')) return openBook(from, 'thaumonomicon');
+    if (isLexica(key) && books.includes('lexica')) return openBook(from, 'lexica');
+    void (async () => {
+      if (books.includes('guide')) {
+        const [{ openPage }, { loadGuide, itemPage }] = await Promise.all([guideReader(), import('./guide/data.ts')]);
+        const to = itemPage(await loadGuide(), key);
+        if (to && host.screen === from) openPage(from, to);
+        if (to) return;
+      }
+      // An item without a page of the guide's has the Lexica's entry.
+      if (books.includes('lexica')) await (await lexicaReader()).openItem(from, key);
+    })().catch((e) => console.warn('G:', e));
   };
   const linksLoaded = (has: (id: string) => boolean) => {
     const s = host.screen;
@@ -267,9 +276,22 @@ async function start() {
       title, open: (from) => (key ? openResearch(from, key, page) : openBook(from, 'thaumonomicon')),
     }));
   };
+  questGuide.lexica = (questId) => {
+    if (previewMode || !shownBooks().includes('lexica')) return [];
+    return boundLexica(questId, linksLoaded).map(([key, title, page]) => ({
+      title, open: (from) => (key ? openEntry(from, key, page) : openBook(from, 'lexica')),
+    }));
+  };
+  otherBook.ofResearch = (key, loaded) => {
+    const [to] = shownBooks().includes('lexica') ? sameInLexica(key, (has) => has(key) && loaded()) : [];
+    return to ? { title: 'Also in the Lexica Botania', open: (from) => openEntry(from, to[0], to[2]) } : null;
+  };
+  otherBook.ofLexica = (key) =>
+    (key && shownBooks().includes('thaumonomicon') ? { title: 'Also in the Thaumonomicon', open: (from) => openResearch(from, key, 0) } : null);
 
   if (!previewMode) {
-    host.overlay = overlays([new NeiOptions(host), new NeiResearch(() => host.screen, () => shownBooks().includes('thaumonomicon'), openResearch)]);
+    const links = new NeiBooks(() => host.screen, (id) => shownBooks().includes(id as BookId), (id, ...to) => (id === 'lexica' ? openEntry : openResearch)(...to));
+    host.overlay = overlays([new NeiOptions(host), links]);
     installTabBar(host);
   }
   host.keyHook = (e, next) => {

@@ -152,6 +152,7 @@ export class QuestScreen extends Screen {
     for (const [pages, book, says] of [
       [questGuide.pages(q.id), 'minecraft:book', 'Read about it in the guide'],
       [questGuide.research(q.id), 'Thaumcraft:ItemThaumonomicon', 'Open in the Thaumonomicon'],
+      [questGuide.lexica(q.id), 'Botania:lexicon', 'Open in the Lexica Botania'],
     ] as const) {
       if (!pages.length) continue;
       const b: PanelButton = bg.add(

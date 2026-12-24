@@ -11,10 +11,11 @@ const names = ['Rod', 'Long Rod', 'Study Table', 'Desk', 'Other', 'Thing', 'Plai
 const tab = (id: string, kind: string, file: number, width = 166) => ({ id, name: id, kind, count: 2, chunks: [[file, 2]], catalysts: [], height: 130, yShift: 0, width });
 const files: Record<string, unknown> = {
   'nei/items.json': { format: 2, keys, names, mods: keys.map(() => -1), modNames: [], icons: keys.map(() => -1), sheets: [], ore: [] },
-  'nei/handlers.json': { format: 1, handlers: [tab('thaumcraft.infusion', 'generic', 0), tab('crafting.shaped', 'shaped', 1), tab('gt.mixer', 'generic', 0)] },
+  'nei/handlers.json': { format: 1, handlers: [tab('thaumcraft.infusion', 'generic', 0), tab('crafting.shaped', 'shaped', 1), tab('gt.mixer', 'generic', 0), tab('botania.manaPool', 'generic', 0)] },
   'nei/recipes/0.json': { h: 0, r: [{ ps: [{ x: 75, y: 5, r: 1, s: 5 }] }, { ps: [{ x: 75, y: 5, r: 1, s: 6 }] }] },
   'nei/recipes/1.json': { h: 1, r: [{ w: 1, g: [0], o: 6 }, { w: 1, g: [0], o: 5 }] },
   'thaumonomicon/recipes.json': { 'thaumcraft.infusion': { 1: [['KEY', 3, 'Entry'], ['TWO', 1, 'Second']] }, 'crafting.shaped': { 1: [['KEY', 4, 'Entry']] } },
+  'lexica/recipes.json': { 'botania.manaPool': { 1: [['pool', 2, 'Pool']] }, 'crafting.shaped': { 1: [['bench', 5, 'Bench']] } },
   'items.json': { items: { 'Mod:QuestOnly@0': { n: 'Quest Only' } } },
 };
 let asked: string[] = [];
@@ -58,9 +59,10 @@ test('a light tile is for icons that are dark or see-through, by their pixels', 
   assert.equal(seenOn(icon(600, 20, 20, 24), SLOT_GROUND), 'light');
 });
 
-test('NEI\'s recipes have a button to their research, whose list loads with the first that can be in it', async () => {
+test('NEI\'s recipes have a button to each book that shows them, whose list loads with the first that can be in it', async () => {
   const { RecipeScreen } = await src<typeof import('../src/nei/recipeScreen.ts')>('nei/recipeScreen.ts');
-  const { NeiResearch, overlays } = await src<typeof import('../src/neiResearch.ts')>('neiResearch.ts');
+  const { NeiBooks, overlays } = await src<typeof import('../src/neiBooks.ts')>('neiBooks.ts');
+  const { pointer } = await src<typeof import('../src/gui/core.ts')>('gui/core.ts');
   const { loadNei } = await src<typeof import('../src/nei/data.ts')>('nei/data.ts');
   const { Screen: Base } = await src<typeof import('../src/gui/screen.ts')>('gui/screen.ts');
   await loadNei();
@@ -72,7 +74,7 @@ test('NEI\'s recipes have a button to their research, whose list loads with the 
   };
   let screen: Screen | null = null, on = true;
   const opened: unknown[] = [];
-  const list = new NeiResearch(() => screen, () => on, (from, key, page) => opened.push([from, key, page]));
+  const list = new NeiBooks(() => screen, () => on, (_, from, key, page) => opened.push([from, key, page]));
   /** Where the button is, from all the places it answers at. */
   const find = () => {
     const at: [number, number][] = [];
@@ -107,6 +109,28 @@ test('NEI\'s recipes have a button to their research, whose list loads with the 
     all.mouseDown(x, y, 1);
     all.mouseDown(x, y, 0);
     assert.deepEqual(opened, [[screen, 'KEY', 3]]);
+  }
+  // The Lexica Botania's list has not been asked for by any of these; its own tabs do. A recipe in both books has two buttons.
+  const wantsLexica = () => asked.filter((u) => u.endsWith('lexica/recipes.json')).length;
+  assert.equal(wantsLexica(), 0);
+  screen = window(3, true, [1]);
+  find();
+  await quiet();
+  assert.deepEqual([find().length, wantsLexica(), list.tooltip(...find()[0])], [12 * 12, 1, ['Open in the Lexica Botania', '§7Pool']]);
+  for (const modern of [true, false]) {
+    screen = window(1, modern, [1]);
+    const at = find(), [first] = at, last = at[at.length - 1];
+    assert.equal(at.length, 2 * 12 * 12);
+    assert.deepEqual([list.tooltip(...first), list.tooltip(...last)].map((t) => t![0]), ['Open in the Lexica Botania', 'Open in the Thaumonomicon']);
+    opened.length = 0;
+    for (const [x, y] of [first, last]) list.mouseDown(x, y, 0);
+    assert.deepEqual(opened, [[screen, 'bench', 5], [screen, 'KEY', 4]]);
+    // For a finger both are larger, and between them the nearer one counts.
+    pointer.touch = true;
+    opened.length = 0;
+    for (const d of [0, 1, 11, 12, 13, 14, 25]) list.mouseDown(first[0] + d, first[1] - 3, 0);
+    pointer.touch = false;
+    assert.deepEqual(opened.map((o) => (o as unknown[])[1]), ['bench', 'bench', 'bench', 'bench', 'KEY', 'KEY', 'KEY']);
   }
   on = false;
   assert.deepEqual(find(), []);

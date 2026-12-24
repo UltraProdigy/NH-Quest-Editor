@@ -54,6 +54,13 @@ test('a quest knows its guide pages from their own small file, never the index',
   files[file] = { 'q==': [['KEY', 'Entry', 2]] };
   await new Promise<unknown>((loaded) => boundResearch('q==', loaded));
   assert.deepEqual(boundResearch('q==', () => {}), [['KEY', 'Entry', 2]]);
+  // So are the Lexica Botania's, and its entries by research.
+  const { boundLexica, sameInLexica } = await src<typeof import('../src/guideEntry.ts')>('guideEntry.ts');
+  for (const [of, name] of [[boundLexica, 'quests'], [sameInLexica, 'research']] as const) {
+    files[`/data/latest/books/lexica/${name}.json`] = { 'q==': [[name, 'Entry', 1]] };
+    await new Promise<unknown>((loaded) => of('q==', loaded));
+    assert.deepEqual(of('q==', () => {}), [[name, 'Entry', 1]]);
+  }
 });
 
 test('a reader that can\'t load is told of, not thrown', async () => {

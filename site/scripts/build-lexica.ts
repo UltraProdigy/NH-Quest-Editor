@@ -1,6 +1,7 @@
 // Turns the exporter's books/lexica/lexica.json into the site's Lexica Botania: index.json (categories, entries and the
 // items that lead to them), pages in chunks named by content, recipes.json (NEI recipe -> entry), quests.json (quest ->
-// entry, with the questbook given) and previews.json.
+// entry, with the questbook given), research.json (research of the Thaumonomicon, when that is built beside it -> the entry
+// about the same item) and previews.json.
 // Pages keep the book's own recipes, as NEI has no mana. Texts, pictures (pictures/, named by content) and the notice of
 // whose they are (NOTICE.txt) are only there when the export has them (its `pageText`); the texts' keys never are.
 // Usage: node scripts/build-lexica.ts <books/lexica dir> <out dir> <nei dir> [--quests <questbook.json>] [--summary]
@@ -105,10 +106,27 @@ export interface Stats {
   /** NEI recipes with a link to an entry, and the items of NEI's own tab of the book among them. */
   linked: number;
   explained: [found: number, all: number];
+  /** Research of the Thaumonomicon about the same item as an entry. */
+  research: number;
   /** Quests with a link to the book; null without a questbook. */
   quests: number | null;
   warnings: string[];
   files: Record<string, number>;
+}
+
+interface OtherBook { research?: { key?: string; name?: string; icon?: string }[] }
+/** Entry -> the research that has its name and shows its item: anything less may be about something else. */
+function sameResearch(entries: Entry[], itemsOf: (e: Entry) => Record<string, number>, other: OtherBook): Map<string, string> {
+  const name = (s: string) => plain(s).trim().toLowerCase();
+  const named = <T extends { name?: string }>(list: T[], s: string) => list.filter((x) => x.name && name(x.name) === name(s));
+  const out = new Map<string, string>();
+  for (const e of entries) {
+    const found = named(other.research ?? [], e.name);
+    if (found.length !== 1 || named(entries, e.name).length !== 1) continue;
+    const [{ key, icon }] = found;
+    if (key && icon && (icon === (e.icon && 'item' in e.icon ? keyOf(e.icon) : undefined) || Object.hasOwn(itemsOf(e), icon))) out.set(e.key, key);
+  }
+  return out;
 }
 
 export function buildLexica(src: string, out: string, neiDir: string, questbook?: string): Stats {
@@ -118,7 +136,7 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
   mkdirSync(join(out, 'pages'), { recursive: true });
   const stats: Stats = {
     categories: book.categories.length, entries: book.entries.length, pages: 0, texts: 0, untold: 0, unseen: 0, chunks: 0, empty: 0,
-    recipes: {}, neiRecipes: 0, linked: 0, explained: [0, 0], quests: null, warnings: [], files: {},
+    recipes: {}, neiRecipes: 0, linked: 0, explained: [0, 0], research: 0, quests: null, warnings: [], files: {},
   };
   const save = (name: string, data: Buffer) => {
     writeFileSync(join(out, name), data);
@@ -255,6 +273,16 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
   }
   stats.linked = Object.values(shownIn).reduce((n, list) => n + Object.keys(list).length, 0);
 
+  const thaum = join(out, '../thaumonomicon/index.json');
+  let research = new Map<string, string>();
+  try {
+    if (existsSync(thaum)) research = sameResearch(sorted, (e) => items.get(e.key)!, JSON.parse(readFileSync(thaum, 'utf8')) as OtherBook);
+  } catch (e) {
+    stats.warnings.push(`no links to the Thaumonomicon: ${firstLine(e)}`);
+  }
+  stats.research = research.size;
+  write('research.json', Object.fromEntries(sorted.flatMap((e) => (research.has(e.key) ? [[research.get(e.key)!, [[shortKey(e.key), plain(e.name), 0]]]] : []))));
+
   // Those of the categories and pages are named there; the rest is the book itself.
   const placed = new Set([...book.categories.map((c) => c.icon), ...sorted.flatMap((e) => e.pages.map((p) => p.texture))]);
   const index = filled({
@@ -274,7 +302,7 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
     stations: Object.fromEntries(Object.entries(book.stations ?? {}).map(([k, i]) => [k, stackOf(i)])),
     entries: sorted.map((e) => filled({
       key: shortKey(e.key), cat: e.cat, name: e.name, tagline: textOf(e.tagline), icon: e.icon && 'item' in e.icon ? keyOf(e.icon) : undefined, type: e.type,
-      first: e.first ? 1 : undefined, hidden: e.hidden ? 1 : undefined, from: e.from, by: book.pageText === true ? e.by : undefined, items: items.get(e.key), extra: stacks(e.extra),
+      first: e.first ? 1 : undefined, hidden: e.hidden ? 1 : undefined, from: e.from, by: book.pageText === true ? e.by : undefined, items: items.get(e.key), extra: stacks(e.extra), research: research.get(e.key),
       chunk: chunkOf.get(shortKey(e.key)), pages: e.pages.length || undefined,
     })),
   });
@@ -291,7 +319,10 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
   }
   write('previews.json', {
     categories: Object.fromEntries(book.categories.map((c) => [shortKey(c.key), plain(c.name)])),
-    entries: Object.fromEntries(sorted.map((e) => [shortKey(e.key), [plain(e.name), bare(textOf(e.tagline) ?? ''),shortKey(book.categories[e.cat].key)]])),
+    entries: Object.fromEntries(sorted.map((e) => {
+      const tagline = bare(textOf(e.tagline) ?? ''), by = tagline && book.sources?.[e.by ?? 'Botania']?.author;
+      return [shortKey(e.key), [plain(e.name), tagline, shortKey(book.categories[e.cat].key), ...(by ? [by] : [])]];
+    })),
   });
   stats.warnings = [...new Set(stats.warnings)];
   // Last: a version with this file is one with a Lexica Botania (move-versions.ts).
@@ -310,6 +341,7 @@ export function report(s: Stats): string {
     ...Object.entries(s.recipes).map(([type, r]) => `- ${type}: ${r.matched} of ${r.all} matched` +
       Object.entries(r.why).map(([why, at]) => `; ${why}: ${at.length}`).join('')),
     `- ${s.linked} NEI recipes lead to an entry, with ${s.explained[0]} of ${s.explained[1]} items of NEI's own tab of the book`,
+    ...(s.research ? [`- ${s.research} research of the Thaumonomicon about the same item as an entry`] : []),
     ...(s.quests === null ? [] : [`- ${s.quests} quests link to it`]),
     ...s.warnings.map((w) => `- ${w}`),
   ].join('\n');

@@ -19,6 +19,8 @@ export const BOOKS: Record<BookId, { name: string; short: string }> = {
 
 /** The Thaumonomicon's own item. */
 export const isThaumonomicon = (key: string) => /^thaumcraft:itemthaumonomicon(@|$)/i.test(key);
+/** The Lexica Botania's. */
+export const isLexica = (key: string) => /^botania:lexicon(@|$)/i.test(key);
 
 /** Opens a tab's first screen over another. */
 type Reader = (from: Screen) => void;
@@ -54,9 +56,20 @@ export function openBook(from: Screen, id: BookId) {
 /** The E key's tab switch: NEI from a book, the last book from NEI. */
 export const eTarget = (s: Screen) => tabMemory.eTarget(bookOf(s), shownBooks());
 
+/** An entry of a book, to open over another screen. */
+export interface BookLink {
+  title: string;
+  open: (from: Screen) => void;
+}
 /** What the books have for a quest: none until their lists have loaded. Installed by main.ts. */
-type QuestLinks = (questId: string) => { title: string; open: (from: Screen) => void }[];
-export const questGuide: { pages: QuestLinks; research: QuestLinks } = { pages: () => [], research: () => [] };
+type QuestLinks = (questId: string) => BookLink[];
+export const questGuide: { pages: QuestLinks; research: QuestLinks; lexica: QuestLinks } = { pages: () => [], research: () => [], lexica: () => [] };
+
+/** What the other book has on the thing an entry is about, for the entry that the key names; `loaded` hears when there is some after all. Installed by main.ts. */
+export const otherBook = {
+  ofResearch: (_key: string, _loaded: () => void): BookLink | null => null,
+  ofLexica: (_research: string | undefined): BookLink | null => null,
+};
 
 // NEI's search field takes E (and G) as a letter while it has the keyboard.
 export const typing = (s: Screen) => !!(s as unknown as { overlay?: { focused?: boolean } }).overlay?.focused;

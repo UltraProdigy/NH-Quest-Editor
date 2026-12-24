@@ -30,6 +30,8 @@ export interface PageEnv extends Room {
   retry: () => void;
   /** How much of a page shows at once. */
   height?: number;
+  /** The way to the other book's entry on the same item. */
+  other?: { title: string; press: () => void } | null;
 }
 
 /** Items listed before the rest waits for a click. */
@@ -94,6 +96,7 @@ function openingPage(env: PageEnv): Block[] {
   if (e.tagline) out.push(text(`§o${written(e.tagline)}`, env, INK.dim), gap(4));
   const known = facts(env);
   if (known.length) out.push(...known, gap(2));
+  if (env.other) out.push(button(env.other.title, env, env.other.press), gap(6));
   if (env.failed) out.push(text('Its pages could not load.', env), button('Try again', env, env.retry), gap(6));
   else if (!body) out.push(text('Loading its pages...', env, INK.dim), gap(6));
   else if (missingText(body)) out.push(text(missingText(body), env, INK.dim), gap(6));

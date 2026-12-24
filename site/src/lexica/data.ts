@@ -11,6 +11,8 @@ const files = bookFiles('lexica', readBook);
 /** The book once it has loaded. */
 export let lexica: Book | null = null;
 
+/** The index alone, to look something up in. */
+export const loadIndex = (): Promise<Book> => files.load();
 /** The index, and the pictures the book is made of, unless they take too long. */
 export async function loadLexica(): Promise<Book> {
   const book = await files.load();

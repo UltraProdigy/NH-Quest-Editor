@@ -57,6 +57,7 @@ export function openingPage(env: PageEnv): Block[] {
   const from = e.from ? book.byKey.get(e.from) : undefined;
   if (from) out.push(link(from, env, 'Copied from'), gap(4));
   if (body?.words) out.push(text(body.words, env), gap(6));
+  if (env.other) out.push(button(env.other.title, env, env.other.press), gap(6));
   if (env.failed) out.push(text('Its pages could not load.', env), button('Try again', env, env.retry), gap(6));
   else if (!body) out.push(text('Loading its pages...', env, INK.dim), gap(6));
   out.push(...aspectRows(e, env));

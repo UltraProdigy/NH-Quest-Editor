@@ -1,6 +1,6 @@
 // An entry's pages: our own book, open over the map. Two pages side by side where there is room for them.
 
-import { isThaumonomicon } from '../books.ts';
+import { isThaumonomicon, otherBook } from '../books.ts';
 import { Screen } from '../gui/screen.ts';
 import { contains, mouseButtons, Rect, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
@@ -150,7 +150,9 @@ export class BookScreen extends Screen {
 
   private env(width: number): PageEnv {
     const { book, entry, body, failed, whole, turns } = this;
+    const other = otherBook.ofResearch(entry.key, () => this.host.screen === this && this.host.refresh());
     return {
+      other: other && { title: other.title, press: () => other.open(this) },
       book, entry, body, failed, whole, turns, width, accent: accentOf(book.tabs[entry.tab].key), ink: INK, arrow: penArrow,
       open: (e) => this.host.show(new BookScreen(this, this.map, book, e)),
       retry: () => {
