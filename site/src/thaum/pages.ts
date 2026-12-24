@@ -93,13 +93,12 @@ export function turned(count: number, i: number, d: number, wide: boolean): numb
   return to >= 0 && to < count ? to : null;
 }
 
-/** What stands where a text isn't in the data. */
-export function withheldText(book: Book, out: string | undefined): string {
+/** What stands where a text isn't in the data, and why it isn't. */
+export function withheldText(book: Book, out: string | undefined): { says: string; why?: string } {
   const name = out === undefined ? undefined : book.leftOut[out];
-  if (!name) return out === undefined ? 'This text isn\'t shown here.' : 'It isn\'t known who wrote this text, so it isn\'t shown here.';
+  if (!name) return { says: 'Text not shown here', ...(out === undefined ? {} : { why: 'It isn\'t known who wrote it' }) };
   // Its license allows sharing the text, but only as its author wrote it.
-  if (out === 'TaintedMagic') return `This text is from ${name}, and its license doesn't allow the pack's version of it here.`;
-  return `This text is from ${name} and all rights reserved, so it isn't shown here.`;
+  return { says: `${name}'s text isn't shown here`, why: out === 'TaintedMagic' ? 'Its license doesn\'t allow the pack\'s changed version' : 'All rights reserved' };
 }
 
 /** A piece of a text: a paragraph with the codes this site draws, or a line across the page. */

@@ -56,6 +56,7 @@ export abstract class Screen {
     const screenRect = (this.screenRect = new Rect(0, 0, w, h));
     const t = new Transform(Align.FULL_BOX, [0, 0, 0, 0]);
     t.parent = screenRect;
+    const popup = this.popup as (Panel & { stays?: boolean }) | null;
     this.popup = null;
     if (this.useMargins) {
       const mx = 16, my = 16;
@@ -63,6 +64,8 @@ export abstract class Screen {
     }
     this.root = new CanvasEmpty(t);
     this.build();
+    // One that doesn't depend on what the screen shows stays open while that loads.
+    if (popup?.stays) this.openPopup(popup);
   }
 
   openPopup(p: Panel) {
@@ -105,7 +108,7 @@ export abstract class Screen {
     return this.root.scroll(mx, my, d);
   }
   key(e: KeyboardEvent) {
-    if (this.popup && e.key === 'Escape') {
+    if (this.popup && (e.key === 'Escape' || e.key === 'Backspace')) {
       this.closePopup();
       return true;
     }

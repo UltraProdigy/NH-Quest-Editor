@@ -97,6 +97,7 @@ export function drawWhat(gfx: Gfx, w: What, x: number, y: number, over = false, 
   } else {
     const i = slotItem(w.slot, gfx.now);
     if (i >= 0 && !ink.over && iconSeen(itemKeyAt(i), SLOT_GROUND) === 'light') gfx.fill(x, y, 16, 16, LIGHT_GROUND);
+    if (i >= 0) ink.hand?.under?.(gfx, itemKeyAt(i), x, y);
     drawNeiItem(gfx, i, x, y, label);
   }
   if (over) gfx.fill(x, y, 16, 16, ink.over ?? 0x60ffffff);

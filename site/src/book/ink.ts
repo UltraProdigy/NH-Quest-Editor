@@ -8,6 +8,8 @@ export interface Hand {
   box: (gfx: Gfx, x: number, y: number, size: number, kind: 'slot' | 'middle' | 'result') => void;
   /** The arrow to the result, `length` long, from the middle of its start. */
   arrow: (gfx: Gfx, x: number, y: number, length: number, down: boolean) => void;
+  /** What lies under an item, 16 wide, that would hardly be seen on the paper. */
+  under?: (gfx: Gfx, item: string, x: number, y: number) => void;
   /** What is under a heading, in a strip 5 high. */
   stroke: (gfx: Gfx, y: number, width: number) => void;
 }

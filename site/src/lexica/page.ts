@@ -12,7 +12,7 @@ import { iconKey } from '../book/icons.ts';
 import type { Turn } from '../book/recipe.ts';
 import { drawEntry, drawMark, iconOf, INK, KIND_COLOR, own, ownUrl, pageUrl } from './art.ts';
 import { kindOf, type Book, type Entry } from './model.ts';
-import { KINDS, leavesOf, missingText, paperText, type Body, type Leaf, type Page } from './pages.ts';
+import { KINDS, missingText, paperText, type Body, type Leaf, type Page } from './pages.ts';
 import { contents, pictureOf } from './recipePage.ts';
 import { picturesOf } from './stages.ts';
 
@@ -86,7 +86,7 @@ function leading(env: PageEnv): Block[] {
   return [
     title, gap(2), ...some.map((w) => stackRow(w, env)),
     ...(some.length < known.length ? [button(`Show all ${known.length}`, env, env.showWhole)] : []),
-    ...(lost ? [gap(2), text(`${lost} ${known.length ? 'more ' : ''}${lost === 1 ? 'isn\'t' : 'aren\'t'} in the site's item list.`, env, INK.dim)] : []),
+    ...(lost ? [gap(2), text(`${lost}${known.length ? ' more' : ''} not on this site`, env, INK.dim)] : []),
   ];
 }
 
@@ -100,17 +100,7 @@ function openingPage(env: PageEnv): Block[] {
   if (env.failed) out.push(text('Its pages could not load.', env), button('Try again', env, env.retry), gap(6));
   else if (!body) out.push(text('Loading its pages...', env, INK.dim), gap(6));
   else if (missingText(body)) out.push(text(missingText(body), env, INK.dim), gap(6));
-  return [...out, ...leading(env), ...(body && (e.tagline || leavesOf(body).some((l) => l.page?.text)) ? credit(env) : [])];
-}
-
-/** Whose words the entry has. */
-function credit(env: PageEnv): Block[] {
-  const { source } = env.entry;
-  if (!source) return [];
-  return [
-    gap(8), text(`Text by ${source.author} (${source.name}), reformatted for the web.`, env, INK.dim),
-    button(source.license, env, () => void window.open(source.licenseUrl, '_blank', 'noopener')),
-  ];
+  return [...out, ...leading(env)];
 }
 
 function gamePage(page: Page, env: PageEnv): Block[] {

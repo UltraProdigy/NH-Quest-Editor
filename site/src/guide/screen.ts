@@ -14,6 +14,9 @@ import { handlerList, itemIndexOf, itemTooltipLines, questTab, shiftSlot } from 
 import { drawMultilineTip, hotkeyLines, LINESPACE } from '../nei/draw.ts';
 import { bookmarkHotkeys } from '../nei/itemPanel.ts';
 import { openLookup } from '../nei/recipeScreen.ts';
+import { addMark, creditsRow } from '../book/credits.ts';
+import { isPhone } from '../phoneMenu.ts';
+import { creditsOf } from './credits.ts';
 import { keepButton, keepPlace, layoutPage, reveal, type Box, type Env, type Op, type PageLayout } from './layout.ts';
 import { ancestors, argsOf, categoryPages, guideRoute, idOf, titleOf, type GuideLink, type GuideNode, type GuidePage, type PageEntry } from './model.ts';
 import { clickOf, listOf } from './lookup.ts';
@@ -29,7 +32,6 @@ const HEAD = 16;
 const ROW = 12;
 const MAX_DOC = 640;
 const PAD = 8;
-const PACK_URL = 'https://github.com/GTNewHorizons/GTNH-Guide-Pack';
 
 /** The list as it was left: which pages show their children, how far it is scrolled, and whether it is open beside the page. */
 const nav = { expanded: new Set<string>(), scroll: 0, open: true };
@@ -401,22 +403,6 @@ const tag = (name: string, children: GuideNode[] = [], attrs: Record<string, str
   name, children, attributes: Object.entries(attrs).map(([k, value]) => ({ name: k, value })),
 });
 
-/** Who made the page, and its license: under every page. */
-function credits(g: Guide, page: GuidePage | null): GuideNode[] {
-  const { license, licenseUrl, pack } = g.index;
-  const name = `GTNH Guide Pack${pack.version ? ` ${pack.version}` : ''}`;
-  const by = page?.frontmatter.author ?? page?.frontmatter.authors;
-  const authors = (Array.isArray(by) ? by : [by]).filter((a) => typeof a === 'string').join(', ');
-  return [
-    tag('hr'),
-    ...(authors ? [tag('p', [text(`Written by ${authors}`)])] : []),
-    tag('p', [
-      text('From the '), tag('a', [text(name)], { href: PACK_URL }), text(' by the GT New Horizons team and its contributors. License: '),
-      tag('a', [text(license.replace(/^[^:]*:\s*/, ''))], { href: licenseUrl }), text('. Adapted for this site.'),
-    ]),
-  ];
-}
-
 /** Opens a page of the guide over another screen. */
 export const openPage = (from: Screen, to: GuideLink) => from.host.show(new GuideScreen(from, argsOf(to.page!), to.anchor));
 
@@ -544,19 +530,27 @@ export class GuideScreen extends Screen {
       recipes: recipesOf,
       shown: (n) => picked.get(n),
     };
-    const footer = g ? credits(g, this.page) : [];
     let out: PageLayout;
     try {
-      out = layoutPage(this.content(g), footer, width, env);
+      out = layoutPage(this.content(g), [], width, env);
     } catch (e) {
       console.error('Guide page:', this.id, e);
-      out = layoutPage([tag('p', [text('This page can\'t be shown.')])], footer, width, env);
+      out = layoutPage([tag('p', [text('This page can\'t be shown.')])], [], width, env);
     }
     this.laid = { width, ready: itemsReady, page: this.page, state: this.state, out };
     return out;
   }
 
+  private credits = () => creditsOf(guide?.index ?? null, this.page);
+  menuRows() {
+    return [creditsRow(this, this.credits)];
+  }
+
   build() {
+    this.buildPage();
+    if (!this.overlay) addMark(this, this.credits);
+  }
+  private buildPage() {
     const W = this.width, H = this.height;
     const z = this.zoom();
     const wide = W / z >= WIDE;
@@ -567,9 +561,10 @@ export class GuideScreen extends Screen {
     const x0 = wide ? navW : strip;
 
     // ---- the page
-    const margin = wide ? 10 : 2;
-    const w = Math.min(Math.round(MAX_DOC * z), W - x0 - margin * 2);
-    const box = new Rect(x0 + Math.floor((W - x0 - w) / 2), wide ? 6 : 2, w, H - (wide ? 12 : 4));
+    // At the right the credits' mark has its place, but on phones.
+    const margin = wide ? 10 : 2, right = isPhone() ? margin : 10;
+    const w = Math.min(Math.round(MAX_DOC * z), W - x0 - margin - right);
+    const box = new Rect(x0 + margin + Math.floor((W - x0 - margin - right - w) / 2), wide ? 6 : 2, w, H - (wide ? 12 : 4));
     this.root.add(new Fill(box, 0xe0101010, 0xff5a5a5a));
     const vw = box.rw - 2 - 6, vh = box.rh - 2;
     const cw = Math.floor(vw / z);
@@ -765,6 +760,7 @@ export class GuideScreen extends Screen {
   }
 
   key(e: KeyboardEvent) {
+    if (this.popup) return super.key(e);
     if (this.itemKey(e)) return true;
     const doc = this.doc;
     if (doc && !e.ctrlKey && !e.metaKey && !e.altKey) {

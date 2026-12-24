@@ -229,10 +229,10 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
       return;
     }
     await settle(false);
-    if (typeof id === 'object') return id.pick();
     const s = host.screen;
+    if (s?.popup && id !== bookOf(s)) s.closePopup();
+    if (typeof id === 'object') return id.pick();
     if (!s || id === bookOf(s)) return;
-    if (s.popup) s.closePopup();
     openBook(s, id);
     host.invalidate();
   };

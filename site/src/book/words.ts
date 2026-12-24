@@ -57,5 +57,29 @@ export function creditLines(parts: readonly Run[], width: number, measure: (s: s
   return lines;
 }
 
+/** A mod whose texts or pictures a book has. */
+export interface Source {
+  name: string;
+  author: string;
+  license: string;
+  licenseUrl: string;
+  url: string;
+}
+/** A part of the credits: its heading and its paragraphs. */
+export interface Credit {
+  title: string;
+  lines: Run[][];
+}
+export const sourceLine = (s: Source): Run[] => [{ text: s.name, link: s.url }, { text: `by ${s.author}:` }, { text: s.license, link: s.licenseUrl }];
+/** What every book's credits end with; `others`: whom the site isn't connected with besides the game's makers. */
+export const closing = (others: string, notice?: string): Credit => ({
+  title: 'This site',
+  lines: [
+    [{ text: `Unofficial fan site, not affiliated with ${others}Mojang or Microsoft.` }],
+    [{ text: 'Something of yours here that should change or go?' }, { text: 'Open an issue', link: 'https://github.com/UltraProdigy/NH-Quest-Editor/issues' }],
+    ...(notice ? [[{ text: 'Full notice, with the licenses', link: notice }]] : []),
+  ],
+});
+
 /** What an entry's first page says of its pages of text that the site doesn't have. */
 export const onlyInGame = (n: number) => (n ? `${n} page${n === 1 ? '' : 's'} of text ${n === 1 ? 'is' : 'are'} only in the game's book.` : '');

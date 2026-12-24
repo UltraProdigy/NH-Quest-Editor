@@ -2,17 +2,8 @@
 // addresses. No browser.
 
 import type { Stack } from '../book/stacks.ts';
-import { fitOf, plainName } from '../book/words.ts';
+import { fitOf, plainName, type Source } from '../book/words.ts';
 import { pageText } from './pages.ts';
-
-/** A mod with texts or pictures in the book. */
-export interface Source {
-  name: string;
-  author: string;
-  license: string;
-  licenseUrl: string;
-  url: string;
-}
 
 interface RawEntry {
   key: string;
@@ -71,6 +62,8 @@ export interface Book {
   stations: Record<string, Stack>;
   /** Botania itself; none when the data has no texts. */
   botania?: Source;
+  /** All mods with texts or pictures in the book. */
+  sources: Source[];
   /** The pictures the book itself is made of, by name ("lexicon", "categories/index"): their files. */
   pictures: Record<string, string>;
 }
@@ -99,7 +92,7 @@ export function readBook(raw: unknown): Book {
   for (const c of categories) c.entries = [...c.entries.filter((e) => e.first), ...c.entries.filter((e) => !e.first)];
   return {
     chunks: list(index.chunks), categories, byKey, byItem: itemsOf([...byKey.values()]), start: list<number>(index.start).map((i) => entries[i]).filter((e): e is Entry => !!e), stations: { ...index.stations },
-    botania: sources.get(BOTANIA), pictures: { ...index.pictures },
+    botania: sources.get(BOTANIA), sources: [...sources.values()], pictures: { ...index.pictures },
   };
 }
 

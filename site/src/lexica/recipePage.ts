@@ -7,7 +7,7 @@ import { splitString } from '../gui/text.ts';
 import { itemsReady } from '../itemKeys.ts';
 import { handlerList } from '../nei/data.ts';
 import { drawFitted, partOf } from '../book/art.ts';
-import { button, column, gap, heading, text, type Block, type Room } from '../book/leaf.ts';
+import { button, column, gap, heading, saying, text, type Block, type Room } from '../book/leaf.ts';
 import { trim } from '../book/parts.ts';
 import { BIG, drawBox, faint, gridPlan, planBlock, ringPlan, takeTurns, withResult, type Cell, type Plan } from '../book/recipe.ts';
 import { SLOT } from '../book/ring.ts';
@@ -20,7 +20,7 @@ import { shedding, stageOf, STRUCTURE, type Stage } from './stages.ts';
 
 /** What a full Mana Pool holds: TilePool.MAX_MANA in Botania 1.14.5-GTNH. */
 const POOL = 1_000_000;
-const REMOVED = 'The pack has removed this recipe.';
+const REMOVED = 'Removed by the pack', NONE = 'No recipe here';
 
 const amount = (n: number) => n.toLocaleString('en-US');
 /** A cost as a part of a full pool, in percent. */
@@ -105,7 +105,7 @@ const BAR = 100, MANA = 0xbf0000ff;
 function manaCost(mana: number, env: PageEnv): Block[] {
   const x = Math.floor((env.width - BAR - 2) / 2), img = own(env.book, 'manaHud');
   const full = Math.max(1, Math.floor(BAR * Math.min(1, mana / POOL)));
-  return [
+  const cost = column([
     text(`${amount(mana)} mana`, env, INK.text, true),
     {
       h: 8,
@@ -121,8 +121,8 @@ function manaCost(mana: number, env: PageEnv): Block[] {
         }
       },
     },
-    text(`The whole bar is a full Mana Pool, ${amount(POOL)}. This is ${partOfPool(mana)}.`, env, INK.dim, true), gap(6),
-  ];
+  ]);
+  return [saying(cost, `${partOfPool(mana)} of a full Mana Pool`, `§7It holds ${amount(POOL)}`), gap(6)];
 }
 
 const NAME_X = 60;
@@ -166,15 +166,15 @@ function part(t: string, r: Recipe, env: PageEnv): { block: Block; shown: (What 
   const list = (r.in ?? []).map(what), containers = (r.containers ?? []).map((c) => ({ from: what(c.in), to: what(c.out), mana: c.mana }));
   const plan = planOf(t, r, r.size ? list : list.filter(Boolean), out, into, under, env);
   const block = column([
-    ...(r.removed ? [text(`${REMOVED} The book still shows it, but it doesn't work.`, env, WARN), gap(6)] : []),
-    r.name ? text(r.name, env, INK.text, true) : out ? titleOf(out, env) : text('The book\'s data doesn\'t say what this makes.', env, INK.dim, true),
+    ...(r.removed ? [text(REMOVED, env, WARN, true), gap(6)] : []),
+    r.name ? text(r.name, env, INK.text, true) : out ? titleOf(out, env) : text('Unknown result', env, INK.dim, true),
     gap(r.name ? 6 : 2), planBlock(plan, env), gap(6),
     ...(grid && !r.size ? [text('Shapeless', env, INK.dim, true), gap(4)] : []),
     ...(into ? [named('Made at', into, env)] : []), ...(under ? [named('over', under, env)] : []), ...(into ? [gap(4)] : []),
     ...(r.mana && !containers.length ? manaCost(r.mana, env) : []),
     ...(containers.length ? [
       heading('Put in', env), gap(2), ...containers.flatMap((c) => (c.from && c.to ? [containerRow(c.from, c.to, c.mana, env)] : [])),
-      gap(4), text(`A full Mana Pool holds ${amount(POOL)} mana.`, env, INK.dim), gap(6),
+      gap(6),
     ] : []),
     ...(r.blocks?.length ? [heading('Built of', env), gap(2), ...blockRows(r.blocks, env)] : []),
   ]);
@@ -182,19 +182,16 @@ function part(t: string, r: Recipe, env: PageEnv): { block: Block; shown: (What 
 }
 
 function recipes(page: Page, list: Recipe[], env: PageEnv): Block[] {
-  if (!list.length) return [text(page.removed ? REMOVED : 'The book\'s data has no recipe for this page.', env, INK.dim, true)];
+  if (!list.length) return [text(page.removed ? REMOVED : NONE, env, INK.dim, true)];
   const parts = list.map((r) => part(page.t, r, env));
   return [takeTurns(page, parts.map((p) => p.block), env, itemsOf(parts.flatMap((p) => p.shown)))];
 }
 
-const LATER = 'The 3D view comes later.';
 function structure({ size, blocks }: Page, env: PageEnv): Block[] {
-  const [w, h, d] = size ?? [], img = own(env.book, STRUCTURE.name);
+  const [w, h, d] = size ?? [], img = own(env.book, STRUCTURE.name), says = d ? `${w} x ${d} blocks, ${h} high` : '';
   return [
-    ...(d ? [text(`${w} x ${d} blocks, ${h} high`, env, INK.text, true), gap(6)] : []),
-    ...(img ? [planBlock(onPicture(STRUCTURE, img, LATER, 75), env), gap(6)] : []),
-    ...(blocks?.length ? [heading('Blocks', env), gap(2), ...blockRows(blocks, env), gap(6)] : []),
-    ...(img ? [] : [text(LATER, env, INK.dim)]),
+    ...(img ? [planBlock(onPicture(STRUCTURE, img, says, 75), env), gap(6)] : says ? [text(says, env, INK.text, true), gap(6)] : []),
+    ...(blocks?.length ? [heading('Blocks', env), gap(2), ...blockRows(blocks, env)] : []),
   ];
 }
 
@@ -218,7 +215,7 @@ export function pictureOf(page: Page, env: PageEnv): Block | null {
 
 /** What a page has besides its text, by its kind. */
 export function contents(page: Page, env: PageEnv): Block[] {
-  if (page.t === 'image') return [pictureOf(page, env) ?? text(page.pic ? 'The picture of this page could not load.' : 'The game\'s book has a picture here.', env, INK.dim, true)];
+  if (page.t === 'image') return [pictureOf(page, env) ?? text(page.pic ? 'The picture of this page could not load.' : 'Picture only in the game\'s book', env, INK.dim, true)];
   if (page.t === 'entity' && !page.item) return creature(page, env);
   if (!page.removed) {
     if (!itemsReady) return [text('Loading the items...', env, INK.dim, true)];

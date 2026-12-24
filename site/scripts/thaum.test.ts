@@ -206,7 +206,7 @@ test('the screen keeps its address while loading, says when the index is gone, a
   assert.equal(again.title(), 'Teapot');
   const map = again.parent as InstanceType<typeof ThaumScreen>;
   assert.deepEqual([map.route(), map.title()], ['#/thaumonomicon/Two', 'Second · Thaumonomicon']);
-  assert.deepEqual(map.menuRows().map((r) => [r.name, r.here]), [['First', false], ['Second', true], ['Empty', false]]);
+  assert.deepEqual(map.menuRows().map((r) => [r.name, r.here]), [['First', false], ['Second', true], ['Empty', false], ['Credits', false]]);
   // One without pages has no book: the map, marked, at its own address.
   const bare = at('ONE', 'CAP');
   assert.ok(bare instanceof ThaumScreen);

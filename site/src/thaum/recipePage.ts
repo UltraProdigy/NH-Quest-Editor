@@ -3,7 +3,7 @@
 import { drawString, stringWidth } from '../gui/font.ts';
 import { itemsReady } from '../itemKeys.ts';
 import { handlerList } from '../nei/data.ts';
-import { button, column, gap, heading, text, type Block } from '../book/leaf.ts';
+import { button, column, gap, heading, saying, text, type Block } from '../book/leaf.ts';
 import { takeTurns } from '../book/recipe.ts';
 import { stackRow, titleOf, type Stack } from '../book/stacks.ts';
 import { INK, WARN } from './art.ts';
@@ -37,16 +37,15 @@ function part(m: Made, extra: Extra | null, unregistered: boolean, env: PageEnv)
   ];
   return column([
     enchant ? text((extra?.name ?? 'Enchantment') + ((extra?.maxLevel ?? 1) > 1 ? ` up to level ${extra!.maxLevel}` : ''), env, INK.text, true)
-      : m.out ? titleOf(m.out, env) : text('The book\'s data doesn\'t say what this makes.', env, INK.dim, true),
+      : m.out ? titleOf(m.out, env) : text('Unknown result', env, INK.dim, true),
     gap(enchant ? 6 : 2), recipeBlock(m, env), gap(6),
     ...((m.kind === 'arcane' || m.kind === 'crafting') && !m.cols ? [text('Shapeless', env, INK.dim, true), gap(4)] : []),
     ...facts.flatMap((f) => [text(f, env), gap(2)]), ...(facts.length ? [gap(4)] : []),
     ...aspectRows(m, env),
-    ...(changes(m) ? [text('The infusion changes the item in the middle.', env, INK.dim), gap(4)] : []),
+    ...(changes(m) ? [text('Changes the item in the middle', env, INK.dim, true), gap(4)] : []),
     ...(needs ? [link(needs, env, 'Needs'), gap(4)] : []),
-    ...(extra ? [text(enchant ? 'NEI doesn\'t show enchanting.' : 'NEI doesn\'t have this recipe the way the book shows it.', env, INK.dim)] : []),
     // Creatures and wand changes are made in ways of their own, so this doesn't say that it can't be done.
-    ...(unregistered ? [gap(4), text('In the book, but not among the recipes the game has registered: it may not work, or work in a way of its own.', env, WARN)] : []),
+    ...(unregistered ? [saying(text('May not work in the game', env, WARN, true), 'The game hasn\'t registered this recipe:', 'it may not work, or work in a way of its own')] : []),
   ]);
 }
 
@@ -69,7 +68,7 @@ function recipes(page: Page, list: PageRecipe[], env: PageEnv): Block[] {
     ...(found.includes('old') ? [
       text(`${which} can't be shown: the site's data has changed since it was loaded.`, env), button('Reload the site', env, () => void reloadSite()), gap(6),
     ] : []),
-    ...(list.length ? [] : [text('The book\'s data has no recipe for this page.', env, INK.dim)]),
+    ...(list.length ? [] : [text('No recipe here', env, INK.dim, true)]),
   ];
 }
 
@@ -103,7 +102,7 @@ function multiblock(page: Page, env: PageEnv): Block[] {
       const w = whatOf(amount(s, n), env.body?.ores ?? {});
       return w ? [stackRow(w, env)] : [];
     }),
-    gap(6), ...aspectRows(page, env), text('The 3D view comes later.', env, INK.dim),
+    gap(6), ...aspectRows(page, env),
   ];
 }
 

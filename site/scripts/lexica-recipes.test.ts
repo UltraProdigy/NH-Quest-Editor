@@ -49,7 +49,7 @@ async function setup() {
     all.draw(new Gfx(canvas), 100, 40);
     for (let y = 0; y < all.h; y += 3) for (let x = 0; x < width; x += 3) {
       const h = all.at!(x, y);
-      if (h) seen.set(JSON.stringify([h.item, h.stack?.ps.slot, h.stack?.ps.name]), h);
+      if (h?.item || h?.stack || h?.press) seen.set(JSON.stringify([h.item, h.stack?.ps.slot, h.stack?.ps.name]), h);
     }
     return [...seen.values()];
   };

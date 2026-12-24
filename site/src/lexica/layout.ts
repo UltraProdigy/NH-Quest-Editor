@@ -23,8 +23,6 @@ export interface Layout {
   page: Box | null;
   /** The strip under the page with the arrows. */
   bar: Box | null;
-  /** The strip under the book for the credit; none with a page alone. */
-  foot: Box | null;
 }
 
 /** Room (GUI pixels) from which two and three columns show. */
@@ -39,17 +37,15 @@ const STITCHES = 8, EDGES = 14, FOOT = 6;
 const UNDER_RIBBON = 36, UNDER_NAME = 27;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
 
-/** `open`: whether an entry is open; `cats`: how wide the categories' names ask their column to be; `foot`: how high the credit gets in a width. */
-export function layoutOf(W: number, H: number, { phone, open, cats, foot }: { phone: boolean; open: boolean; cats: number; foot: (w: number) => number }): Layout {
+/** `open`: whether an entry is open; `cats`: how wide the categories' names ask their column to be. */
+export function layoutOf(W: number, H: number, { phone, open, cats }: { phone: boolean; open: boolean; cats: number }): Layout {
   const mode = phone || W < PAIR ? 'single' : W < WIDE ? 'pair' : 'wide';
   const side = phone ? 2 : 8, barH = phone ? 28 : 18;
   const w = Math.min(W - side * 2, { wide: cats + 620, pair: WIDE, single: W }[mode]);
-  const alone = mode === 'single' && open, footH = alone ? 0 : foot(w);
-  const frame = { x: Math.floor((W - w) / 2), y: 3, w, h: H - 6 - footH };
+  const frame = { x: Math.floor((W - w) / 2), y: 3, w, h: H - 6 };
   const y = frame.y + TOP, h = frame.h - TOP - BOTTOM, foots = y + h - FOOT;
   const out: Layout = {
     mode, frame, leaves: [], ribbon: { x: frame.x - side, y: frame.y + 8, most: 0 }, name: null, cats: null, list: null, page: null, bar: null,
-    foot: alone ? null : { x: frame.x, y: frame.y + frame.h, w, h: footH },
   };
   const pageAt = (x: number, pw: number, top: number) => {
     out.page = { x, y: top, w: pw, h: foots - top - (open ? barH : 0) };
@@ -61,7 +57,7 @@ export function layoutOf(W: number, H: number, { phone, open, cats, foot }: { ph
     out.leaves = [{ box: leaf, turned: false }];
     out.ribbon.most = leaf.x + leaf.w - EDGES - out.ribbon.x;
     const x = leaf.x + STITCHES, room = leaf.w - STITCHES - EDGES;
-    if (alone) pageAt(x, room, list);
+    if (open) pageAt(x, room, list);
     else out.list = { x, y: list, w: room, h: foots - list };
     return out;
   }

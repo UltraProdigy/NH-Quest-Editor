@@ -277,7 +277,7 @@ test('build: the quests\' links are written when there is a questbook, and only 
 test('build: with the addons\' texts, only those with a mod that allows it, and the notice', () => {
   const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
   const { src, neiDir, out } = fixture(root, (b) => {
-    Object.assign(b, { pageText: true, sources: { Open: { name: 'Open Mod' } }, leftOut: { Shut: 'Shut Mod' } });
+    Object.assign(b, { pageText: true, sources: { Open: { name: 'Open Mod', version: '1', license: 'Free' }, Unused: { name: 'Unused Mod' } }, leftOut: { Shut: 'Shut Mod' } });
     Object.assign(b.research[2], { about: { lang: 'tc.research_text.A', text: '§oAn open line', by: 'Open' }, pages: [
       { t: 'text', lang: 'tc.research_page.A.1', text: 'Open text.<BR>More.', by: 'Open', needs: 'B' },
       { t: 'text', withheld: 'Shut' }, { t: 'text', withheld: 'unknown' }, { t: 'text', lang: 'tc.research_page.A.4' },
@@ -290,7 +290,9 @@ test('build: with the addons\' texts, only those with a mod that allows it, and 
   writeFileSync(join(src, 'NOTICE.txt'), 'Whose they are.');
   const stats = buildThaum(src, out, neiDir);
   const index = json(out, 'index.json');
-  assert.deepEqual(index.leftOut, { Shut: 'Shut Mod' });
+  assert.deepEqual([index.leftOut, index.sources], [{ Shut: 'Shut Mod' }, { Open: { name: 'Open Mod', license: 'Free' } }]);
+  // For the credits; a copy has the texts of the one it shows.
+  assert.deepEqual(index.research.map((r: { by?: string[] }) => r.by), [['Open'], undefined, undefined, ['Open'], ['Open']]);
   assert.deepEqual(index.research.map((r: { about?: string }) => r.about), ['§oAn open line', undefined, undefined, '§oAn open line', '§oAn open line']);
   assert.deepEqual(json(out, index.chunks[0]).research.A.pages, [
     { t: 'text', needs: 'B', text: 'Open text.<BR>More.' }, { t: 'text', out: 'Shut' }, { t: 'text', out: 'unknown' }, { t: 'blank' },

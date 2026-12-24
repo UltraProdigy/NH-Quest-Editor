@@ -73,6 +73,9 @@ export function heading(s: string, env: Room): Block {
   };
 }
 
+/** A block that says more in the box at the mouse. */
+export const saying = (block: Block, ...tip: string[]): Block => ({ ...block, at: () => ({ tip }) });
+
 /** Words to press. */
 export function button(s: string, env: Room, press: () => void): Block {
   const w = Math.min(env.width, stringWidth(s)), { link } = inkOf(env);

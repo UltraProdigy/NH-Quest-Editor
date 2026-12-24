@@ -49,9 +49,9 @@ test('texts are pages too, and those of one mod that can\'t be shown are one pag
   assert.deepEqual([1, 2, 3, 4, 11, 12, 13].map((n) => leafAt(leaves, n)), [1, 1, 1, 2, 8, 9, 0]);
   const shut = readBook({ ...index(), leftOut: { Shut: 'Shut Mod' } });
   assert.deepEqual([shut.texts, book.texts, book.leftOut], [true, false, {}]);
-  assert.equal(withheldText(shut, 'Shut'), 'This text is from Shut Mod and all rights reserved, so it isn\'t shown here.');
-  assert.match(withheldText(shut, 'unknown'), /^It isn't known who wrote this text/);
-  assert.equal(withheldText(shut, undefined), 'This text isn\'t shown here.');
+  assert.deepEqual(withheldText(shut, 'Shut'), { says: 'Shut Mod\'s text isn\'t shown here', why: 'All rights reserved' });
+  assert.match(withheldText(shut, 'unknown').why!, /^It isn't known who wrote it/);
+  assert.deepEqual(withheldText(shut, undefined), { says: 'Text not shown here' });
 });
 
 test('a text\'s breaks part paragraphs, its codes go on over them, and pictures are left out', () => {
@@ -212,9 +212,26 @@ test('the open book: addresses, history steps, links, a missing chunk and closin
   inner().menuRows()[1].pick();
   assert.equal(host.screen!.route(), at('Two'));
 
-  // The credit has its own strip under the map.
-  const view = (host.screen as unknown as { view: { transform: { y(): number; h(): number } } }).view.transform;
-  assert.ok(view.y() + view.h() <= host.size[1] - 6 - 13);
+  // The credits: a mark in the corner opens them, over the book too; what loads leaves them open, Escape and a click beside them close only them.
+  const press = (x: number, y: number) => {
+    host.screen!.mouseDown(x, y, 0);
+    host.screen!.mouseUp(x, y, 0);
+  };
+  for (const where of [() => open('Two'), () => open('ONE', 'ROOT')]) {
+    host.size = [640, 400];
+    where();
+    await quiet();
+    const s = host.screen!, was = past.length;
+    for (const close of [() => key('Escape'), () => key('Backspace'), () => press(3, 3)]) {
+      press(637, 397);
+      assert.ok(s.popup);
+      host.refresh();
+      key('ArrowRight');
+      assert.ok(s.popup);
+      close();
+      assert.deepEqual([s.popup, host.screen, past.length], [null, s, was]);
+    }
+  }
 });
 
 test('a page of text: the text, or one message, after the research it waits for', async () => {

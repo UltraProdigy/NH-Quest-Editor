@@ -37,6 +37,9 @@ export const INK: Ink = {
   text: 0xff2e1a0b, dim: dark(0x6b4c2c), link: dark(0x5a2a8c), lit: dark(0x8a1f1f), line: 0x70603a1a, arrow: 0xff5b3a1c, over: 0x50fff6d8, words: wordsOn(PAPER),
   hand: {
     box: (gfx, x, y, size, kind) => lay(gfx, `place ${size} ${kind}`, x, y, () => place(size, kind)),
+    under: (gfx, item, x, y) => {
+      if (groundOf(item) === 'dark' && pale.has(item)) gfx.fill(x, y, 16, 16, (0xff000000 | ENAMEL) >>> 0);
+    },
     arrow: (gfx, x, y, length, down) => lay(gfx, `arrow ${length} ${down}`, down ? x - 5.5 : x, down ? y : y - 5.5, () => arrow(length, down)),
     stroke: (gfx, y, width) => lay(gfx, `stroke ${width}`, 0, y, () => stroke(width, 0x7c1c1c)),
   },

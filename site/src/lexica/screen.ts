@@ -15,9 +15,10 @@ import { isPhone, type MenuRow } from '../phoneMenu.ts';
 import { artsReady } from '../book/art.ts';
 import { hitTip, itemKey, useHit } from '../book/items.ts';
 import { LeafPanel, LeafView, leafWidth, PageWheel, type Hit } from '../book/leaf.ts';
-import { addCredit, addMessage, drawTip, Paint, Press, trim } from '../book/parts.ts';
+import { addMark, creditsRow } from '../book/credits.ts';
+import { addMessage, drawTip, Paint, Press, trim } from '../book/parts.ts';
 import type { Turn } from '../book/recipe.ts';
-import { creditLines, type Run } from '../book/words.ts';
+import { creditsOf } from './credits.ts';
 import { accentOf, arrowsOf, BAR, drawBack, drawBook, drawBow, drawCategory, drawEntry, drawLens, drawRibbon, INK, PAPER, RIBBON_H, RIBBON_INK } from './art.ts';
 import { lexica, loadBody, loadIndex, loadLexica } from './data.ts';
 import { layoutOf, type Box, type Layout } from './layout.ts';
@@ -28,15 +29,6 @@ import { leafAt, leavesOf, type Body, type Leaf, type Page } from './pages.ts';
 import { categoryColumn, foundRows, indexRows, START, type Row } from './rows.ts';
 
 const NAME = 'Lexica Botania';
-const FAN = 'Unofficial fan site.';
-const creditOf = (book: Book | null): Run[] => (book?.botania ? [
-  { text: `Text${book.pictures.lexicon ? ' and art' : ''} by` }, { text: book.botania.author, link: book.botania.url }, { text: 'under the' }, { text: book.botania.license, link: book.botania.licenseUrl },
-  { text: 'and by' }, { text: 'addon authors', link: new URL(dataUrl('books/lexica/NOTICE.txt'), location.href).href }, { text: 'under theirs, adapted for the web.' },
-  ...(book.categories.some((c) => c.pic) ? [
-    { text: 'Category icons by' }, { text: 'Lorc', link: 'https://game-icons.net' }, { text: 'under' }, { text: 'CC BY 3.0', link: 'https://creativecommons.org/licenses/by/3.0/' }, { text: '-' },
-  ] : []),
-  { text: FAN },
-] : [{ text: 'Botania by Vazkii:' }, { text: 'botaniamod.net', link: 'https://botaniamod.net' }, { text: `- Its addons by their authors. ${FAN}` }]);
 /** Text for reading and rows are larger on phones. */
 const PAGE_ZOOM = 1.6, LIST_ZOOM = 1.5;
 /** The strip of the search field over a list. */
@@ -216,7 +208,7 @@ export class LexicaScreen extends Screen {
     this.turnTo(this.leaf + d);
   }
 
-  /** The categories for the phone's side menu. */
+  /** For the phone's side menu: the categories, and the credits. */
   menuRows(): MenuRow[] {
     if (!this.book) return [];
     const { book } = this;
@@ -228,18 +220,22 @@ export class LexicaScreen extends Screen {
         drawCategory(gfx, book, cat === null ? null : book.categories[cat], x - 1, y - 1, 14);
       },
     });
-    return [row(null, START), ...book.categories.map((c, i) => row(i, c.name))];
+    return [row(null, START), ...book.categories.map((c, i) => row(i, c.name)), creditsRow(this, this.credits)];
   }
+  private credits = () => creditsOf(this.book, this.place.entry, new URL(dataUrl('books/lexica/NOTICE.txt'), location.href).href);
 
   // ---------------------------------------------------------------- building
 
   build() {
+    this.buildBook();
+    addMark(this, this.credits);
+  }
+  private buildBook() {
     const { book, place } = this;
     const phone = isPhone();
     this.built = itemsReady;
-    const credit = (w: number) => creditLines(creditOf(book), w, stringWidth);
     const cats = 32 + Math.max(110, ...(book?.categories ?? []).map((c) => stringWidth(c.name)));
-    const box = (this.box = layoutOf(this.width, this.height, { phone, open: !!place.entry, cats, foot: (w) => credit(w).length * 10 + 3 }));
+    const box = (this.box = layoutOf(this.width, this.height, { phone, open: !!place.entry, cats }));
     const { frame, leaves } = box;
     this.root.add(new Paint(rect(frame), (gfx) => drawBook(gfx, book, box)));
     if (!book) {
@@ -250,7 +246,6 @@ export class LexicaScreen extends Screen {
       } : undefined, INK);
     }
     const category = place.cat === null ? null : book.categories[place.cat];
-    if (box.foot) addCredit(this.root, box.foot.x, box.foot.y + 2, box.foot.w, credit(frame.w), 0xff8a968e);
     if (box.cats) {
       this.buildList('categories', box.cats, 1, categoryColumn(book));
       const { x, y, w, h } = box.cats;
@@ -424,13 +419,13 @@ export class LexicaScreen extends Screen {
   // ---------------------------------------------------------------- input
 
   scroll(mx: number, my: number, d: number) {
-    const page = this.place.entry && this.box?.page;
+    const page = !this.popup && this.place.entry && this.box?.page;
     if (page && mx >= page.x && mx < page.x + page.w && my >= page.y) return this.wheel.scroll(this.view ? [this.view] : [], mx, my, d);
     return super.scroll(mx, my, d);
   }
 
   key(e: KeyboardEvent) {
-    if (e.ctrlKey || e.metaKey || e.altKey) return super.key(e);
+    if (this.popup || e.ctrlKey || e.metaKey || e.altKey) return super.key(e);
     const k = e.key.toLowerCase();
     if (this.item && itemKey(this.item, e)) return true;
     if (this.item && k === 'g') {

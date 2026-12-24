@@ -9,6 +9,7 @@ import { itemLookup } from '../gui/widgets.ts';
 import { drawMultilineTip } from '../nei/draw.ts';
 import { itemsReady, loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
+import { addMark, creditsRow } from '../book/credits.ts';
 import { hitTip, itemKey, useHit } from '../book/items.ts';
 import { LeafPanel, LeafView, leafWidth, PageWheel, text, type Block, type Hit } from '../book/leaf.ts';
 import { Paint, Press, trim } from '../book/parts.ts';
@@ -136,15 +137,16 @@ export class BookScreen extends Screen {
     else this.host.back();
   }
 
-  /** The tabs for the phone's side menu. */
+  /** For the phone's side menu: the tabs, and the credits. */
   menuRows(): MenuRow[] {
-    return this.map.menuRows().map((r) => ({
+    return [...this.map.tabRows().map((r) => ({
       ...r, pick: () => {
         this.close();
         r.pick();
       },
-    }));
+    })), creditsRow(this, this.credits)];
   }
+  private credits = () => this.map.credits(this.entry);
 
   // ---------------------------------------------------------------- building
 
@@ -224,6 +226,7 @@ export class BookScreen extends Screen {
       const r = rect(d < 0 ? at.back : at.on);
       this.root.add(new Press(r, (gfx, mx, my) => drawTurn(gfx, r.rx, r.ry, r.rw, r.rh, d > 0, contains(r, mx, my), d > 0 || this.paired), () => this.turn(d)));
     }
+    addMark(this, this.credits);
   }
 
   private pageText({ number, last }: Leaf): string {
@@ -259,11 +262,11 @@ export class BookScreen extends Screen {
   // ---------------------------------------------------------------- input
 
   scroll(mx: number, my: number, d: number) {
-    return this.wheel.scroll(this.views, mx, my, d);
+    return this.popup ? super.scroll(mx, my, d) : this.wheel.scroll(this.views, mx, my, d);
   }
 
   key(e: KeyboardEvent) {
-    if (e.ctrlKey || e.metaKey || e.altKey) return super.key(e);
+    if (this.popup || e.ctrlKey || e.metaKey || e.altKey) return super.key(e);
     const k = e.key.toLowerCase();
     if (this.item && itemKey(this.item, e)) return true;
     if (this.item && k === 'g') {

@@ -10,10 +10,12 @@ import { splitString } from '../gui/text.ts';
 import { invalidate } from '../gui/frame.ts';
 import { loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
-import { addCredit, addMessage, Paint, Press, tipScale, trim } from '../book/parts.ts';
-import { creditLines, plainName, type Run } from '../book/words.ts';
+import { addMark, creditsRow } from '../book/credits.ts';
+import { addMessage, Paint, Press, tipScale, trim } from '../book/parts.ts';
+import { plainName } from '../book/words.ts';
 import { dataUrl } from '../gui/assets.ts';
 import { BookScreen } from './book.ts';
+import { creditsOf } from './credits.ts';
 import { loadThaum, thaum } from './data.ts';
 import { argsOf, entryAt, placeOf, searchBook, type Book, type Entry, type Tab } from './model.ts';
 import { areaOf, boxAt, CELL, cellAt, centreOf, startOf, TAB, tabSlots, tabWidths, type TabSlots } from './map.ts';
@@ -23,13 +25,9 @@ import {
 } from './art.ts';
 import { SMALL, WIDE } from './tome.ts';
 
-/** With the addons' texts their authors are named behind the link. */
-const creditOf = (book: Book): Run[] => [
-  { text: 'Thaumcraft by Azanor, its addons' },
-  { text: 'by their authors.', link: book.texts ? new URL(dataUrl('books/thaumonomicon/NOTICE.txt'), location.href).href : undefined },
-  { text: 'Unofficial fan site with its own artwork.' },
-];
 const ROW = 14;
+/** What the tabs leave free at the foot of the frame, for the credits' mark. */
+const UNDER_TABS = 10;
 /** Threads of gold and silver. */
 const LINE = 0xffc19a52, HIDDEN_LINE = 0xff8f96ad, TO_PARENT = 0xffffdc7a, TO_MANY = 0x60ffc845, TO_CHILD = 0xff8fdcff;
 
@@ -315,8 +313,15 @@ export class ThaumScreen extends Screen {
     this.host.notify(this);
   }
 
-  /** The tabs for the phone's side menu. */
+  /** For the phone's side menu: the tabs, and the credits. */
   menuRows(): MenuRow[] {
+    return [...this.tabRows(), creditsRow(this, () => this.credits())];
+  }
+  /** Those of an open entry first. */
+  credits(entry: Entry | null = null) {
+    return creditsOf(this.book, entry, new URL(dataUrl('books/thaumonomicon/NOTICE.txt'), location.href).href);
+  }
+  tabRows(): MenuRow[] {
     return (this.book?.tabs ?? []).map((t, i) => ({
       name: t.name, here: i === this.tab, icon: (gfx, x, y) => drawTabIcon(gfx, t.key, x, y, 12), pick: () => this.showTab(i),
       back: (gfx, x, y, w, h) => drawMenuRow(gfx, t.key, x, y, w, h, i === this.tab), color: i === this.tab ? GILT : CREAM,
@@ -326,24 +331,23 @@ export class ThaumScreen extends Screen {
   // ---------------------------------------------------------------- building
 
   build() {
+    this.buildMap();
+    addMark(this, () => this.credits());
+  }
+  private buildMap() {
     const W = this.width, H = this.height;
     const phone = isPhone();
     const book = this.book;
-    const tabs = tabWidths((book?.tabs ?? []).map((t) => stringWidth(t.name)), W, H - 10);
+    const tabs = tabWidths((book?.tabs ?? []).map((t) => stringWidth(t.name)), W, H - 10 - UNDER_TABS);
     const [before, after] = phone ? [2, 2] : tabs.sides.map((w) => w + 2);
     const box = new Rect(before, 3, W - before - after, H - 6);
     const tab = book?.tabs[this.tab];
     // The search field goes under the name where both have no room beside each other.
     const fit = phone ? SMALL : WIDE, low = phone && box.rw < 330, bar = phone ? 28 : 27, head = low ? bar + 21 : bar, side = phone ? 6 : 10;
-    const credit = book && tab ? creditLines(creditOf(book), box.rw - fit.corner * 2 - 4, stringWidth) : [];
-    const foot = Math.max(side, credit.length * 10 + (phone ? 6 : 9));
-    const inner = new Rect(box.rx + side, box.ry + head, box.rw - side * 2, box.rh - head - foot);
+    const inner = new Rect(box.rx + side, box.ry + head, box.rw - side * 2, box.rh - head - side);
     this.root.add(new Paint(box, (gfx) => drawFrame(gfx, box.rx, box.ry, box.rw, box.rh, [side, head, inner.rw, inner.rh], fit)));
     if (!book || !tab) return this.buildMessage(box);
     left.tab = this.tab;
-
-    // ---- the credit, under the map
-    addCredit(this.root, box.rx, inner.ry + inner.rh + 4, box.rw, credit, 0xffa58a5e, 0xffd9b872);
 
     // ---- the map
     const was = this.view ? this.view.place() : left.views.get(tab.key);
@@ -395,7 +399,7 @@ export class ThaumScreen extends Screen {
 
   /** The tabs down both sides of the frame. */
   private buildTabs(book: Book, box: Rect, { named, sides }: ReturnType<typeof tabWidths>) {
-    const top = box.ry + 2, room = box.rh - 4;
+    const top = box.ry + 2, room = box.rh - 4 - UNDER_TABS;
     const { perSide } = tabSlots(book.tabs.length, room, 0);
     if (this.tabPage < 0) this.tabPage = Math.floor(this.tab / (perSide * 2));
     const s: TabSlots = tabSlots(book.tabs.length, room, this.tabPage);
@@ -468,6 +472,7 @@ export class ThaumScreen extends Screen {
   }
 
   key(e: KeyboardEvent) {
+    if (this.popup) return super.key(e);
     if (e.key === 'Escape' && (this.field.text || this.tapped)) {
       this.field.setText('');
       this.searching = false;

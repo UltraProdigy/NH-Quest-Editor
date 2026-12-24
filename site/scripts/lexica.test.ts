@@ -138,24 +138,23 @@ test('the lists\' rows: categories, the tutorial, a line after the priority entr
 
 test('everything has its place in the frame at any size, and nothing lies over anything else', () => {
   for (const phone of [false, true]) for (const open of [false, true]) for (let W = 240; W <= 1000; W += 20) for (const H of [240, 400, 800]) {
-    const l = layoutOf(W, H, { phone, open, cats: 150, foot: () => 23 }), at = `${W}x${H} ${phone} ${open}`;
-    const parts = [l.cats, l.list, l.page, l.bar, l.foot, open ? l.name : null].filter((b): b is Box => !!b);
+    const l = layoutOf(W, H, { phone, open, cats: 150 }), at = `${W}x${H} ${phone} ${open}`;
+    const parts = [l.cats, l.list, l.page, l.bar, open ? l.name : null].filter((b): b is Box => !!b);
     const within = (b: Box, c: Box) => b.x >= c.x && b.x + b.w <= c.x + c.w && b.y >= c.y && b.y + b.h <= c.y + c.h;
     for (const b of parts) {
       assert.ok(b.w > 100 && b.h >= (b === l.name ? 11 : 18), `${at} ${JSON.stringify(b)}`);
-      // On a leaf, clear of its stitches and of the edges of the pages under it; the credit under the book.
-      if (b !== l.foot) assert.ok(l.leaves.some(({ box, turned }) => within(b, { ...box, x: box.x + (turned ? 14 : 8), w: box.w - 22 })), `${at} ${JSON.stringify(b)}`);
+      // On a leaf, clear of its stitches and of the edges of the pages under it.
+      assert.ok(l.leaves.some(({ box, turned }) => within(b, { ...box, x: box.x + (turned ? 14 : 8), w: box.w - 22 })), `${at} ${JSON.stringify(b)}`);
       for (const c of parts) assert.ok(b === c || b.x + b.w <= c.x || c.x + c.w <= b.x || b.y + b.h <= c.y || c.y + c.h <= b.y, at);
     }
-    assert.ok(within(l.frame, { x: 0, y: 0, w: W, h: H }) && (!l.foot || l.foot.y + l.foot.h <= H), at);
+    // The credits' mark stands beside the book.
+    assert.ok(within(l.frame, { x: 0, y: 0, w: phone ? W : W - 8, h: H }), at);
     // Two leaves meet in the middle, their stitches side by side.
     for (const { box } of l.leaves) assert.ok(within(box, l.frame), at);
     assert.deepEqual(l.leaves.map((x) => x.turned), l.mode === 'single' ? [false] : [true, false], at);
     if (l.leaves[1]) assert.equal(l.leaves[0].box.x + l.leaves[0].box.w, l.leaves[1].box.x, at);
     assert.ok(l.ribbon.x >= 0 && l.ribbon.most > 100, at);
     assert.deepEqual([!!l.cats, !!l.list, !!l.page], l.mode === 'wide' ? [true, true, true] : l.mode === 'pair' ? [false, true, true] : [false, !open, open], at);
-    // The credit is there wherever the index is.
-    assert.equal(!!l.foot, !!l.list, at);
     if (phone) assert.equal(l.mode, 'single');
   }
 });
@@ -328,7 +327,7 @@ test('one at a time: the arrow leads from the page to its list and from there to
   inner().up();
   assert.deepEqual(past, [at()]);
   // The phone's menu.
-  assert.deepEqual(inner().menuRows().map((r) => [r.name, r.here]), [['Start here', true], ['First Things', false], ['Second Things', false]]);
+  assert.deepEqual(inner().menuRows().map((r) => [r.name, r.here]), [['Start here', true], ['First Things', false], ['Second Things', false], ['Credits', false]]);
   inner().menuRows()[2].pick();
   assert.deepEqual(past, [at(), at('two')]);
 });

@@ -206,7 +206,7 @@ test('the frame covers its box with whole pixels, one leaf or two', async () => 
   await artsReady(art.firstUrls(full), 1000);
   const { layoutOf } = await import('../src/lexica/layout.ts');
   for (const [W, H, phone] of [[640, 400, false], [960, 540, false], [500, 800, false], [390, 844, true], [300, 240, false]] as const) {
-    const box = layoutOf(W, H, { phone, open: false, cats: 150, foot: () => 13 }), { g, drawn } = sheet(), gfx = new Gfx(g);
+    const box = layoutOf(W, H, { phone, open: false, cats: 150 }), { g, drawn } = sheet(), gfx = new Gfx(g);
     // No second canvas here: the parts are drawn where they go.
     art.drawBook(gfx, full, box);
     assert.ok(drawn.length > 20);

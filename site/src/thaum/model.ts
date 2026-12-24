@@ -1,7 +1,7 @@
 // The Thaumonomicon's index (scripts/build-thaum.ts) as the map uses it: what shows where, the lines, search
 // and addresses. No browser.
 
-import { fitOf, plainName } from '../book/words.ts';
+import { fitOf, plainName, type Source } from '../book/words.ts';
 
 export interface Aspect {
   tag: string;
@@ -34,6 +34,8 @@ export interface Research {
   aspects?: Record<string, number>;
   warp?: number;
   triggers?: Triggers;
+  /** The mods whose texts it has, by the names in the index's sources. */
+  by?: string[];
   /** The key of the research this one copies. */
   from?: string;
   chunk?: number;
@@ -80,6 +82,8 @@ export interface Book {
   texts: boolean;
   /** The names of the mods whose texts can't be shown, by id. */
   leftOut: Record<string, string>;
+  /** The mods whose texts are there, by id. */
+  sources: Record<string, Source>;
 }
 
 /** Gadomancy's auras stand in the registry with a language key for a name and no pages. */
@@ -134,7 +138,7 @@ const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 /** The book from its index. One that isn't an index throws; an entry that makes no sense is left out. */
 export function readBook(raw: unknown): Book {
-  const index = raw as { chunks?: unknown; tabs?: unknown; aspects?: unknown; research?: unknown; leftOut?: Record<string, string> } | null;
+  const index = raw as { chunks?: unknown; tabs?: unknown; aspects?: unknown; research?: unknown; leftOut?: Record<string, string>; sources?: Record<string, Source> } | null;
   if (!index || !Array.isArray(index.tabs) || !index.tabs.length || !Array.isArray(index.research)) throw new Error('The Thaumonomicon\'s index is not readable.');
   const all = index.research as (Research | null)[];
   const tabs: Tab[] = (index.tabs as { key: string; name?: string }[]).map((t) => ({
@@ -165,7 +169,7 @@ export function readBook(raw: unknown): Book {
   }
   return {
     chunks: list(index.chunks), tabs, entries, byKey, aspects: new Map(list<Aspect>(index.aspects).map((a) => [a.tag, a])),
-    texts: !!index.leftOut, leftOut: { ...index.leftOut },
+    texts: !!index.leftOut, leftOut: { ...index.leftOut }, sources: { ...index.sources },
   };
 }
 

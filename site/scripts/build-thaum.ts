@@ -55,7 +55,7 @@ interface ThaumJson {
   thaumcraftVersion?: string;
   language?: string;
   pageText?: boolean;
-  sources?: Record<string, unknown>;
+  sources?: Record<string, Partial<Record<'name' | 'author' | 'license' | 'licenseUrl' | 'url', string>>>;
   /** The names of the mods whose texts were withheld, by id. */
   leftOut?: Record<string, string>;
   tabs: { key: string; name: string; bounds: number[] }[];
@@ -197,6 +197,13 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
     }
     return at;
   };
+  /** The mods whose texts an entry shows. */
+  const told = (r: Research) => [...new Set([r.about, ...(r.pages ?? []).filter((p) => p.t === 'text')].flatMap((t) => (textOf(t) ? [t!.by!] : [])))].sort();
+  const by = new Map(sorted.map((r) => [r.key, told(originOf(r))]));
+  const sources = Object.fromEntries([...new Set([...by.values()].flat())].sort().map((id) => {
+    const { name, author, license, licenseUrl, url } = book.sources![id];
+    return [id, { name, author, license, licenseUrl, url }];
+  }));
   // Links between entries go by their place in the index, a third of its size otherwise.
   const place = new Map(sorted.map((r, i) => [r.key, i]));
   const places = (r: Research, keys: string[] = []) => keys.flatMap((k) => {
@@ -211,7 +218,7 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
     chunks,
     tabs: book.tabs.map(({ key, name, bounds }) => ({ key, name, bounds })),
     aspects: book.aspects.map(({ tag, name, color, parts }) => filled({ tag, name, color, parts })),
-    ...(hasText ? { leftOut: book.leftOut ?? {} } : {}),
+    ...(hasText ? { leftOut: book.leftOut ?? {}, sources } : {}),
     research: sorted.map((r) => {
       const origin = originOf(r), about = textOf(origin.about);
       if (origin === r && r.about && (about || r.about.withheld || !hasText)) stats[about ? 'told' : 'untold']++;
@@ -221,7 +228,7 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
         icon: r.icon && keyOf(r.icon), mark: !r.icon && r.iconTexture ? 1 : undefined,
         parents: places(r, r.parents), hiddenParents: places(r, r.hiddenParents), siblings: places(r, r.siblings), flags: r.flags,
         complexity: r.complexity === 1 ? undefined : r.complexity, aspects: r.aspects, warp: r.warp, triggers: filled({ items: items && stacks(items), entities, aspects, kills }),
-        from: origin === r ? undefined : origin.key, chunk: chunkOf.get(origin.key), pages: origin.pages?.length || undefined,
+        by: by.get(r.key), from: origin === r ? undefined : origin.key, chunk: chunkOf.get(origin.key), pages: origin.pages?.length || undefined,
       });
     }),
   };
