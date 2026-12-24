@@ -310,6 +310,7 @@ final class ThaumRights {
                 t.into.addProperty("by", t.by);
                 ThaumFiles.count(written, t.by);
             } else {
+                t.into.remove("lang");
                 blank++;
             }
         }

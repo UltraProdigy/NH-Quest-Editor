@@ -77,13 +77,13 @@ class ThaumRightsTest {
 
     @Test
     void aTextOfOneListedModIsWrittenWithItsMod() throws Exception {
-        JsonObject kettle = page("tt.page", KETTLE), lantern = page("core.page", LANTERN), blank = page("x.y", " ");
+        JsonObject kettle = page("tt.page", KETTLE), lantern = page("core.page", LANTERN), blank = page("tc.picture", "<IMG>made:up.png:0:0:9:9:1</IMG>");
         rights.decide();
         assertEquals(KETTLE, kettle.get("text").getAsString());
         assertEquals("ThaumicTinkerer", kettle.get("by").getAsString());
         assertEquals("[by, lang, t, text]", new java.util.TreeSet<String>(kettle.keySet()).toString());
         assertEquals("dreamcraft", lantern.get("by").getAsString());
-        assertFalse(blank.has("text") || blank.has("withheld"));
+        assertEquals(json("{'t':'text'}"), blank);
         assertEquals("[ThaumicTinkerer, dreamcraft]", rights.sources().keySet().toString());
         assertEquals("{ThaumicTinkerer=1, dreamcraft=1}", rights.written.toString());
         assertEquals(1, rights.blank);
