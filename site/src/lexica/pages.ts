@@ -1,7 +1,7 @@
 // An entry's pages: which ones show, by which number, and their texts. No browser.
 
 import type { Ores, Stack } from '../book/stacks.ts';
-import { onlyInGame } from '../book/words.ts';
+import { lighter, onlyInGame } from '../book/words.ts';
 import type { Entry } from './model.ts';
 
 /** One of a page's recipes: what the book itself has, as NEI doesn't know the mana. */
@@ -87,9 +87,8 @@ export const missingText = (body: Body) => onlyInGame(body.pages.filter((p) => p
 const coded = (s: string, as: (code: string) => string) => s.replace(/(<br\s*\/?>\s*)+$/i, '').replace(/ *<br\s*\/?>/gi, '§r\n\n').replace(/[&§]([0-9a-fk-or])/gi, (_, c: string) => `§${as(c)}`);
 /** For paper, which its colours are made for. */
 export const paperText = (s: string) => coded(s, (c) => c);
-/** The game's dark colours are for its paper; in a tooltip's dark box each has a lighter one, and black is just text. */
-const LIGHTER: Record<string, string> = { 0: 'r', 1: 'b', 2: 'a', 3: 'b', 4: 'c', 5: 'd', 6: 'e', 8: '7' };
-export const pageText = (s: string) => coded(s, (c) => LIGHTER[c] ?? c);
+/** For a tooltip's dark box. */
+export const pageText = (s: string) => coded(s, lighter);
 
 /** An entry's pages from the chunk that holds them. */
 export function bodyFrom(chunk: unknown, e: Entry): Body {

@@ -11,7 +11,9 @@ import { invalidate } from '../gui/frame.ts';
 import { loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
 import { drawArrow } from '../book/draw.ts';
-import { addMessage, drawTip, Paint, Press, tipScale, trim } from '../book/parts.ts';
+import { addCredit, addMessage, drawTip, Paint, Press, tipScale, trim } from '../book/parts.ts';
+import { creditLines, plainName, type Run } from '../book/words.ts';
+import { dataUrl } from '../gui/assets.ts';
 import { BookScreen } from './book.ts';
 import { loadThaum, thaum } from './data.ts';
 import { argsOf, entryAt, placeOf, searchBook, type Book, type Entry, type Tab } from './model.ts';
@@ -19,7 +21,12 @@ import { areaOf, boxAt, CELL, cellAt, centreOf, startOf, TAB, tabSlots, tabWidth
 import { tipOf } from './parts.ts';
 import { drawEntry, drawFrame, drawIcon, drawLink, drawPaper, drawTab, drawTabIcon } from './art.ts';
 
-const CREDIT = ['Thaumcraft by Azanor, its addons by their authors.', 'Unofficial fan site with its own artwork.'];
+/** With the addons' texts their authors are named behind the link. */
+const creditOf = (book: Book): Run[] => [
+  { text: 'Thaumcraft by Azanor, its addons' },
+  { text: 'by their authors.', link: book.texts ? new URL(dataUrl('books/thaumonomicon/NOTICE.txt'), location.href).href : undefined },
+  { text: 'Unofficial fan site with its own artwork.' },
+];
 const ROW = 14;
 const LINE = 0xffc2c6d2, HIDDEN_LINE = 0xb0a7a0c8, TO_PARENT = 0xffffc845, TO_MANY = 0x60ffc845, TO_CHILD = 0xff7fd4ff;
 
@@ -175,6 +182,8 @@ class Results extends BasePanel {
   }
   tooltip(mx: number, my: number): Tooltip {
     const e = this.at(mx, my);
+    // A subtitle may be what was found.
+    if (e?.about) return [e.name, ...splitString(`§7§o${plainName(e.about)}`, 200, true)];
     return e && stringWidth(e.plain) > this.transform.w() - stringWidth(this.book.tabs[e.tab].name) - 26 ? [e.name] : null;
   }
 }
@@ -324,11 +333,9 @@ export class ThaumScreen extends Screen {
     left.tab = this.tab;
 
     // ---- the credit, under the map
-    const whole = CREDIT.join(' ');
-    const credit = stringWidth(whole) <= box.rw - 12 ? [whole] : CREDIT.flatMap((l) => splitString(l, box.rw - 12));
+    const credit = creditLines(creditOf(book), box.rw - 12, stringWidth);
     const foot = credit.length * 10 + 3;
-    this.root.add(new Paint(new Rect(box.rx, box.ry + box.rh - 3 - foot, box.rw, foot), (gfx) => credit.forEach((l, i) =>
-      drawString(gfx, l, box.rx + Math.floor((box.rw - stringWidth(l)) / 2), box.ry + box.rh - 1 - foot + i * 10, 0xff8a90a0))));
+    addCredit(this.root, box.rx, box.ry + box.rh - 1 - foot, box.rw, credit, 0xff8a90a0);
 
     // ---- the map
     const inner = new Rect(box.rx + 3, box.ry + head, box.rw - 6, box.rh - head - 3 - foot);

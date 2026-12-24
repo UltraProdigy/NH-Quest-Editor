@@ -20,5 +20,42 @@ export function fitOf(query: string): Fit | null {
   };
 }
 
+/** The game's dark colours are for its paper; in a dark box each has a lighter one, and black is just text. */
+const LIGHTER: Record<string, string> = { 0: 'r', 1: 'b', 2: 'a', 3: 'b', 4: 'c', 5: 'd', 6: 'e', 8: '7' };
+export const lighter = (code: string) => LIGHTER[code] ?? code;
+
+export interface Run {
+  text: string;
+  /** Where it leads. */
+  link?: string;
+}
+/** The credit's lines in a width: its words and the links' one after the other. */
+export function creditLines(parts: readonly Run[], width: number, measure: (s: string) => number): Run[][] {
+  const lines: Run[][] = [[]];
+  let used = 0;
+  for (const { text, link } of parts) {
+    // A link stays in one piece.
+    for (const word of link ? [text] : text.split(' ')) {
+      const line = lines[lines.length - 1], last = line[line.length - 1];
+      const space = line.length ? ' ' : '', w = measure(space + word);
+      if (line.length && used + w > width) {
+        lines.push([{ text: word, link }]);
+        used = measure(word);
+        continue;
+      }
+      used += w;
+      if (last && last.link === link) last.text += space + word;
+      else if (last && space) {
+        // The space goes with the words, so that the link isn't wider than it reads.
+        if (link) {
+          last.text += space;
+          line.push({ text: word, link });
+        } else line.push({ text: space + word, link });
+      } else line.push({ text: word, link });
+    }
+  }
+  return lines;
+}
+
 /** What an entry's first page says of its pages of text that the site doesn't have. */
 export const onlyInGame = (n: number) => (n ? `${n} page${n === 1 ? '' : 's'} of text ${n === 1 ? 'is' : 'are'} only in the game's book.` : '');

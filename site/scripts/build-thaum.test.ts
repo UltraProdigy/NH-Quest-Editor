@@ -274,16 +274,44 @@ test('build: the quests\' links are written when there is a questbook, and only 
   rmSync(root, { recursive: true });
 });
 
-test('build: no page text, text keys or picture names in any file, and an export with page text is refused', () => {
+test('build: with the addons\' texts, only those with a mod that allows it, and the notice', () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
+  const { src, neiDir, out } = fixture(root, (b) => {
+    Object.assign(b, { pageText: true, sources: { Open: { name: 'Open Mod' } }, leftOut: { Shut: 'Shut Mod' } });
+    Object.assign(b.research[2], { about: { lang: 'tc.research_text.A', text: '§oAn open line', by: 'Open' }, pages: [
+      { t: 'text', lang: 'tc.research_page.A.1', text: 'Open text.<BR>More.', by: 'Open', needs: 'B' },
+      { t: 'text', withheld: 'Shut' }, { t: 'text', withheld: 'unknown' }, { t: 'text', lang: 'tc.research_page.A.4' },
+      // None of these should ever come; none may get through.
+      { t: 'text', text: TEXT }, { t: 'text', text: TEXT, by: 'Shut' }, { t: 'text', text: TEXT, by: 'Open', withheld: 'Shut' }, { t: 'text', text: TEXT, by: 'constructor' },
+    ] });
+    Object.assign(b.research[3], { about: { withheld: 'Shut', text: TEXT } });
+  });
+  assert.throws(() => buildThaum(src, out, neiDir), /no NOTICE/);
+  writeFileSync(join(src, 'NOTICE.txt'), 'Whose they are.');
+  const stats = buildThaum(src, out, neiDir);
+  const index = json(out, 'index.json');
+  assert.deepEqual(index.leftOut, { Shut: 'Shut Mod' });
+  assert.deepEqual(index.research.map((r: { about?: string }) => r.about), ['§oAn open line', undefined, undefined, '§oAn open line', '§oAn open line']);
+  assert.deepEqual(json(out, index.chunks[0]).research.A.pages, [
+    { t: 'text', needs: 'B', text: 'Open text.<BR>More.' }, { t: 'text', out: 'Shut' }, { t: 'text', out: 'unknown' }, { t: 'blank' },
+    { t: 'text' }, { t: 'text' }, { t: 'text', out: 'Shut' }, { t: 'text' },
+  ]);
+  assert.deepEqual(json(out, 'previews.json').research.COPY, ['Copy', 'An open line', 'TWO']);
+  assert.equal(readFileSync(join(out, 'NOTICE.txt'), 'utf8'), 'Whose they are.');
+  assert.deepEqual([stats.told, stats.untold], [2, 7]);
+  for (const f of all(out)) assert.doesNotMatch(readFileSync(join(out, f), 'utf8'), /Made-up page text|tc\.research/, f);
+  rmSync(root, { recursive: true });
+});
+
+test('build: no page text, text keys or picture names from an export without texts, and one that doesn\'t say is refused', () => {
   const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
   const { src, neiDir, out } = fixture(root);
   buildThaum(src, out, neiDir);
   for (const f of all(out)) assert.doesNotMatch(readFileSync(join(out, f), 'utf8'), /Made-up page text|tc\.research|textures|\.png/, f);
   assert.deepEqual(readdirSync(out).sort(), ['index.json', 'pages', 'previews.json', 'recipes.json']);
-  for (const pageText of [true, undefined]) {
-    const bad = fixture(root, (b) => void (b.pageText = pageText));
-    assert.throws(() => buildThaum(bad.src, bad.out, bad.neiDir), /page text/);
-  }
+  assert.equal('leftOut' in json(out, 'index.json'), false);
+  const bad = fixture(root, (b) => void (b.pageText = undefined));
+  assert.throws(() => buildThaum(bad.src, bad.out, bad.neiDir), /page text/);
   rmSync(root, { recursive: true });
 });
 

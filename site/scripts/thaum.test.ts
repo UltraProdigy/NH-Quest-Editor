@@ -114,6 +114,15 @@ test('search finds names on every tab, without their colour codes', () => {
   assert.equal(searchBook(book, 'e', 2).length, 2);
 });
 
+test('search finds subtitles after names, and the box shows them', () => {
+  const raw = make();
+  Object.assign(raw.research[0], { about: '§oWhere tea begins' });
+  const b = readBook(raw);
+  assert.deepEqual(searchBook(b, 'tea').map((e) => e.key), ['@odd key: 1/2', 'CHILD', 'LOST', 'ROOT']);
+  assert.deepEqual(searchBook(b, 'begins').map((e) => e.key), ['ROOT']);
+  assert.deepEqual(describe(b, get('ROOT', b), 0, names).slice(0, 2), ['Root of it', '§7§oWhere tea begins']);
+});
+
 test('an address names a tab, an entry and its page, and an unknown one opens the map', () => {
   const at = (...args: string[]) => argsOf(book, placeOf(book, args, 1));
   assert.deepEqual(at(), ['Two']);

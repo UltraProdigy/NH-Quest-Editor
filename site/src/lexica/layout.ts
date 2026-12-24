@@ -77,36 +77,3 @@ export function layoutOf(W: number, H: number, { phone, open, cats, foot }: { ph
   pageAt(right + STITCHES, pw, frame.y + (open ? UNDER_NAME : TOP + 4));
   return out;
 }
-
-export interface Run {
-  text: string;
-  /** Where it leads. */
-  link?: string;
-}
-/** The credit's lines in a width: its words and the links' one after the other. */
-export function creditLines(parts: readonly Run[], width: number, measure: (s: string) => number): Run[][] {
-  const lines: Run[][] = [[]];
-  let used = 0;
-  for (const { text, link } of parts) {
-    // A link stays in one piece.
-    for (const word of link ? [text] : text.split(' ')) {
-      const line = lines[lines.length - 1], last = line[line.length - 1];
-      const space = line.length ? ' ' : '', w = measure(space + word);
-      if (line.length && used + w > width) {
-        lines.push([{ text: word, link }]);
-        used = measure(word);
-        continue;
-      }
-      used += w;
-      if (last && last.link === link) last.text += space + word;
-      else if (last && space) {
-        // The space goes with the words, so that the link isn't wider than it reads.
-        if (link) {
-          last.text += space;
-          line.push({ text: word, link });
-        } else line.push({ text: space + word, link });
-      } else line.push({ text: word, link });
-    }
-  }
-  return lines;
-}

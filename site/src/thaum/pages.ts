@@ -1,7 +1,7 @@
 // An entry's pages: which ones show, and turning them. No browser.
 
 import type { Ores, Stack } from '../book/stacks.ts';
-import { onlyInGame } from '../book/words.ts';
+import { lighter } from '../book/words.ts';
 import type { Book, Entry } from './model.ts';
 
 export interface RawRecipe {
@@ -30,6 +30,9 @@ export type PageRecipe = NeiPlace | RawRecipe;
 export interface Page {
   /** text, arcane, crucible, infusion, crafting, smelting, enchant or compound. */
   t: string;
+  /** A text page's, with the game's codes; without it `out` says whose it is (a mod's id, or "unknown"). */
+  text?: string;
+  out?: string;
   /** The research after which the game shows it. */
   needs?: string;
   recipes?: PageRecipe[];
@@ -46,7 +49,7 @@ export interface Body {
   ores?: Ores;
 }
 
-/** The kinds that show, by name. Text pages would need their text in the data, a line here and their drawing in book.ts. */
+/** The kinds that show besides texts, by name. */
 export const KINDS: Record<string, string> = {
   arcane: 'Arcane Crafting',
   crucible: 'Crucible',
@@ -61,16 +64,26 @@ export const KINDS: Record<string, string> = {
 export interface Leaf {
   number: number;
   page: Page | null;
+  /** The last page of several texts in a row that aren't in the data: one message stands for them all. */
+  last?: number;
 }
 const OPENING: Leaf = { number: 0, page: null };
 
 /** The opening page and those with something to show; only the opening page until the pages have loaded. */
-export const leavesOf = (body: Body | null): Leaf[] => [
-  OPENING, ...(body?.pages ?? []).flatMap((page, i) => (Object.hasOwn(KINDS, page?.t) ? [{ number: i + 1, page }] : [])),
-];
+export function leavesOf(body: Body | null): Leaf[] {
+  const out: Leaf[] = [OPENING];
+  (body?.pages ?? []).forEach((page, i) => {
+    if (page?.t !== 'text' && !Object.hasOwn(KINDS, page?.t)) return;
+    const before = out[out.length - 1], p = before.page;
+    const same = page.t === 'text' && !page.text && p?.t === 'text' && !p.text && p.out === page.out && p.needs === page.needs;
+    if (same && (before.last ?? before.number) === i) before.last = i + 1;
+    else out.push({ number: i + 1, page });
+  });
+  return out;
+}
 
 /** The leaf a page number opens: the opening page when that page doesn't show. */
-export const leafAt = (leaves: Leaf[], number: number) => Math.max(0, leaves.findIndex((l) => l.number === number));
+export const leafAt = (leaves: Leaf[], number: number) => Math.max(0, leaves.findIndex((l) => number >= l.number && number <= (l.last ?? l.number)));
 
 /** The first of the leaves open together with leaf `i`. */
 export const openAt = (i: number, wide: boolean) => (wide ? i - (i % 2) : i);
@@ -81,8 +94,33 @@ export function turned(count: number, i: number, d: number, wide: boolean): numb
   return to >= 0 && to < count ? to : null;
 }
 
-/** What the opening page says of the pages that don't show. */
-export const missingText = (body: Body) => onlyInGame(body.pages.filter((p) => p?.t === 'text').length);
+/** What stands where a text isn't in the data. */
+export function withheldText(book: Book, out: string | undefined): string {
+  const name = out === undefined ? undefined : book.leftOut[out];
+  if (!name) return out === undefined ? 'This text isn\'t shown here.' : 'It isn\'t known who wrote this text, so it isn\'t shown here.';
+  // Its license allows sharing the text, but only as its author wrote it.
+  if (out === 'TaintedMagic') return `This text is from ${name}, and its license doesn't allow the pack's version of it here.`;
+  return `This text is from ${name} and all rights reserved, so it isn't shown here.`;
+}
+
+/** A piece of a text: a paragraph with the codes this site draws, or a line across the page. */
+export type Piece = { text: string } | { line: true };
+
+/** A text of the book for a dark page: its breaks part paragraphs, codes go on over them, and pictures are left out. */
+export function piecesOf(s: string): Piece[] {
+  const out: Piece[] = [];
+  let codes = '';
+  for (const part of s.replace(/<IMG>.*?<\/IMG>/gis, '').split(/(<(?:BR|LINE|DIV)\s*\/?>|\n)/i)) {
+    if (/^<(LINE|DIV)/i.test(part)) out.push({ line: true });
+    else if (part !== '\n' && !/^<BR/i.test(part)) {
+      const text = part.replace(/§([0-9a-fk-or])/gi, (_, c: string) => `§${lighter(c.toLowerCase())}`);
+      if (text.replace(/§./g, '').trim()) out.push({ text: codes + text.trim() });
+      // A colour ends the styles before it.
+      for (const [code, c] of text.matchAll(/§(.)/g)) codes = c === 'r' ? '' : /[0-9a-f]/.test(c) ? code : codes + code;
+    }
+  }
+  return out;
+}
 
 /** The entries that need this one. */
 export function childrenOf(book: Book, e: Entry): Entry[] {

@@ -14,11 +14,12 @@ import { isPhone, type MenuRow } from '../phoneMenu.ts';
 import { artsReady } from '../book/art.ts';
 import { hitTip, itemKey, useHit } from '../book/items.ts';
 import { LeafPanel, LeafView, leafWidth, PageWheel, type Hit } from '../book/leaf.ts';
-import { addMessage, drawTip, Paint, Press, trim } from '../book/parts.ts';
+import { addCredit, addMessage, drawTip, Paint, Press, trim } from '../book/parts.ts';
 import type { Turn } from '../book/recipe.ts';
+import { creditLines, type Run } from '../book/words.ts';
 import { accentOf, arrowsOf, BAR, drawBack, drawBook, drawBow, drawCategory, drawEntry, drawLens, drawRibbon, INK, PAPER, RIBBON_H, RIBBON_INK } from './art.ts';
 import { lexica, loadBody, loadLexica } from './data.ts';
-import { creditLines, layoutOf, type Box, type Layout, type Run } from './layout.ts';
+import { layoutOf, type Box, type Layout } from './layout.ts';
 import { ListView, RowsPanel } from './lists.ts';
 import { argsOf, placeOf, searchBook, type Book, type Category, type Entry, type Found, type Place } from './model.ts';
 import { blocksOf, lieOf, picturesFor, type PageEnv } from './page.ts';
@@ -243,7 +244,7 @@ export class LexicaScreen extends Screen {
       } : undefined, INK);
     }
     const category = place.cat === null ? null : book.categories[place.cat];
-    if (box.foot) this.buildCredit(box.foot, credit(frame.w));
+    if (box.foot) addCredit(this.root, box.foot.x, box.foot.y + 2, box.foot.w, credit(frame.w), 0xff8a968e);
     if (box.cats) {
       this.buildList('categories', box.cats, 1, categoryColumn(book));
       const { x, y, w, h } = box.cats;
@@ -281,25 +282,6 @@ export class LexicaScreen extends Screen {
       drawBow(gfx, book, at, over.y, bow);
       drawString(gfx, own, at + 10, over.y + 2, RIBBON_INK);
     }));
-  }
-
-  private buildCredit(foot: Box, lines: Run[][]) {
-    lines.forEach((line, i) => {
-      let x = foot.x + Math.floor((foot.w - line.reduce((n, r) => n + stringWidth(r.text), 0)) / 2);
-      const y = foot.y + 2 + i * 10;
-      for (const { text, link } of line) {
-        const at = x, w = stringWidth(text);
-        x += w;
-        if (!link) this.root.add(new Paint(new Rect(at, y, w, 10), (gfx) => drawString(gfx, text, at, y, 0xff8a968e)));
-        else {
-          const r = new Rect(at, y - 1, w, 11);
-          this.root.add(new Press(r, (gfx, mx, my) => {
-            drawString(gfx, text, at, y, 0xff8fc7ff);
-            if (contains(r, mx, my)) gfx.fill(at, y + 8, w, 1, 0xff8fc7ff);
-          }, () => void window.open(link, '_blank', 'noopener'), link));
-        }
-      }
-    });
   }
 
   /** The search field, and under it the entries, or what was found. */

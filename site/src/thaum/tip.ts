@@ -1,5 +1,6 @@
 // What the box over an entry says. No browser.
 
+import { plainName } from '../book/words.ts';
 import type { Aspect, Book, Entry } from './model.ts';
 
 export interface Names {
@@ -28,6 +29,7 @@ const listed = (names: string[]) => names.slice(0, LISTED).join(', ') + (names.l
 /** The box's lines, for an entry seen from tab `here`. */
 export function describe(book: Book, e: Entry, here: number, names: Names): TipPart[] {
   const out: TipPart[] = [e.name];
+  if (e.about) out.push(`§7§o${plainName(e.about)}`);
   const tabName = (i: number) => book.tabs[i].name;
   if (e.tab !== here) out.push(`§7On the tab ${tabName(e.tab)}`);
   const others = (what: string, places: number[]) => {

@@ -24,6 +24,7 @@ import { leafAt, leavesOf, openAt, turned, type Body, type Leaf, type Page } fro
 import { tipOf } from './parts.ts';
 import { knownOf, recipePage } from './recipePage.ts';
 import type { ThaumScreen } from './screen.ts';
+import { textPage } from './textPage.ts';
 
 /** Room (GUI pixels) from which two pages show, the widest a page gets, and the tallest. */
 const PAIR = 340, PAGE_W = 236, BOOK_H = 320;
@@ -33,7 +34,8 @@ const PHONE_ZOOM = 1.6;
 /** What a page shows; a kind of page that is new here gets its drawing in this place. */
 function blocksOf(leaf: Leaf, env: PageEnv): Block[] {
   try {
-    return leaf.page ? recipePage(leaf.page, env) : openingPage(env);
+    if (!leaf.page) return openingPage(env);
+    return leaf.page.t === 'text' ? textPage(leaf.page, env) : recipePage(leaf.page, env);
   } catch (e) {
     console.error('Thaumonomicon page:', env.entry.key, leaf.number, e);
     return [text('This page can\'t be shown.', env)];
@@ -237,9 +239,10 @@ export class BookScreen extends Screen {
 
   private pageText(shown: Leaf[]): string {
     if (!this.body) return '';
-    const numbers = shown.map((l) => l.number).filter(Boolean);
-    if (!numbers.length) return '';
-    return `Page${numbers.length > 1 ? 's' : ''} ${numbers.join(' and ')} of ${this.body.pages.length}`;
+    const leaves = shown.filter((l) => l.number);
+    if (!leaves.length) return '';
+    const many = leaves.length > 1 || leaves[0].last;
+    return `Page${many ? 's' : ''} ${leaves.map((l) => (l.last ? `${l.number}-${l.last}` : l.number)).join(' and ')} of ${this.body.pages.length}`;
   }
 
   // ---------------------------------------------------------------- drawing

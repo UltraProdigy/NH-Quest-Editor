@@ -1,8 +1,10 @@
 // Turns the exporter's books/thaum/thaum.json into the site's Thaumonomicon: index.json (tabs and all the map, search
 // and hover box need), pages in chunks named by content, recipes.json (NEI recipe -> research), quests.json (quest ->
 // research, with the questbook given) and previews.json.
-// The game's page text and book art are in none of them: a text page is only marked, and an icon that is a book picture
-// becomes a mark the reader draws. Our own descriptions go in thaum-words.json (research key -> text).
+// The addons' texts are there when the export has them, with the notice of whose they are (NOTICE.txt); a text that is
+// Thaumcraft's or can't be shown is only marked with whose it is, and the texts' keys never are there. Nor is the book's
+// art: an icon that is a book picture becomes a mark the reader draws. Our own descriptions go in thaum-words.json
+// (research key -> text).
 // Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--quests <questbook.json>] [--summary]
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,7 +19,9 @@ import { questResearch } from './thaum-quests.ts';
 
 export const FORMAT = 'nh-quest-editor.thaumonomicon.v1';
 
-interface Page {
+/** `withheld`: whose text it is, or "unknown", when it can't be published. */
+interface Text { text?: string; by?: string; withheld?: string }
+interface Page extends Text {
   t: string;
   needs?: string;
   recipes?: (BookRecipe & { enchantment?: number })[];
@@ -32,6 +36,7 @@ interface Research {
   tab: number;
   at: [number, number];
   name: string;
+  about?: Text;
   icon?: { item: string; nbt?: string };
   iconTexture?: string;
   parents?: string[];
@@ -50,6 +55,9 @@ interface ThaumJson {
   thaumcraftVersion?: string;
   language?: string;
   pageText?: boolean;
+  sources?: Record<string, unknown>;
+  /** The names of the mods whose texts were withheld, by id. */
+  leftOut?: Record<string, string>;
   tabs: { key: string; name: string; bounds: number[] }[];
   research: Research[];
   enchantments: { id: number; name: string; maxLevel?: number; xp?: number; instability?: number; aspects?: Record<string, number>; components?: Ingredient[]; research?: string }[];
@@ -61,6 +69,9 @@ export interface Stats {
   tabs: number;
   research: number;
   pages: number;
+  /** Text pages and subtitles that are there, and those that are withheld. */
+  told: number;
+  untold: number;
   chunks: number;
   /** Per recipe type: how many there are, how many are NEI recipes, and why the others aren't. */
   recipes: Record<string, { all: number; matched: number; why: Record<string, string[]> }>;
@@ -80,15 +91,25 @@ function neiRecipes(dir: string, book: ThaumJson): NeiRecipes {
 export function buildThaum(src: string, out: string, neiDir: string, words: Record<string, string> = {}, questbook?: string): Stats {
   const book = JSON.parse(readFileSync(join(src, 'thaum.json'), 'utf8')) as ThaumJson;
   if (book.format !== 'nh-quest-editor.books.thaum.v1') throw new Error(`unknown Thaumonomicon format ${book.format}`);
-  if (book.pageText !== false) throw new Error('the export has page text, which the site must not have');
+  if (typeof book.pageText !== 'boolean') throw new Error('the export doesn\'t say whether it has page text');
+  const hasText = book.pageText;
+  const notice = join(src, 'NOTICE.txt');
+  if (hasText && !existsSync(notice)) throw new Error('the texts have no NOTICE.txt');
+  /** A text only with a mod that the export lists as allowing it. */
+  const textOf = (t: Text | undefined) => (hasText && t?.text?.trim() && t.by && !t.withheld && Object.hasOwn(book.sources ?? {}, t.by) ? t.text : undefined);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'pages'), { recursive: true });
-  const stats: Stats = { tabs: book.tabs.length, research: book.research.length, pages: 0, chunks: 0, recipes: {}, neiRecipes: 0, quests: null, warnings: [], files: {} };
+  const stats: Stats = { tabs: book.tabs.length, research: book.research.length, pages: 0, told: 0, untold: 0, chunks: 0, recipes: {}, neiRecipes: 0, quests: null, warnings: [], files: {} };
   const write = (name: string, data: unknown) => {
     const json = JSON.stringify(data);
     writeFileSync(join(out, name), json);
     stats.files[name] = Buffer.byteLength(json);
   };
+  if (hasText) {
+    const data = readFileSync(notice);
+    writeFileSync(join(out, 'NOTICE.txt'), data);
+    stats.files['NOTICE.txt'] = data.length;
+  }
 
   let nei: NeiRecipes | null = null;
   try {
@@ -118,7 +139,13 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   };
   const pageOf = (p: Page, key: string, page: number): Out => {
     switch (p.t) {
-      case 'text': return filled({ t: 'text', needs: p.needs });
+      case 'text': {
+        const text = textOf(p);
+        // An empty page in the game.
+        if (hasText && !p.text && !p.withheld) return { t: 'blank' };
+        stats[text ? 'told' : 'untold']++;
+        return filled({ t: 'text', needs: p.needs, text, out: text ? undefined : p.withheld });
+      }
       case 'arcane': case 'crucible': case 'infusion': case 'crafting':
         return { t: p.t, recipes: (p.recipes ?? []).map((r) => recipeOf(r, key, page)) };
       case 'smelting': return { t: p.t, recipes: [recipeOf({ type: 'smelting', in: p.in, out: p.out }, key, page)] };
@@ -184,11 +211,13 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
     chunks,
     tabs: book.tabs.map(({ key, name, bounds }) => ({ key, name, bounds })),
     aspects: book.aspects.map(({ tag, name, color, parts }) => filled({ tag, name, color, parts })),
+    ...(hasText ? { leftOut: book.leftOut ?? {} } : {}),
     research: sorted.map((r) => {
-      const origin = originOf(r);
+      const origin = originOf(r), about = textOf(origin.about);
+      if (origin === r && r.about) stats[about ? 'told' : 'untold']++;
       const { items, entities, aspects, kills } = r.triggers ?? {};
       return filled({
-        key: r.key, tab: r.tab, at: r.at, name: r.name,
+        key: r.key, tab: r.tab, at: r.at, name: r.name, about,
         icon: r.icon && keyOf(r.icon), mark: !r.icon && r.iconTexture ? 1 : undefined,
         parents: places(r, r.parents), hiddenParents: places(r, r.hiddenParents), siblings: places(r, r.siblings), flags: r.flags,
         complexity: r.complexity === 1 ? undefined : r.complexity, aspects: r.aspects, warp: r.warp, triggers: filled({ items: items && stacks(items), entities, aspects, kills }),
@@ -209,7 +238,7 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   }
   write('previews.json', {
     tabs: Object.fromEntries(book.tabs.map((t) => [t.key, plain(t.name)])),
-    research: Object.fromEntries(sorted.map((r) => [r.key, [plain(r.name), words[originOf(r).key] ?? '', book.tabs[r.tab].key]])),
+    research: Object.fromEntries(sorted.map((r) => [r.key, [plain(r.name), words[originOf(r).key] ?? plain(textOf(originOf(r).about) ?? ''), book.tabs[r.tab].key]])),
   });
   stats.warnings = [...new Set(stats.warnings)];
   // Last: a version with this file is one with a Thaumonomicon (move-versions.ts).
@@ -223,6 +252,7 @@ export function report(s: Stats): string {
   return [
     `**Thaumonomicon**: ${s.tabs} tabs, ${s.research} entries, ${s.pages} pages in ${s.chunks} chunks; ${sizes.length} files, ${kb(total)} ` +
       `(${sizes.filter(([n]) => !n.startsWith('pages/')).map(([n, b]) => `${n} ${kb(b)}`).join(', ')}, largest chunk ${kb(Math.max(0, ...sizes.filter(([n]) => n.startsWith('pages/')).map(([, b]) => b)))}).`,
+    `- ${s.told} text pages and subtitles, ${s.untold} more only marked`,
     `Its recipes among NEI's ${s.neiRecipes}:`,
     ...Object.entries(s.recipes).map(([type, r]) => `- ${type}: ${r.matched} of ${r.all} matched` +
       Object.entries(r.why).map(([why, at]) => `; ${why}: ${at.length}`).join('')),

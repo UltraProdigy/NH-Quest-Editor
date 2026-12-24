@@ -20,6 +20,8 @@ export interface Research {
   tab: number;
   at: [number, number];
   name: string;
+  /** Its subtitle, with the game's codes; none when it can't be shown. */
+  about?: string;
   icon?: string;
   /** The game's icon is a picture we don't have: draw a glyph. */
   mark?: 1;
@@ -74,6 +76,10 @@ export interface Book {
   entries: (Entry | null)[];
   byKey: Map<string, Entry>;
   aspects: Map<string, Aspect>;
+  /** Whether it has the addons' texts, and a notice of whose they are. */
+  texts: boolean;
+  /** The names of the mods whose texts can't be shown, by id. */
+  leftOut: Record<string, string>;
 }
 
 /** Gadomancy's auras stand in the registry with a language key for a name and no pages. */
@@ -128,7 +134,7 @@ const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 /** The book from its index. One that isn't an index throws; an entry that makes no sense is left out. */
 export function readBook(raw: unknown): Book {
-  const index = raw as { chunks?: unknown; tabs?: unknown; aspects?: unknown; research?: unknown } | null;
+  const index = raw as { chunks?: unknown; tabs?: unknown; aspects?: unknown; research?: unknown; leftOut?: Record<string, string> } | null;
   if (!index || !Array.isArray(index.tabs) || !index.tabs.length || !Array.isArray(index.research)) throw new Error('The Thaumonomicon\'s index is not readable.');
   const all = index.research as (Research | null)[];
   const tabs: Tab[] = (index.tabs as { key: string; name?: string }[]).map((t) => ({
@@ -157,19 +163,23 @@ export function readBook(raw: unknown): Book {
     const cols = t.entries.map((e) => e.col), rows = t.entries.map((e) => e.row);
     t.area = { x0: Math.min(...cols), y0: Math.min(...rows), x1: Math.max(...cols), y1: Math.max(...rows) };
   }
-  return { chunks: list(index.chunks), tabs, entries, byKey, aspects: new Map(list<Aspect>(index.aspects).map((a) => [a.tag, a])) };
+  return {
+    chunks: list(index.chunks), tabs, entries, byKey, aspects: new Map(list<Aspect>(index.aspects).map((a) => [a.tag, a])),
+    texts: !!index.leftOut, leftOut: { ...index.leftOut },
+  };
 }
 
 // ---------------------------------------------------------------- search
 
-/** The entries whose names hold every word asked for, on all tabs: names that start with it first. */
+/** The entries whose names, or else subtitles, hold every word asked for, on all tabs: names that start with it first. */
 export function searchBook(book: Book, query: string, limit = 80): Entry[] {
   const fit = fitOf(query);
   if (!fit) return [];
   const found: [number, Entry][] = [];
   for (const e of book.entries) {
-    const n = e && fit(e.plain);
-    if (e && n !== null) found.push([n, e]);
+    if (!e) continue;
+    const n = fit(e.plain) ?? (e.about && fit(plainName(e.about)) !== null ? 9 : null);
+    if (n !== null) found.push([n, e]);
   }
   return found.sort((a, b) => a[0] - b[0] || a[1].plain.localeCompare(b[1].plain)).slice(0, limit).map((f) => f[1]);
 }

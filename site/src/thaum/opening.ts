@@ -9,7 +9,7 @@ import { button, DIM, gap, heading, text, type Block } from '../book/leaf.ts';
 import { drawEntry } from './art.ts';
 import { aspectRows, link, type PageEnv } from './leaf.ts';
 import type { Entry } from './model.ts';
-import { childrenOf, entriesAt, missingText } from './pages.ts';
+import { childrenOf, entriesAt, piecesOf } from './pages.ts';
 import { MARKS } from './pictures.ts';
 
 /** Links listed before the rest waits for a click. */
@@ -52,12 +52,12 @@ function links(name: string, list: Entry[], env: PageEnv): Block[] {
 export function openingPage(env: PageEnv): Block[] {
   const { book, entry: e, body } = env;
   const out: Block[] = [head(env), gap(4)];
+  if (e.about) out.push(...piecesOf(e.about).flatMap((p) => ('text' in p ? [text(p.text, env, DIM)] : [])), gap(6));
   const from = e.from ? book.byKey.get(e.from) : undefined;
   if (from) out.push(link(from, env, 'Copied from'), gap(4));
   if (body?.words) out.push(text(body.words, env), gap(6));
   if (env.failed) out.push(text('Its pages could not load.', env), button('Try again', env, env.retry), gap(6));
   else if (!body) out.push(text('Loading its pages...', env, DIM), gap(6));
-  else if (missingText(body)) out.push(text(missingText(body), env, DIM), gap(6));
   out.push(...aspectRows(e, env));
   if (e.warp) {
     out.push({
