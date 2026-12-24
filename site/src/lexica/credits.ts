@@ -21,7 +21,7 @@ export function creditsOf(book: Book | null, entry: Entry | null, notice: string
       title: 'Category icons',
       lines: [[{ text: 'Lorc', link: 'https://game-icons.net' }, { text: 'of game-icons.net, coloured by Vazkii:' }, { text: 'CC BY 3.0', link: 'https://creativecommons.org/licenses/by/3.0/' }]],
     }] : []),
-    ...(addons.length ? [{ title: 'Texts and pictures of addons, changed in the same way', lines: addons.map(sourceLine) }] : []),
+    ...(addons.length ? [{ title: 'Texts and pictures of addons', lines: [...addons.map(sourceLine), [{ text: 'Changed in the same way.' }]] }] : []),
     end,
   ];
 }
