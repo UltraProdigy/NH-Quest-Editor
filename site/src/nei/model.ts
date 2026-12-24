@@ -288,6 +288,9 @@ export type NeiIndexShard = Record<
 
 export const INDEX_SHARDS = 256;
 
+/** The key an item's recipes are indexed under: without its NBT, but for aspects, which are one item told apart by it. */
+export const plainIndexKey = (key: string) => (key.startsWith('aspectrecipeindex:aspect@0#') ? key : key.replace(/#.*$/, ''));
+
 /** FNV-1a hash of a key, to pick its index shard. */
 export function shardOf(key: string): number {
   let h = 0x811c9dc5;

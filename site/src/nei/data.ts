@@ -10,7 +10,7 @@ import type {
   NeiItems, NeiHandlers, NeiHandler, NeiRecipe, NeiRecipeChunk, NeiIndexShard, Slot, SlotObj, NeiList, NeiTooltips, MobPreview,
   TooltipAnim,
 } from './model.ts';
-import { ICON_CELLS, shardOf } from './model.ts';
+import { ICON_CELLS, plainIndexKey, shardOf } from './model.ts';
 
 const DIR = 'nei/';
 
@@ -197,7 +197,7 @@ export const nbtSpeciesOf = { get: (_key: string): string | undefined => undefin
  */
 function indexKey(key: string): string {
   const species = speciesByKey.get(key) ?? (key.includes('#') ? nbtSpeciesOf.get(key) : undefined);
-  return species ? `species:${species}` : baseKey(key);
+  return species ? `species:${species}` : plainIndexKey(key);
 }
 
 /**

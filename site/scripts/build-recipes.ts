@@ -34,7 +34,7 @@ import type {
   NeiItems, NeiHandler, NeiRecipeChunk, NeiIndexShard, Slot, SlotObj, NeiRecipe, GtLayout, MobPreview, TooltipAnim,
 } from '../src/nei/model.ts';
 import { standardLines } from '../src/nei/text.ts';
-import { ICON_CELLS, INDEX_SHARDS, shardOf } from '../src/nei/model.ts';
+import { ICON_CELLS, INDEX_SHARDS, plainIndexKey, shardOf } from '../src/nei/model.ts';
 import { gtLookup, type GtLookupExport } from './gtLookup.ts';
 
 const args = process.argv.slice(2);
@@ -242,7 +242,7 @@ const baseKey = (key: string) => key.replace(/#.*$/, '');
 /** The key recipes are indexed under: Forestry individuals by species, everything else without its NBT. */
 const indexKey = (key: string) => {
   const species = speciesOf.get(key);
-  return species ? `species:${species}` : baseKey(key);
+  return species ? `species:${species}` : plainIndexKey(key);
 };
 
 // Slots are collected with item keys first and numbered once every item is known.

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { standardLines } from '../src/nei/text.ts';
-import { shardOf, INDEX_SHARDS } from '../src/nei/model.ts';
+import { plainIndexKey, shardOf, INDEX_SHARDS } from '../src/nei/model.ts';
 import { gtLookup, nbtFluid, canonicalNbt } from './gtLookup.ts';
 
 test('standard GT description lines match what GregTech draws', () => {
@@ -20,6 +20,11 @@ test('index shards are stable and in range', () => {
     const s = shardOf(k);
     assert.ok(s >= 0 && s < INDEX_SHARDS && Number.isInteger(s));
   }
+});
+
+test('recipes are indexed without NBT, aspects each by themselves', () => {
+  assert.equal(plainIndexKey('Thaumcraft:WandCasting@9#0123abcd'), 'Thaumcraft:WandCasting@9');
+  assert.equal(plainIndexKey('aspectrecipeindex:aspect@0#155631c2'), 'aspectrecipeindex:aspect@0#155631c2');
 });
 
 test('GT lookups follow unification, familiar prefixes, fluids and ore stones', () => {
