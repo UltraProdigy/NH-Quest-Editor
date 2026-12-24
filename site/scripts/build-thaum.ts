@@ -214,7 +214,7 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
     ...(hasText ? { leftOut: book.leftOut ?? {} } : {}),
     research: sorted.map((r) => {
       const origin = originOf(r), about = textOf(origin.about);
-      if (origin === r && r.about) stats[about ? 'told' : 'untold']++;
+      if (origin === r && r.about && (about || r.about.withheld || !hasText)) stats[about ? 'told' : 'untold']++;
       const { items, entities, aspects, kills } = r.triggers ?? {};
       return filled({
         key: r.key, tab: r.tab, at: r.at, name: r.name, about,
