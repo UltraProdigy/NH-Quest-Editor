@@ -124,8 +124,6 @@ const MAPS = {
   bigEye: ['....sssss....', '..sswwwwwss..', '.swwwPPPwwws.', 'swwwPpkpPwwws', 'swwwPkkkPwwws', 'swwwPpkpPwwws', '.swwwPPPwwws.', '..sswwwwwss..', '....sssss....'],
   arch: ['..ssssssssss..', '.sSSSSSSSSSSs.', ...Array.from({ length: 12 }, () => 'sSs........sSs'), 'ssss......ssss'],
   maze: ['nnnnnnnnnnnnnn', 'nTTTTTTTTTTTTn', 'nTkkkkTkkkkkTn', 'nTkTTTTTTTTkTn', 'nTkTkkkkkTkkTn', 'nTkTkTTTkTTkTn', 'nTTTkTpTkkTkTn', 'nTkTkTTTTTTkTn', 'nTkTkkkkkkTkTn', 'nTkTTTTTTTTkTn', 'nTkkkkkTkkkkTn', 'nTTTTTTTTTTTTn', 'nnnnnnnnnnnnnn'],
-  hide: ['NNN.......NNN', '.NNNNNNNNNNN.', '.NNNCNNNCNNN.', '..NNCCNCCNN..', '..NNCNCNCNN..', '..NNCNNNCNN..', '..NNCNNNCNN..', '..NNNNNNNNN..', '.NNNNNNNNNNN.', 'NNN..NNN..NNN', 'NN...NNN...NN', '......N......'],
-  villager: ['hhhhhhhhhh', 'hhhhhhhhhh', 'hhhhhhhhhh', 'hnnnnnnnnh', 'hwGhhhhGwh', 'hhhhHHhhhh', 'hhhhHHhhhh', 'hhnnHHnnhh', 'hhhhHHhhhh', '.hhhhhhhh.'],
   golem: ['..ssssss..', '..sPssPs..', '..ssssss..', 'ssssssssss', 's.ssPPss.s', 's.sPkkPs.s', 's.ssPPss.s', 's.ssssss.s', '..ss..ss..', '..ss..ss..', '.sss..sss.'],
   bigHeart: ['..www...www..', '.wSSSw.wSSSw.', 'wSwwSSwSSSSSw', 'wSwSSSSSSSSSw', 'wSSSSSSSSSSSw', '.wSSSSSSSSSw.', '..wSSSSSSSw..', '...wSSSSSw...', '....wSSSw....', '.....wSw.....', '......w......'],
   figure: ['..hhhh..', '..hhhh..', '..hhhh..', '...hh...', '.hhhhhh.', 'hhhhhhhh', 'h.hhhh.h', 'h.hhhh.h', 'h.hhhh.h', '..hhhh..', '..h..h..', '..h..h..', '.hh..hh.'],

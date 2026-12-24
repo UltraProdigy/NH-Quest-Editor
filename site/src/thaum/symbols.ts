@@ -74,6 +74,9 @@ const DRAWN: Record<string, Layer[]> = {
   // ---- Thaumaturgy, Alchemy
   VAMPBAT: [['focus', 3, 6, 'BR br CM'], ['bat', 1, 1, 'sP']],
   'salisarcana:FOCUS_DISENCHANTING': [['focus', 0, 6, 'Bs bK CS'], ['spark', 10, 7, 'YP'], ['spark', 13, 3, 'YP'], ['spark', 8, 1, 'YP']],
+  // These two and the golem's shield name items the site hasn't got.
+  'salisarcana:REPLACEWANDCAPS': [['wand', 1, 0, 'ns NS'], ['arrow', 9, 10, 'wG']],
+  'salisarcana:REPLACEWANDCORE': [['wand', 1, 0, 'ys YS np NP'], ['arrow', 9, 10, 'wG']],
   ENTROPICPROCESSING: cauldron(['shards', 5, 1]),
   ALCHEMICALMANUFACTURE: MAKING,
   ALCHEMICALDUPLICATION: DOUBLING,
@@ -150,6 +153,7 @@ const DRAWN: Record<string, Layer[]> = {
   'GADOMANCY.GROWING_ATTACK': [['node', 7, 8], ['sword7', 9, 0]],
   'GADOMANCY.GROWING_GROWTH': [['node', 7, 8], ['sprout7', 9, 0]],
   'GADOMANCY.AURA_EFFECTS': [['jar', 4, 5], ['spark', 1, 1, 'YP'], ['spark', 7, 0, 'YP'], ['spark', 12, 2, 'YP']],
+  'GADOMANCY.GOLEMRUNICSHIELD': [['halo', 8, 8], ['golem', 3, 2]],
   'GADOMANCY.PSEUDO.INFUSIONENCHANTMENT': INFUSION_ENCHANTMENT,
   // ---- Tainted Magic
   INSCRIPTIONTAINT: inscription('drop7'),
@@ -236,6 +240,7 @@ export function symbolOf(e: Pick<Entry, 'key' | 'plain' | 'icon'>): { name: stri
   return {
     name, paint() {
       const s = new Sheet(16, 16);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) s.sign(GLYPHS[name], 2 + dx, 2 + dy, 0x1a1018);
       s.sign(GLYPHS[name], 2, 2, 0xe8d6a8, 0xc89b3e);
       return s;
     },

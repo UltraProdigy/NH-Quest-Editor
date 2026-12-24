@@ -23,7 +23,7 @@ export interface BookLayout {
   ribbon: Box;
 }
 
-/** Room from which two leaves show, the widest a leaf gets, and the tallest the book. */
+/** Room from which two leaves show, the widest a leaf gets, and the tallest the book, but in a tall window. */
 const PAIR = 380, LEAF_W = 254, BOOK_H = 336;
 const PLATE_H = 22;
 
@@ -32,7 +32,7 @@ export function bookLayout(W: number, H: number, { phone, alone, zoom }: { phone
   const fit = phone ? SMALL : WIDE, side = phone ? 2 : 10, over = phone ? 2 : 8, below = phone ? 2 : 11;
   const { cover, stack, edge, gutter } = fit;
   const room = W - side * 2, two = !phone && room >= PAIR && !alone;
-  const w = Math.min(room, two ? (LEAF_W + cover + stack) * 2 : Math.round(LEAF_W * zoom) + cover * 2 + stack), h = Math.min(H - over - below, phone ? H : BOOK_H);
+  const w = Math.min(room, two ? (LEAF_W + cover + stack) * 2 : Math.round(LEAF_W * zoom) + cover * 2 + stack), h = Math.min(H - over - below, phone ? H : Math.max(BOOK_H, Math.round(H * 0.55)));
   const frame = { x: Math.floor((W - w) / 2), y: over + Math.floor((H - over - below - h) / 2), w, h }, split = two ? Math.floor(w / 2) : 0;
   const leaves = leavesIn(w, h, split, fit).map((b) => ({ ...b, x: b.x + frame.x, y: b.y + frame.y }));
   const foot = phone ? 22 : 15, claspSize = phone ? 21 : 17;

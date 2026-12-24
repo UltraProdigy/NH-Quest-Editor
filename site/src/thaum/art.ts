@@ -136,10 +136,11 @@ export function drawSky(gfx: Gfx, key: string, x: number, y: number, w: number, 
 
 /** The box at the mouse, on dark hide. */
 export function drawHideTip(gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number, w: number, h: number) {
-  const k = tipScale();
+  // The game's dark grey can't be read on it.
+  const k = tipScale(), said = lines.map((l) => (typeof l === 'string' ? l.replaceAll('§8', '§7') : l));
   gfx.push();
   gfx.scale(k);
-  drawHoveringText(gfx, lines, mx / k, my / k, w / k, h / k, -1, (x, y, bw, bh) => lay(gfx, `tip ${Math.ceil(bw)} ${Math.ceil(bh)}`, Math.round(x), Math.round(y), () => tipBox(Math.ceil(bw), Math.ceil(bh))));
+  drawHoveringText(gfx, said,mx / k, my / k, w / k, h / k, -1, (x, y, bw, bh) => lay(gfx, `tip ${Math.ceil(bw)} ${Math.ceil(bh)}`, Math.round(x), Math.round(y), () => tipBox(Math.ceil(bw), Math.ceil(bh))));
   gfx.pop();
 }
 
@@ -152,6 +153,8 @@ export interface Look {
 }
 
 const grounds = new Map<string, 'dark' | 'light'>();
+/** Pale items, which paper swallows. */
+const pale = new Set<string>();
 /** The ground an item stands out from most; until its icon has loaded the dark one. */
 function groundOf(key: string): 'dark' | 'light' {
   const known = grounds.get(key);
@@ -160,7 +163,9 @@ function groundOf(key: string): 'dark' | 'light' {
   try {
     const px = iconPixels(key);
     if (!px) return ground;
-    if (standsOut(px, VELLUM).much > standsOut(px, ENAMEL).much * 1.25) ground = 'light';
+    const onLight = standsOut(px, VELLUM).much, onDark = standsOut(px, ENAMEL).much;
+    if (onLight > onDark * 1.25) ground = 'light';
+    else if (onLight < onDark * 0.45) pale.add(key);
   } catch (e) {
     console.warn('Thaumonomicon icon:', key, e);
   }
@@ -192,6 +197,8 @@ export function drawEntry(gfx: Gfx, book: Book, e: Entry, x: number, y: number, 
 export function drawIcon(gfx: Gfx, book: Book, e: Entry, x: number, y: number, size: number, ink = false) {
   const icon = itemOf(e);
   if (icon && !itemsReady) return;
+  const item = ink ? shownItem(e) : null;
+  if (item && groundOf(item) === 'dark' && pale.has(item)) patch(gfx, x, y, size, ENAMEL);
   if (icon && !hasInkCount(icon) && drawEntryItem(gfx, icon, e.plain, x, y, size, { lightTile() {}, ground: ENAMEL, draw: drawItem })) return;
   if (hasInkCount(e.icon)) return drawPicture(gfx, QUILL, x + size / 8, y + size / 8, size * 0.75, ink ? INK.text : 0xfff3ead2, ink ? accentOf(book.tabs[e.tab].key) : paleOf(book.tabs[e.tab].key));
   const { name, paint } = symbolOf(e);
@@ -205,11 +212,12 @@ export function drawIcon(gfx: Gfx, book: Book, e: Entry, x: number, y: number, s
 /** An entry's icon on its dark name plate; a dark item lies on a bit of vellum. */
 export function drawPlateIcon(gfx: Gfx, book: Book, e: Entry, x: number, y: number) {
   const item = shownItem(e);
-  if (item && groundOf(item) === 'light') {
-    gfx.fill(x - 1, y, 14, 12, (0xff000000 | VELLUM) >>> 0);
-    gfx.fill(x, y - 1, 12, 14, (0xff000000 | VELLUM) >>> 0);
-  }
+  if (item && groundOf(item) === 'light') patch(gfx, x, y, 12, VELLUM);
   drawIcon(gfx, book, e, x, y, 12);
+}
+function patch(gfx: Gfx, x: number, y: number, size: number, color: number) {
+  gfx.fill(x - 1, y, size + 2, size, (0xff000000 | color) >>> 0);
+  gfx.fill(x, y - 1, size, size + 2, (0xff000000 | color) >>> 0);
 }
 
 /** A thread between two entries' middles: gold, or silver stitches for a hidden parent. */
