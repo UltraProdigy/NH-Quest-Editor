@@ -228,6 +228,8 @@ test('quest manifests: the newer run wins for a key both have', () => {
 const NEWER = 'daily-2026-12-19+901';
 const prodOf = (assets: Asset[], fullTag = DAILY, markers = {}): Published => ({ release: 'game-data', assets, fullTag, markers });
 const devOf = (assets: Asset[], markers = {}, fullTag = ''): Published => ({ release: 'dev-game-data', assets, fullTag, markers });
+/** A saved version's, which doesn't keep dev's data and items. */
+const savedOf = (p: Published): Published => ({ ...p, release: 'dev-game-data-2.9.3' });
 const where = (sel: ReturnType<typeof selectWithDev>) =>
   Object.fromEntries(Object.entries(sel!.stages).map(([k, v]) => [k, `${v.release ?? 'prod'} ${v.from}`]));
 
@@ -242,7 +244,7 @@ test('dev: without a dev release, or with an older one, the selection and cache 
   const r = full(30);
   const prod = selectStages(r, DAILY, {});
   assert.deepEqual(selectWithDev(prodOf(r), null), prod);
-  const older = selectWithDev(prodOf(r), devOf([...full(0), ...partial('data', 10)], { data: marker(['data']) }, DAILY))!;
+  const older = selectWithDev(prodOf(r), savedOf(devOf([...full(0), ...partial('data', 10)], { data: marker(['data']) }, DAILY)))!;
   assert.deepEqual([older.key, older.recipesKey, older.mixed], [prod.key, prod.recipesKey, false]);
   assert.equal(selectWithDev(null, null), null);
 });
@@ -253,11 +255,25 @@ test('dev: a newer stage alone in the dev release is used, the rest stays produc
   assert.equal(describe('game-data', sel).data.release, 'dev-game-data');
   assert.equal(describe('game-data', sel).items.release, 'game-data');
   // From an older build than production's it isn't, and neither is one that isn't complete.
-  const old = selectWithDev(prodOf(full(0)), devOf(partial('data', 30), { data: marker(['data'], 'daily-2026-12-17+890') }))!;
+  const old = selectWithDev(prodOf(full(0)), savedOf(devOf(partial('data', 30), { data: marker(['data'], 'daily-2026-12-17+890') })))!;
   assert.equal(where(old).data, 'prod full');
   assert.match(old.notes.join(), /older than/);
   const { files: _files, ...bare } = marker(['data']);
   assert.equal(where(selectWithDev(prodOf(full(0)), devOf(partial('data', 30), { data: bare }))).data, 'prod full');
+});
+
+test('dev: the newest daily\'s data and items stay dev\'s when production\'s are newer, while they are whole', () => {
+  const assets = [...partial('data', 0), ...partial('items', 5), ...partial('quests', 5)];
+  const old = 'daily-2026-12-17+890';
+  const m = { data: marker(['data'], old), items: marker(['items'], old), quests: marker(['quests'], old) };
+  const prod = prodOf(full(60));
+  const sel = selectWithDev(prod, devOf(assets, m))!;
+  assert.deepEqual(where(sel), { data: 'dev-game-data partial', items: 'dev-game-data partial', quests: 'prod full' });
+  assert.equal(sel.tag, old);
+  assert.deepEqual(where(selectWithDev(prod, savedOf(devOf(assets, m)))), { data: 'prod full', items: 'prod full', quests: 'prod full' });
+  // Missing a file, or with a marker that can't be read.
+  assert.equal(where(selectWithDev(prod, devOf(assets.filter((a) => a.name !== STAGE_ASSETS.data[0]), m))).data, 'prod full');
+  assert.equal(where(selectWithDev(prod, devOf(assets, { ...m, items: null }))).items, 'prod full');
 });
 
 test('dev: the newest of both releases\' full and partial publishes wins, stage by stage', () => {

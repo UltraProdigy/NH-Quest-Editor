@@ -22,6 +22,8 @@ export const STAGE_ASSETS: Record<string, string[]> = {
   'books.thaum': ['books.thaum.tar.gz'],
   'books.lexica': ['books.lexica.tar.gz'],
 };
+/** Stages dev takes from dev-game-data even when production's are newer, as only dev's exporter names the aspects. Empty this at the port to master. */
+const DEV_KEEPS = ['data', 'items'];
 /** The release with a saved version's export, or with the newest daily's. */
 export const releaseName = (version = '') => (version ? `game-data-${version}` : 'game-data');
 /** Where a run publishes: production's own release only from master. */
@@ -127,6 +129,7 @@ export function selectStages(
 /** The partial publishes that can be used beside the full export of fullTag, published at fullAt. */
 function partialStages(
   assets: Asset[], fullTag: string, fullAt: number, markers: Record<string, Marker | null>, stageAssets: Record<string, string[]>, notes: string[],
+  keep: string[] = [],
 ): Record<string, Source> {
   const byName = new Map(assets.map((a) => [a.name, a]));
   const stages: Record<string, Source> = {};
@@ -137,7 +140,7 @@ function partialStages(
     const m = markers[stage];
     const files = names.map((n) => byName.get(n));
     const build = m?.build ?? '';
-    const problem = buildProblem(build, fullTag, inFull);
+    const problem = buildProblem(build, fullTag, inFull && !keep.includes(stage));
     if (!m || !Array.isArray(m.stages) || !m.stages.includes(stage.split('.')[0])) {
       notes.push(`${stage}: ${marker.name} is unreadable or doesn't list ${stage}; skipped.`);
     } else if (!files.every(Boolean)) {
@@ -184,25 +187,28 @@ const hasFull = (assets: Asset[]) => assets.some((a) => FULL_ASSETS.includes(a.n
 
 /**
  * The stages for a dev build: the dev release's where they are newer than production's or production
- * has none, else production's. The dev release may hold only partial publishes. Null without a full export in either.
+ * has none, else production's; the newest daily's DEV_KEEPS however old. The dev release may hold only partial publishes.
+ * Null without a full export in either.
  */
 export function selectWithDev(prod: Published | null, dev: Published | null, stageAssets: Record<string, string[]> = STAGE_ASSETS): Selection | null {
   const base = prod && selectStages(prod.assets, prod.fullTag, prod.markers, stageAssets);
   if (!dev || (!prod && !hasFull(dev.assets))) return base;
   const notes: string[] = [];
+  const keep = dev.release === publishName(releaseName(), false) ? DEV_KEEPS : [];
   let own: Record<string, Source>;
   if (hasFull(dev.assets)) {
     const sel = selectStages(dev.assets, dev.fullTag, dev.markers, stageAssets);
     own = sel.stages;
     notes.push(...sel.notes);
   } else {
-    own = partialStages(dev.assets, prod!.fullTag, -Infinity, dev.markers, stageAssets, notes);
+    own = partialStages(dev.assets, prod!.fullTag, -Infinity, dev.markers, stageAssets, notes, keep);
   }
   const stages = { ...base?.stages };
   for (const [stage, s] of Object.entries(own)) {
     const p = stages[stage];
-    if (p && Date.parse(s.published) <= Date.parse(p.published)) continue;
-    const problem = prod && buildProblem(s.build, p?.build ?? prod.fullTag, IN_FULL.includes(stage));
+    const kept = keep.includes(stage);
+    if (p && !kept && Date.parse(s.published) <= Date.parse(p.published)) continue;
+    const problem = prod && buildProblem(s.build, p?.build ?? prod.fullTag, IN_FULL.includes(stage) && !kept);
     if (problem) notes.push(`${stage}: ${dev.release}'s is not used: ${problem}.`);
     else stages[stage] = { ...s, release: dev.release };
   }
