@@ -1,0 +1,558 @@
+package dev.gtnhplanner.calcoracle.structures;
+
+import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.ModContainer;
+import dev.gtnhplanner.calcoracle.GtnhCalcOracleMod;
+import dev.gtnhplanner.calcoracle.books.BookFiles;
+import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderBlocks;
+import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.TextureMap;
+import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
+import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
+import net.minecraft.client.resources.data.AnimationMetadataSection;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.IIcon;
+import net.minecraft.world.World;
+import net.minecraftforge.client.ForgeHooksClient;
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
+
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+import javax.imageio.ImageIO;
+
+/**
+ * Captures each block as the game tessellates it, in place (neighbours as built, every face drawn, no smooth light),
+ * through GTNHLib's capturing tessellator; tile entity renderers through GL feedback, shape only. Sprites come from the
+ * block atlas, frames and timing from the sprite; the art of KEPT_OUT mods and of unknown files only as a mean colour.
+ * Runs on the client thread.
+ */
+final class Geometry {
+
+    private static final float FEEDBACK_RANGE = 8f;
+    private static final int FEEDBACK_SIZE = 1024;
+    private static final float[] SHADE = { 0.5f, 1f, 0.8f, 0.8f, 0.6f, 0.6f };
+
+    final MeshFiles.Shared shared = new MeshFiles.Shared();
+    private final Map<String, MeshFiles.Mesh> meshes = new HashMap<String, MeshFiles.Mesh>();
+    private final Map<TextureAtlasSprite, String> spriteIds = new IdentityHashMap<TextureAtlasSprite, String>();
+
+    private Method startCapturing, stopCapturing, clearQuads, getX, getY, getZ, getU, getV, getColor;
+    private int atlasTexture, atlasW, atlasH, fbo;
+    private Object[] grid;
+    private int gridW;
+    private Map<String, Set<String>> filesByPath;
+    private Map<Long, String> keptArt;
+    private FloatBuffer feedback;
+    private boolean feedbackBroken;
+
+    final Map<String, Integer> missing = new TreeMap<String, Integer>();
+    final Map<String, Integer> failures = new TreeMap<String, Integer>();
+    final Map<String, Integer> withheld = new TreeMap<String, Integer>();
+    int captured, tesrShapes, tesrNothing, clamped, noSprite;
+
+    /** Throws when GTNHLib's capturing tessellator or the block atlas can't be read. */
+    void setUp() throws Exception {
+        try {
+            Class<?> manager = Class.forName("com.gtnewhorizon.gtnhlib.client.renderer.TessellatorManager");
+            startCapturing = manager.getMethod("startCapturingAndGet");
+            stopCapturing = manager.getMethod("stopCapturingToPooledQuads");
+            clearQuads = startCapturing.getReturnType().getMethod("clearQuads");
+            Class<?> quad = Class.forName("com.gtnewhorizon.gtnhlib.client.renderer.cel.model.quad.ModelQuadView");
+            getX = quad.getMethod("getX", int.class);
+            getY = quad.getMethod("getY", int.class);
+            getZ = quad.getMethod("getZ", int.class);
+            getU = quad.getMethod("getTexU", int.class);
+            getV = quad.getMethod("getTexV", int.class);
+            getColor = quad.getMethod("getColor", int.class);
+        } catch (ClassNotFoundException | NoSuchMethodException e) {
+            throw new StructureFiles.Problem("GTNHLib's capturing tessellator isn't what the exporter knows: " + e.getMessage());
+        }
+        TextureMap map = Minecraft.getMinecraft().getTextureMapBlocks();
+        atlasTexture = map.getGlTextureId();
+        int was = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, atlasTexture);
+        atlasW = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+        atlasH = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, was);
+        if (atlasW <= 0 || atlasH <= 0) throw new StructureFiles.Problem("the block atlas has no size");
+        index(sprites(map));
+        filesByPath = blockTextureFiles();
+        keptArt = keptArt();
+        GtnhCalcOracleMod.LOG.info("Structures geometry: block atlas {}x{}, {} texture files known, {} pictures of art kept out.",
+            Integer.valueOf(atlasW), Integer.valueOf(atlasH), Integer.valueOf(filesByPath.size()), Integer.valueOf(keptArt.size()));
+    }
+
+    void tearDown() {
+        if (fbo != 0) {
+            try {
+                GL30.glDeleteFramebuffers(fbo);
+            } catch (Throwable ignored) {
+                // gone with the game
+            }
+            fbo = 0;
+        }
+    }
+
+    MeshFiles.Mesh mesh(String id) {
+        return meshes.get(id);
+    }
+
+    /** The block at x, y, z as drawn there; a box in its colour when nothing is drawn. Returns the mesh id. */
+    String capture(World world, int x, int y, int z) {
+        Block block = world.getBlock(x, y, z);
+        int meta = world.getBlockMetadata(x, y, z);
+        List<MeshFiles.Quad> quads = new ArrayList<MeshFiles.Quad>();
+        Minecraft mc = Minecraft.getMinecraft();
+        int ao = mc.gameSettings.ambientOcclusion;
+        mc.gameSettings.ambientOcclusion = 0;
+        try {
+            RenderBlocks rb = new RenderBlocks(world);
+            rb.renderAllFaces = true;
+            for (int pass = 0; pass < 2; pass++) {
+                if (!block.canRenderInPass(pass)) continue;
+                ForgeHooksClient.setRenderPass(pass);
+                Tessellator t = (Tessellator) startCapturing.invoke(null);
+                List<?> got;
+                try {
+                    t.setTranslation(0, 0, 0);
+                    t.startDrawingQuads();
+                    rb.renderBlockByRenderType(block, x, y, z);
+                } finally {
+                    got = (List<?>) stopCapturing.invoke(null);
+                }
+                try {
+                    for (Object q : got) quads.add(quad(q, x, y, z, pass));
+                } finally {
+                    clearQuads.invoke(t);
+                }
+            }
+        } catch (Throwable t) {
+            count(failures, StructureExporter.reason(t));
+        } finally {
+            ForgeHooksClient.setRenderPass(-1);
+            mc.gameSettings.ambientOcclusion = ao;
+        }
+        TileEntity te = world.getTileEntity(x, y, z);
+        if (te != null && TileEntityRendererDispatcher.instance.hasSpecialRenderer(te)) {
+            List<MeshFiles.Quad> more = feedback(te, colour(block, meta));
+            if (more.isEmpty()) tesrNothing++;
+            else tesrShapes++;
+            quads.addAll(more);
+        }
+        if (quads.isEmpty()) {
+            count(missing, BookFiles.itemKey(String.valueOf(Block.blockRegistry.getNameForObject(block)), meta));
+            quads = box(colour(block, meta));
+        } else {
+            captured++;
+        }
+        return register(new MeshFiles.Mesh(quads));
+    }
+
+    private String register(MeshFiles.Mesh m) {
+        for (MeshFiles.Quad q : m.quads) if (q.clamped) clamped++;
+        if (!meshes.containsKey(m.id)) meshes.put(m.id, m);
+        return m.id;
+    }
+
+    private MeshFiles.Quad quad(Object q, int x, int y, int z, int pass) throws Exception {
+        float[] xyz = new float[12], uv = new float[8];
+        int[] rgba = new int[4];
+        float cu = 0, cv = 0;
+        for (int i = 0; i < 4; i++) {
+            Integer v = Integer.valueOf(i);
+            xyz[i * 3] = ((Float) getX.invoke(q, v)).floatValue() - x;
+            xyz[i * 3 + 1] = ((Float) getY.invoke(q, v)).floatValue() - y;
+            xyz[i * 3 + 2] = ((Float) getZ.invoke(q, v)).floatValue() - z;
+            uv[i * 2] = ((Float) getU.invoke(q, v)).floatValue() * atlasW;
+            uv[i * 2 + 1] = ((Float) getV.invoke(q, v)).floatValue() * atlasH;
+            cu += uv[i * 2] / 4;
+            cv += uv[i * 2 + 1] / 4;
+            int c = ((Integer) getColor.invoke(q, v)).intValue();
+            // The tessellator keeps colour as bytes r, g, b, a in memory order.
+            rgba[i] = (c & 255) << 24 | ((c >> 8) & 255) << 16 | ((c >> 16) & 255) << 8 | (c >>> 24);
+        }
+        TextureAtlasSprite s = spriteAt(cu, cv);
+        String id = null;
+        if (s != null) {
+            id = spriteId(s);
+            for (int i = 0; i < 4; i++) {
+                uv[i * 2] = (uv[i * 2] - s.getOriginX()) / s.getIconWidth();
+                uv[i * 2 + 1] = (uv[i * 2 + 1] - s.getOriginY()) / s.getIconHeight();
+            }
+        } else {
+            noSprite++;
+            java.util.Arrays.fill(uv, 0f);
+        }
+        return new MeshFiles.Quad(xyz, uv, rgba, id, pass);
+    }
+
+    // ------------------------------------------------------------------------------------- tile entity renderers
+
+    /** The renderer's shapes through GL feedback, in the block's colour times what the renderer set; empty when it gives none. */
+    private List<MeshFiles.Quad> feedback(TileEntity te, int tint) {
+        List<MeshFiles.Quad> out = new ArrayList<MeshFiles.Quad>();
+        if (feedbackBroken) return out;
+        TileEntityRendererDispatcher d = TileEntityRendererDispatcher.instance;
+        TileEntitySpecialRenderer r = d.getSpecialRenderer(te);
+        if (r == null) return out;
+        if (d.field_147553_e == null) d.field_147553_e = Minecraft.getMinecraft().getTextureManager();
+        if (feedback == null) feedback = BufferUtils.createFloatBuffer(1 << 21);
+        feedback.clear();
+        IntBuffer viewport = BufferUtils.createIntBuffer(16);
+        GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
+        int n = 0;
+        GL11.glMatrixMode(GL11.GL_PROJECTION);
+        GL11.glPushMatrix();
+        GL11.glLoadIdentity();
+        GL11.glOrtho(-FEEDBACK_RANGE, FEEDBACK_RANGE, -FEEDBACK_RANGE, FEEDBACK_RANGE, -FEEDBACK_RANGE, FEEDBACK_RANGE);
+        GL11.glMatrixMode(GL11.GL_MODELVIEW);
+        GL11.glPushMatrix();
+        GL11.glLoadIdentity();
+        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        try {
+            GL11.glViewport(0, 0, FEEDBACK_SIZE, FEEDBACK_SIZE);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            GL11.glFeedbackBuffer(GL11.GL_3D_COLOR_TEXTURE, feedback);
+            GL11.glRenderMode(GL11.GL_FEEDBACK);
+            try {
+                r.renderTileEntityAt(te, 0, 0, 0, 0f);
+            } finally {
+                n = GL11.glRenderMode(GL11.GL_RENDER);
+            }
+        } catch (Throwable t) {
+            count(failures, "renderer: " + StructureExporter.reason(t));
+        } finally {
+            GL11.glPopAttrib();
+            GL11.glMatrixMode(GL11.GL_PROJECTION);
+            GL11.glPopMatrix();
+            GL11.glMatrixMode(GL11.GL_MODELVIEW);
+            GL11.glPopMatrix();
+            GL11.glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
+            while (GL11.glGetError() != GL11.GL_NO_ERROR) {
+                // left by the renderer or by feedback mode; cleared so the game's own checks don't see them
+            }
+        }
+        if (n < 0) count(failures, "renderer: more than the feedback buffer holds");
+        if (n <= 0) return out;
+        float[] v = new float[n];
+        feedback.position(0);
+        feedback.get(v, 0, Math.min(n, feedback.remaining()));
+        int i = 0;
+        while (i < n) {
+            int token = (int) v[i++];
+            if (token == GL11.GL_POLYGON_TOKEN) {
+                int count = (int) v[i++];
+                float[][] corners = new float[count][];
+                for (int k = 0; k < count && i + 11 <= n; k++, i += 11) corners[k] = java.util.Arrays.copyOfRange(v, i, i + 11);
+                if (corners.length > 0 && corners[count - 1] == null) break;
+                for (int k = 1; k + 1 < count; k += 2) {
+                    int last = k + 2 < count ? k + 2 : k + 1;
+                    out.add(fromFeedback(new float[][] { corners[0], corners[k], corners[k + 1], corners[last] }, tint));
+                }
+            } else if (token == GL11.GL_PASS_THROUGH_TOKEN) {
+                i += 1;
+            } else if (token == GL11.GL_POINT_TOKEN || token == GL11.GL_BITMAP_TOKEN || token == GL11.GL_DRAW_PIXEL_TOKEN || token == GL11.GL_COPY_PIXEL_TOKEN) {
+                i += 11;
+            } else if (token == GL11.GL_LINE_TOKEN || token == GL11.GL_LINE_RESET_TOKEN) {
+                i += 22;
+            } else {
+                feedbackBroken = true;
+                count(failures, "renderer: unknown feedback token " + token);
+                break;
+            }
+        }
+        return out;
+    }
+
+    private static MeshFiles.Quad fromFeedback(float[][] c, int tint) {
+        float[] xyz = new float[12];
+        int[] rgba = new int[4];
+        for (int k = 0; k < 4; k++) {
+            float[] p = c[k];
+            xyz[k * 3] = (p[0] / FEEDBACK_SIZE * 2 - 1) * FEEDBACK_RANGE;
+            xyz[k * 3 + 1] = (p[1] / FEEDBACK_SIZE * 2 - 1) * FEEDBACK_RANGE;
+            xyz[k * 3 + 2] = -(p[2] * 2 - 1) * FEEDBACK_RANGE;
+            int col = 0;
+            for (int ch = 0; ch < 4; ch++) {
+                int base = (tint >>> (24 - ch * 8)) & 255;
+                col = col << 8 | Math.max(0, Math.min(255, Math.round(base * p[3 + ch])));
+            }
+            rgba[k] = col;
+        }
+        return new MeshFiles.Quad(xyz, new float[8], rgba, null, (rgba[0] & 255) < 255 ? 1 : 0);
+    }
+
+    // ------------------------------------------------------------------------------------- boxes and colours
+
+    private static List<MeshFiles.Quad> box(int colour) {
+        float[][] faces = {
+            { 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1 }, { 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0 },
+            { 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0 }, { 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1 },
+            { 0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0 }, { 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1 } };
+        List<MeshFiles.Quad> out = new ArrayList<MeshFiles.Quad>();
+        for (int f = 0; f < 6; f++) {
+            int c = 0;
+            for (int ch = 0; ch < 3; ch++) c = c << 8 | Math.round(((colour >>> (24 - ch * 8)) & 255) * SHADE[f]);
+            c = c << 8 | 255;
+            out.add(new MeshFiles.Quad(faces[f], new float[8], new int[] { c, c, c, c }, null, 0));
+        }
+        return out;
+    }
+
+    /** The mean colour of the block's side, 0xRRGGBBAA; grey when it has none. */
+    private int colour(Block block, int meta) {
+        try {
+            IIcon icon = block.getIcon(2, meta);
+            if (icon instanceof TextureAtlasSprite) {
+                String id = spriteId((TextureAtlasSprite) icon);
+                MeshFiles.Sprite s = shared.sprites.get(id);
+                if (s != null && s.avg != 0) return s.avg | 255;
+            }
+        } catch (Throwable ignored) {
+            // no icon
+        }
+        return 0x808080FF;
+    }
+
+    // ------------------------------------------------------------------------------------- sprites
+
+    @SuppressWarnings("unchecked")
+    private static Collection<TextureAtlasSprite> sprites(TextureMap map) throws Exception {
+        Collection<TextureAtlasSprite> best = Collections.emptyList();
+        for (Class<?> c = map.getClass(); c != null; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (!Map.class.isAssignableFrom(f.getType())) continue;
+                f.setAccessible(true);
+                Object v = f.get(map);
+                if (!(v instanceof Map) || ((Map<?, ?>) v).isEmpty()) continue;
+                Object first = ((Map<?, ?>) v).values().iterator().next();
+                if (first instanceof TextureAtlasSprite && ((Map<?, ?>) v).size() > best.size()) best = ((Map<?, TextureAtlasSprite>) v).values();
+            }
+        }
+        if (best.isEmpty()) throw new StructureFiles.Problem("the block atlas's sprites weren't found");
+        return best;
+    }
+
+    /** A grid of 16 px cells over the atlas, each with the sprites on it. */
+    private void index(Collection<TextureAtlasSprite> sprites) {
+        gridW = (atlasW + 15) / 16;
+        grid = new Object[gridW * ((atlasH + 15) / 16)];
+        for (TextureAtlasSprite s : sprites) {
+            for (int cy = s.getOriginY() / 16; cy <= (s.getOriginY() + s.getIconHeight() - 1) / 16; cy++) {
+                for (int cx = s.getOriginX() / 16; cx <= (s.getOriginX() + s.getIconWidth() - 1) / 16; cx++) {
+                    int k = cy * gridW + cx;
+                    if (k < 0 || k >= grid.length) continue;
+                    Object[] was = (Object[]) grid[k];
+                    Object[] now = was == null ? new Object[1] : java.util.Arrays.copyOf(was, was.length + 1);
+                    now[now.length - 1] = s;
+                    grid[k] = now;
+                }
+            }
+        }
+    }
+
+    private TextureAtlasSprite spriteAt(float px, float py) {
+        int cx = (int) Math.floor(px / 16), cy = (int) Math.floor(py / 16);
+        if (cx < 0 || cy < 0 || cx >= gridW || cy * gridW + cx >= grid.length) return null;
+        Object[] here = (Object[]) grid[cy * gridW + cx];
+        if (here == null) return null;
+        for (Object o : here) {
+            TextureAtlasSprite s = (TextureAtlasSprite) o;
+            if (px >= s.getOriginX() && px <= s.getOriginX() + s.getIconWidth() && py >= s.getOriginY() && py <= s.getOriginY() + s.getIconHeight()) return s;
+        }
+        return null;
+    }
+
+    private String spriteId(TextureAtlasSprite s) {
+        String known = spriteIds.get(s);
+        if (known != null) return known;
+        int w = s.getIconWidth(), h = s.getIconHeight();
+        int[][] frames = null;
+        int[][] anim = null;
+        if (s.getFrameCount() > 1) {
+            try {
+                frames = new int[s.getFrameCount()][];
+                for (int k = 0; k < frames.length; k++) frames[k] = s.getFrameTextureData(k)[0].clone();
+                anim = animation(s, frames.length);
+            } catch (Throwable t) {
+                frames = null;
+                anim = null;
+            }
+        }
+        if (frames == null) frames = new int[][] { atlasPixels(s.getOriginX(), s.getOriginY(), w, h) };
+        String name = s.getIconName();
+        MeshFiles.Sprite sprite = MeshFiles.sprite(name, w, h, frames, anim, MeshFiles.withheld(name, owners(name), like(frames[0], w, h)));
+        shared.sprite(sprite);
+        MeshFiles.Sprite kept = shared.sprites.get(sprite.id);
+        if (kept.withheld != null && sprite.withheld != null) count(withheld, kept.withheld);
+        spriteIds.put(s, sprite.id);
+        return sprite.id;
+    }
+
+    private static int[][] animation(TextureAtlasSprite s, int frames) throws Exception {
+        AnimationMetadataSection meta = null;
+        for (Class<?> c = s.getClass(); c != null && meta == null; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (f.getType() != AnimationMetadataSection.class) continue;
+                f.setAccessible(true);
+                meta = (AnimationMetadataSection) f.get(s);
+                break;
+            }
+        }
+        if (meta == null) return null;
+        int steps = meta.getFrameCount() == 0 ? frames : meta.getFrameCount();
+        int[][] out = new int[steps][];
+        for (int i = 0; i < steps; i++) {
+            int frame = meta.getFrameCount() == 0 ? i : meta.getFrameIndex(i);
+            int ticks = meta.getFrameCount() == 0 ? meta.getFrameTime() : meta.getFrameTimeSingle(i);
+            out[i] = new int[] { frame, Math.max(1, ticks) };
+        }
+        return out;
+    }
+
+    /** ARGB of a part of the block atlas, read through a framebuffer that has the atlas as its colour. */
+    private int[] atlasPixels(int x, int y, int w, int h) {
+        int[] out = new int[w * h];
+        int was = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        try {
+            if (fbo == 0) fbo = GL30.glGenFramebuffers();
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, fbo);
+            GL30.glFramebufferTexture2D(GL30.GL_READ_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, atlasTexture, 0);
+            GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
+            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+            ByteBuffer b = BufferUtils.createByteBuffer(w * h * 4);
+            GL11.glReadPixels(x, y, w, h, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, b);
+            // A texture's first row is the picture's top, so no flip.
+            for (int i = 0; i < out.length; i++) {
+                int r = b.get() & 255, g = b.get() & 255, bl = b.get() & 255, a = b.get() & 255;
+                out[i] = a << 24 | r << 16 | g << 8 | bl;
+            }
+        } catch (Throwable t) {
+            count(failures, "atlas: " + StructureExporter.reason(t));
+        } finally {
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, was);
+            while (GL11.glGetError() != GL11.GL_NO_ERROR) {
+                // as above
+            }
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------------------------- whose art
+
+    /** The mods (lower-case) whose jars have a sprite's file. */
+    private Set<String> owners(String spriteName) {
+        int colon = spriteName.indexOf(':');
+        String domain = colon < 0 ? "minecraft" : spriteName.substring(0, colon).toLowerCase(java.util.Locale.ROOT);
+        String path = colon < 0 ? spriteName : spriteName.substring(colon + 1);
+        Set<String> mods = filesByPath.get("assets/" + domain + "/textures/blocks/" + path + ".png");
+        return mods == null ? Collections.<String>emptySet() : mods;
+    }
+
+    /** Every block texture file in the loaded mods' jars -> the mods of that jar. */
+    private static Map<String, Set<String>> blockTextureFiles() {
+        Map<String, Set<String>> out = new HashMap<String, Set<String>>();
+        for (Map.Entry<File, Set<String>> jar : jars().entrySet()) {
+            try (ZipFile zip = new ZipFile(jar.getKey())) {
+                for (Enumeration<? extends ZipEntry> all = zip.entries(); all.hasMoreElements();) {
+                    String name = all.nextElement().getName();
+                    if (!name.startsWith("assets/") || !name.endsWith(".png") || !name.contains("/textures/blocks/")) continue;
+                    Set<String> mods = out.get(name);
+                    if (mods == null) out.put(name, mods = new HashSet<String>());
+                    mods.addAll(jar.getValue());
+                }
+            } catch (Exception e) {
+                GtnhCalcOracleMod.LOG.warn("Structures geometry: a mod's jar could not be read ({}).", e.getClass().getSimpleName());
+            }
+        }
+        return out;
+    }
+
+    /** Each mod's jar with the lower-case ids of the mods in it. */
+    private static Map<File, Set<String>> jars() {
+        Map<File, Set<String>> out = new LinkedHashMap<File, Set<String>>();
+        for (ModContainer mod : Loader.instance().getModList()) {
+            File f = mod.getSource();
+            if (f == null || !f.isFile()) continue;
+            Set<String> ids = out.get(f);
+            if (ids == null) out.put(f, ids = new HashSet<String>());
+            ids.add(mod.getModId().toLowerCase(java.util.Locale.ROOT));
+        }
+        return out;
+    }
+
+    /** Hashes of every square (frame) of every picture in the jars of KEPT_OUT mods -> whose. */
+    private static Map<Long, String> keptArt() {
+        Map<Long, String> out = new HashMap<Long, String>();
+        for (Map.Entry<File, Set<String>> jar : jars().entrySet()) {
+            String by = null;
+            for (Map.Entry<String, String> e : MeshFiles.KEPT_OUT.entrySet()) if (by == null && jar.getValue().contains(e.getKey())) by = e.getValue();
+            if (by == null) continue;
+            try (ZipFile zip = new ZipFile(jar.getKey())) {
+                for (Enumeration<? extends ZipEntry> all = zip.entries(); all.hasMoreElements();) {
+                    ZipEntry entry = all.nextElement();
+                    if (!entry.getName().endsWith(".png")) continue;
+                    BufferedImage image;
+                    try (InputStream in = zip.getInputStream(entry)) {
+                        image = ImageIO.read(in);
+                    } catch (Exception e) {
+                        continue;
+                    }
+                    if (image == null) continue;
+                    int w = image.getWidth(), h = image.getHeight();
+                    int side = h % w == 0 ? w : h;
+                    for (int top = 0; top + side <= h; top += side) {
+                        out.put(Long.valueOf(hash(image.getRGB(0, top, w, side, null, 0, w), w, side)), by);
+                    }
+                }
+            } catch (Exception e) {
+                GtnhCalcOracleMod.LOG.warn("Structures geometry: a jar of art kept out could not be read ({}).", e.getClass().getSimpleName());
+            }
+        }
+        return out;
+    }
+
+    private String like(int[] frame, int w, int h) {
+        return keptArt.get(Long.valueOf(hash(frame, w, h)));
+    }
+
+    private static long hash(int[] argb, int w, int h) {
+        long x = 0xcbf29ce484222325L ^ ((long) w << 32 | h);
+        for (int v : argb) {
+            x ^= MeshFiles.normal(v);
+            x *= 0x100000001b3L;
+        }
+        return x;
+    }
+
+    private static void count(Map<String, Integer> m, String key) {
+        Integer n = m.get(key);
+        m.put(key, Integer.valueOf(n == null ? 1 : n.intValue() + 1));
+    }
+}

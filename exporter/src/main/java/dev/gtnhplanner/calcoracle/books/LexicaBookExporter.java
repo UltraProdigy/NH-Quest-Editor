@@ -309,6 +309,21 @@ public final class LexicaBookExporter implements LexicaBook.Game {
     }
 
     @Override
+    public JsonObject component(Object component) throws Exception {
+        net.minecraft.util.ChunkCoordinates at = (net.minecraft.util.ChunkCoordinates) call(component, "getRelativePosition");
+        JsonArray pos = new JsonArray();
+        pos.add(Integer.valueOf(at.posX));
+        pos.add(Integer.valueOf(at.posY));
+        pos.add(Integer.valueOf(at.posZ));
+        JsonObject o = new JsonObject();
+        o.add("at", pos);
+        Object name = net.minecraft.block.Block.blockRegistry.getNameForObject(call(component, "getBlock"));
+        o.addProperty("block", name == null ? "?" : BookFiles.itemKey(String.valueOf(name), 0));
+        o.addProperty("meta", (Number) call(component, "getMeta"));
+        return o;
+    }
+
+    @Override
     public JsonArray itemsOf(Object entry) {
         return items.get(entry);
     }

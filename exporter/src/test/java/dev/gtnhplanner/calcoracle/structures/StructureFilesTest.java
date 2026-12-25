@@ -260,6 +260,78 @@ class StructureFilesTest {
         assertEquals(Collections.singletonList("index.json is missing or not JSON"), StructureFiles.problems(dir));
     }
 
+    /** furnace() with a mesh per block: its block name, and "lit" for the coil at the given height. */
+    private static List<StructureFiles.Placed> meshed(List<StructureFiles.Placed> blocks, int litAt) {
+        List<StructureFiles.Placed> out = new ArrayList<StructureFiles.Placed>();
+        for (StructureFiles.Placed p : blocks) {
+            String mesh = p.y == litAt && p.block.equals("mod:coil") ? "lit" : p.block;
+            out.add(new StructureFiles.Placed(p.x, p.y, p.z, p.block, p.meta, p.item, p.element, mesh));
+        }
+        return out;
+    }
+
+    @Test
+    void meshesFollowTheShapesTheyBelongTo() throws Exception {
+        List<StructureFiles.Shape> shapes = new ArrayList<StructureFiles.Shape>();
+        shapes.add(new StructureFiles.Shape(1, Collections.<String, Integer>emptyMap(), meshed(furnace(0, 2), 2)));
+        shapes.add(new StructureFiles.Shape(1, ch("height", 3), meshed(furnace(0, 3), 3)));
+        shapes.add(new StructureFiles.Shape(1, ch("height", 2), meshed(furnace(0, 2), 2)));
+        StructureFiles.Assembled a = StructureFiles.assemble(shapes);
+        assertEquals(Arrays.asList("lit", "mod:casing", "mod:coil", "mod:hatch", "mod:machine"), a.meshes);
+        JsonArray s = a.shapes;
+        assertTrue(s.get(0).getAsJsonObject().has("mesh"));
+        // Taller: the new top coil is lit and the one below no longer is; nothing else changed.
+        assertEquals(0, s.get(1).getAsJsonObject().get("from").getAsInt());
+        assertEquals(0, s.get(2).getAsJsonObject().get("as").getAsInt());
+        assertEquals(16, java.util.Base64.getDecoder().decode(s.get(1).getAsJsonObject().get("meshSet").getAsString()).length);
+        for (int i = 0; i < shapes.size(); i++) {
+            int[] blocks = StructureFiles.blocksOf(s, i), mesh = StructureFiles.meshesOf(s, i);
+            assertEquals(blocks.length / 5, mesh.length, "shape " + i);
+            for (int k = 0; k < mesh.length; k++) {
+                String block = a.palette.get(blocks[k * 5 + 3]).getAsJsonObject().get("block").getAsString();
+                boolean lit = block.equals("mod:coil") && blocks[k * 5 + 1] == (i == 1 ? 3 : 2);
+                assertEquals(lit ? "lit" : block, a.meshes.get(mesh[k]), "shape " + i + " block " + k);
+            }
+        }
+        assertEquals(null, StructureFiles.meshesOf(StructureFiles.assemble(Collections.singletonList(
+            new StructureFiles.Shape(1, Collections.<String, Integer>emptyMap(), furnace(0, 1)))).shapes, 0));
+    }
+
+    @Test
+    void structuresWithGeometryCheckOut(@TempDir File tmp) throws Exception {
+        MeshFiles.Shared shared = new MeshFiles.Shared();
+        MeshFiles.Sprite sprite = MeshFiles.sprite("mod:casing", 1, 1, new int[][] { { 0xFF808080 } }, null, null);
+        shared.sprite(sprite);
+        MeshFiles.Mesh cube = new MeshFiles.Mesh(Collections.singletonList(new MeshFiles.Quad(
+            new float[] { 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0 }, new float[8], new int[] { -1, -1, -1, -1 }, sprite.id, 0)));
+        List<StructureFiles.Placed> blocks = new ArrayList<StructureFiles.Placed>();
+        for (StructureFiles.Placed p : furnace(0, 2)) blocks.add(new StructureFiles.Placed(p.x, p.y, p.z, p.block, p.meta, p.item, p.element, cube.id));
+        StructureFiles.Assembled a = StructureFiles.assemble(Collections.singletonList(new StructureFiles.Shape(1, Collections.<String, Integer>emptyMap(), blocks)));
+        byte[] bundle = MeshFiles.bundle(Collections.singletonList(cube));
+        JsonObject o = new JsonObject();
+        o.add("palette", a.palette);
+        o.add("shapes", a.shapes);
+        o.addProperty("meshes", MeshFiles.bundleName(bundle));
+        JsonArray elements = new JsonArray();
+        for (int e = 0; e < a.elements.size(); e++) elements.add(new JsonObject());
+        o.add("elements", elements);
+        shared.item("mod:casing", cube);
+        File dir = new File(tmp, "structures");
+        StructureFiles.write(dir, Collections.singletonList(new StructureFiles.Entry("gt:1", "mod:machine", o, bundle)), versions(), shared);
+        assertEquals(Collections.<String>emptyList(), StructureFiles.problems(dir));
+        JsonObject index = JsonParser.parseString(new String(Files.readAllBytes(new File(dir, "index.json").toPath()), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals("sprites.json", index.get("sprites").getAsString());
+        assertTrue(new File(dir, MeshFiles.bundleName(bundle)).isFile());
+
+        // A shape whose meshes don't cover its blocks is found.
+        File file = new File(dir, index.getAsJsonArray("structures").get(0).getAsJsonObject().get("file").getAsString());
+        JsonObject broken = JsonParser.parseString(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)).getAsJsonObject();
+        broken.getAsJsonArray("shapes").get(0).getAsJsonObject().addProperty("mesh", StructureFiles.encodeU16(new int[] { 0 }));
+        Files.write(file.toPath(), StructureFiles.bytes(broken));
+        List<String> problems = StructureFiles.problems(dir);
+        assertTrue(problems.stream().anyMatch(p -> p.contains("no mesh for each block")), problems.toString());
+    }
+
     @Test
     void idsSortGregTechByNumberFirst() {
         List<String> ids = new ArrayList<String>(Arrays.asList("sl:b", "gt:31", "sl:a", "gt:4", "gt:1000"));

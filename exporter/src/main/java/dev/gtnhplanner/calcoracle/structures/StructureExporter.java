@@ -60,7 +60,8 @@ import java.util.regex.Pattern;
 /**
  * The structures stage: every StructureLib controller (GregTech's machines, and the tile entities registered with
  * IMultiblockInfoContainer such as Botania's) built in BlockRenderer6343's dummy world the way its NEI tab builds
- * them, per master tier and per channel that changes the shape. Shapes only: no textures, no meshes.
+ * them, per master tier and per channel that changes the shape; each block captured as drawn in place (Geometry), and
+ * every candidate by itself.
  */
 public final class StructureExporter {
 
@@ -86,6 +87,8 @@ public final class StructureExporter {
     private World emptyWorld;
     private AutoPlaceEnvironment env;
     private List<ItemStack> neiItems;
+    private Geometry geometry;
+    private String geometryProblem;
     private final Map<Long, Object> visited = new HashMap<Long, Object>();
 
     private final Map<String, Integer> skipped = new TreeMap<String, Integer>();
@@ -105,6 +108,22 @@ public final class StructureExporter {
     public Map<String, Object> export() throws Exception {
         long started = System.currentTimeMillis();
         setUp();
+        try {
+            ClientThread.call(new Callable<Object>() {
+
+                @Override
+                public Object call() throws Exception {
+                    Geometry g = new Geometry();
+                    g.setUp();
+                    geometry = g;
+                    return null;
+                }
+            }, 10);
+        } catch (Throwable t) {
+            Throwable cause = t instanceof java.util.concurrent.ExecutionException && t.getCause() != null ? t.getCause() : t;
+            geometryProblem = reason(cause);
+            GtnhCalcOracleMod.LOG.warn("Structures geometry left out: {}", geometryProblem);
+        }
         List<Controller> controllers = controllers();
         Listener listener = new Listener();
         MinecraftForge.EVENT_BUS.register(listener);
@@ -147,12 +166,25 @@ public final class StructureExporter {
             MinecraftForge.EVENT_BUS.unregister(listener);
         }
         if (entries.isEmpty()) throw new StructureFiles.Problem("no structure could be built");
+        int items = 0;
+        long geometryStarted = System.currentTimeMillis();
+        if (geometry != null) {
+            items = captureCandidates(entries);
+            ClientThread.call(new Callable<Object>() {
+
+                @Override
+                public Object call() {
+                    geometry.tearDown();
+                    return null;
+                }
+            }, 1);
+        }
         Map<String, String> versions = new TreeMap<String, String>();
         for (String mod : new String[] {"structurelib", "blockrenderer6343", "gregtech", "Botania"}) {
             String v = modVersion(mod);
             if (v != null) versions.put(mod.toLowerCase(java.util.Locale.ROOT), v);
         }
-        int[] written = StructureFiles.write(dir, entries, versions);
+        int[] written = StructureFiles.write(dir, entries, versions, geometry == null ? null : geometry.shared);
         List<String> problems = StructureFiles.problems(dir);
         if (!problems.isEmpty()) {
             StructureFiles.deleteTree(dir);
@@ -181,6 +213,25 @@ public final class StructureExporter {
         info.put("files", Integer.valueOf(written[0]));
         info.put("bytes", Integer.valueOf(written[1]));
         info.put("slowestSeconds", slowestSeconds());
+        if (geometry == null) {
+            info.put("geometry", "left out: " + geometryProblem);
+        } else {
+            info.put("blocksCaptured", Integer.valueOf(geometry.captured));
+            info.put("candidatesCaptured", Integer.valueOf(items));
+            info.put("missingBlocks", Integer.valueOf(geometry.missing.size()));
+            info.put("missing", geometry.missing);
+            info.put("rendererShapes", Integer.valueOf(geometry.tesrShapes));
+            info.put("rendererNothing", Integer.valueOf(geometry.tesrNothing));
+            info.put("quadsClamped", Integer.valueOf(geometry.clamped));
+            info.put("quadsWithoutSprite", Integer.valueOf(geometry.noSprite));
+            info.put("captureFailures", geometry.failures);
+            int kept = 0;
+            for (MeshFiles.Sprite sp : geometry.shared.sprites.values()) if (sp.withheld != null) kept++;
+            info.put("sprites", Integer.valueOf(geometry.shared.sprites.size()));
+            info.put("spritesWithheld", Integer.valueOf(kept));
+            info.put("withheld", geometry.withheld);
+            info.put("candidateSeconds", Long.valueOf((System.currentTimeMillis() - geometryStarted) / 1000L));
+        }
         info.put("seconds", Long.valueOf((System.currentTimeMillis() - started) / 1000L));
         return info;
     }
@@ -281,7 +332,7 @@ public final class StructureExporter {
 
         abstract void prepare() throws Exception;
 
-        abstract Built build(ItemStack trigger, boolean describe) throws Exception;
+        abstract Built build(ItemStack trigger, boolean describe, boolean capture) throws Exception;
 
         abstract IStructureDefinition<?> definition();
 
@@ -326,7 +377,7 @@ public final class StructureExporter {
         }
 
         @Override
-        Built build(ItemStack trigger, boolean describe) throws Exception {
+        Built build(ItemStack trigger, boolean describe, boolean capture) throws Exception {
             World world = newWorld();
             IMetaTileEntity mte = place(world);
             TileEntity te = (TileEntity) mte.getBaseMetaTileEntity();
@@ -350,7 +401,7 @@ public final class StructureExporter {
                 StructureLibAPI.disableInstrument();
                 if (updates != null) gtUpdates(updates);
             }
-            Built b = read(world, trigger);
+            Built b = read(world, trigger, capture);
             b.context = mte;
             if (describe && mte instanceof IConstructable) b.description = ((IConstructable) mte).getStructureDescription(trigger);
             return b;
@@ -393,7 +444,7 @@ public final class StructureExporter {
         }
 
         @Override
-        Built build(ItemStack trigger, boolean describe) throws Exception {
+        Built build(ItemStack trigger, boolean describe, boolean capture) throws Exception {
             World world = newWorld();
             fakePlayer.setWorld(world);
             world.setBlock(0, 64, 0, block, meta, 3);
@@ -422,7 +473,7 @@ public final class StructureExporter {
             } finally {
                 StructureLibAPI.disableInstrument();
             }
-            Built b = read(world, trigger);
+            Built b = read(world, trigger, capture);
             b.context = te;
             if (describe) {
                 try {
@@ -442,9 +493,9 @@ public final class StructureExporter {
         builder.prepare();
         String item = itemKey(builder.stack);
 
-        Built first = builder.build(trigger(1, Collections.<String, Integer>emptyMap(), true), true);
+        Built first = builder.build(trigger(1, Collections.<String, Integer>emptyMap(), true), true, true);
         // Some start with the controller alone (Blood Magic's altar at tier 1).
-        if (first.shape.size() <= 1 && builder.build(trigger(2, Collections.<String, Integer>emptyMap(), true), false).shape.size() <= 1) {
+        if (first.shape.size() <= 1 && builder.build(trigger(2, Collections.<String, Integer>emptyMap(), true), false, false).shape.size() <= 1) {
             throw new Skip("noBlocks");
         }
         Object context = first.context;
@@ -462,7 +513,7 @@ public final class StructureExporter {
                 timeUp = true;
                 break;
             }
-            Built b = builder.build(trigger(t, Collections.<String, Integer>emptyMap(), true), false);
+            Built b = builder.build(trigger(t, Collections.<String, Integer>emptyMap(), true), false, true);
             if (StructureFiles.sameBuild(b.shape, prev)) break;
             if (t == CAP + 1) {
                 tiersCapped = true;
@@ -510,7 +561,7 @@ public final class StructureExporter {
                     timeUp = true;
                     break;
                 }
-                Built b = builder.build(trigger(1, Collections.singletonMap(name, v), true), false);
+                Built b = builder.build(trigger(1, Collections.singletonMap(name, v), true), false, false);
                 if (!StructureFiles.samePositions(b.shape, first.shape)) {
                     shape = true;
                     break;
@@ -526,7 +577,7 @@ public final class StructureExporter {
                         timeUp = true;
                         break;
                     }
-                    Built b = builder.build(trigger(1, Collections.singletonMap(name, Integer.valueOf(v)), true), false);
+                    Built b = builder.build(trigger(1, Collections.singletonMap(name, Integer.valueOf(v)), true), false, true);
                     if (known == 0 && last != null && StructureFiles.sameBuild(b.shape, last)) break;
                     if (v > CAP) {
                         capped = true;
@@ -596,6 +647,13 @@ public final class StructureExporter {
         o.add("channels", channels);
         o.add("palette", a.palette);
         o.add("shapes", a.shapes);
+        byte[] bundle = null;
+        if (!a.meshes.isEmpty()) {
+            List<MeshFiles.Mesh> used = new ArrayList<MeshFiles.Mesh>();
+            for (String id : a.meshes) used.add(geometry.mesh(id));
+            bundle = MeshFiles.bundle(used);
+            o.addProperty("meshes", MeshFiles.bundleName(bundle));
+        }
         o.add("elements", elements);
         JsonObject h = new JsonObject();
         for (Map.Entry<Integer, String> e : hints.entrySet()) h.addProperty(String.valueOf(e.getKey()), e.getValue());
@@ -613,7 +671,72 @@ public final class StructureExporter {
                 largestId = c.id;
             }
         }
-        return new StructureFiles.Entry(c.id, item, o);
+        return new StructureFiles.Entry(c.id, item, o, bundle);
+    }
+
+    /** Every block an element accepts, captured by itself; returns how many were. */
+    private int captureCandidates(List<StructureFiles.Entry> entries) throws Exception {
+        final Map<String, Item> items = new HashMap<String, Item>();
+        for (Object name : Item.itemRegistry.getKeys()) {
+            Item item = (Item) Item.itemRegistry.getObject(name);
+            if (item != null) items.put(BookFiles.itemKey(String.valueOf(name), 0), item);
+        }
+        Set<String> keys = new TreeSet<String>();
+        for (StructureFiles.Entry e : entries) {
+            for (com.google.gson.JsonElement el : e.content.getAsJsonArray("elements")) {
+                JsonArray cand = el.getAsJsonObject().getAsJsonArray("cand");
+                if (cand != null) for (com.google.gson.JsonElement k : cand) keys.add(k.getAsString());
+            }
+        }
+        final List<String> all = new ArrayList<String>(keys);
+        int done = 0;
+        for (int from = 0; from < all.size(); from += 100) {
+            if (System.currentTimeMillis() > stageDeadline) {
+                count(skipped, "candidatesOutOfTime");
+                break;
+            }
+            final int start = from;
+            done += ClientThread.call(new Callable<Integer>() {
+
+                @Override
+                public Integer call() throws Exception {
+                    int n = 0;
+                    for (int i = start; i < Math.min(all.size(), start + 100); i++) {
+                        String mesh = captureItem(all.get(i), items);
+                        if (mesh == null) continue;
+                        geometry.shared.item(all.get(i), geometry.mesh(mesh));
+                        n++;
+                    }
+                    return Integer.valueOf(n);
+                }
+            }, 10).intValue();
+        }
+        return done;
+    }
+
+    /** The item's block placed by itself, as a player would, and captured; null when it is no block. */
+    private String captureItem(String key, Map<String, Item> items) {
+        int at = key.lastIndexOf('@');
+        Item item = items.get(at < 0 ? key : key.substring(0, at));
+        if (item == null || Block.getBlockFromItem(item) == Blocks.air) return null;
+        ItemStack stack = new ItemStack(item, 1, at < 0 ? 0 : Integer.parseInt(key.substring(at + 1)));
+        try {
+            World world = newWorld();
+            fakePlayer.setWorld(world);
+            try {
+                item.onItemUse(stack.copy(), fakePlayer, world, 0, 64, 0, 0, 0f, 64f, 0f);
+            } catch (Throwable ignored) {
+                // placed by hand below
+            }
+            if (world.getBlock(0, 64, 0) == Blocks.air) world.setBlock(0, 64, 0, Block.getBlockFromItem(item), item.getMetadata(stack.getItemDamage()), 3);
+            if (world.getBlock(0, 64, 0) == Blocks.air) return null;
+            TileEntity te = world.getTileEntity(0, 64, 0);
+            if (te instanceof ITurnable) ((ITurnable) te).setFrontFacing(ForgeDirection.SOUTH);
+            return geometry.capture(world, 0, 64, 0);
+        } catch (Throwable t) {
+            candidateFailures++;
+            return null;
+        }
     }
 
     private static int countRefs(JsonArray shapes) {
@@ -647,7 +770,7 @@ public final class StructureExporter {
     }
 
     /** The world's blocks relative to the controller, each with the element that visited it last. */
-    private Built read(World world, ItemStack trigger) throws Exception {
+    private Built read(World world, ItemStack trigger, boolean capture) throws Exception {
         Built b = new Built();
         Map<?, ?> map = (Map<?, ?>) blockMap.get(world);
         if (map.size() > MAX_BLOCKS) throw new Skip("tooLarge");
@@ -674,7 +797,8 @@ public final class StructureExporter {
             }
             Object element = visited.get(Long.valueOf(pack(x, y, z)));
             if (element != null && !b.firstAt.containsKey(element)) b.firstAt.put(element, new int[] {x, y, z});
-            placed.add(new StructureFiles.Placed(x, y - 64, z, BookFiles.itemKey(String.valueOf(name), 0), meta, itemKey, element));
+            String mesh = capture && geometry != null ? geometry.capture(world, x, y, z) : null;
+            placed.add(new StructureFiles.Placed(x, y - 64, z, BookFiles.itemKey(String.valueOf(name), 0), meta, itemKey, element, mesh));
         }
         Map<String, Integer> ch = new TreeMap<String, Integer>();
         if (trigger.hasTagCompound() && trigger.getTagCompound().hasKey("channels")) {

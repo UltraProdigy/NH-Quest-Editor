@@ -210,6 +210,7 @@ class LexicaBookTest {
     public static class Multiblock {
 
         public List<Object> materials = new ArrayList<Object>(Arrays.<Object>asList("rock*5", "lapis*4"));
+        public List<Object> components = Arrays.<Object>asList(new int[] { 0, 0, 0, 0 }, new int[] { -1, 1, 0, 2 });
 
         public int getXSize() {
             return 3;
@@ -448,6 +449,12 @@ class LexicaBookTest {
         }
 
         @Override
+        public JsonObject component(Object component) {
+            int[] c = (int[]) component;
+            return json("{'at':[" + c[0] + "," + c[1] + "," + c[2] + "],'block':'somemod:rock','meta':" + c[3] + "}").getAsJsonObject();
+        }
+
+        @Override
         public JsonArray itemsOf(Object entry) {
             JsonArray a = new JsonArray();
             if (((Entry) entry).unlocalizedName.equals("pond")) a.add(new JsonPrimitive("somemod:pond"));
@@ -547,7 +554,8 @@ class LexicaBookTest {
         assertEquals(json("{'t':'image','lang':'madeup.page.pond1','length':8,'texture':'somemod:textures/gui/entries/pond.png'}"), page(built, 1));
         assertEquals(json("{'t':'shedding','lang':'madeup.page.none','missing':true,'entity':'Pond','item':{'item':'somemod:feather'}}"), page(built, 2));
         assertEquals(json("{'t':'multiblock','lang':'madeup.page.pond1','length':8,'size':[3,2,1],"
-            + "'blocks':[{'item':'somemod:rock','n':5},{'item':'somemod:lapis','n':4}]}"), page(built, 3));
+            + "'blocks':[{'item':'somemod:rock','n':5},{'item':'somemod:lapis','n':4}],"
+            + "'components':[{'at':[0,0,0],'block':'somemod:rock','meta':0},{'at':[-1,1,0],'block':'somemod:rock','meta':2}]}"), page(built, 3));
         assertEquals(json("[{'mana':7}]"), page(built, 4).get("recipes"));
         // Not known: named and counted, never a failure.
         assertEquals("unknown", page(built, 5).get("t").getAsString());

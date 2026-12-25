@@ -77,6 +77,9 @@ final class LexicaBook {
 
         String entity(Class<?> type);
 
+        /** A multiblock component: {at:[x,y,z], block, meta}. */
+        JsonObject component(Object component) throws Exception;
+
         /** The items that lead to the entry: [{item, page}]. */
         JsonArray itemsOf(Object entry);
 
@@ -277,6 +280,12 @@ final class LexicaBook {
             for (String side : new String[] { "getXSize", "getYSize", "getZSize" }) size.add((Number) call(multiblock, side));
             o.add("size", size);
             o.add("blocks", game.ingredients(field(multiblock, "materials")));
+            JsonArray parts = new JsonArray();
+            Object components = field(multiblock, "components");
+            if (components instanceof Collection) {
+                for (Object c : (Collection<?>) components) parts.add(game.component(c));
+            }
+            o.add("components", parts);
         } else if (t.equals("terrasteel")) {
             JsonArray recipes = new JsonArray();
             recipes.add(game.terrasteel());

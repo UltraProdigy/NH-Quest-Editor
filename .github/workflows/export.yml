@@ -15,7 +15,7 @@ name: Export game data
 # "stages" picks what the exporter does: data (recipes and NEI), items (item and fluid icons; needs
 # data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships, and the
 # Thaumonomicon without its pictures or Thaumcraft's own text and the Lexica Botania; dropped for a saved
-# version) and structures (StructureLib multiblocks built per tier and channel, shapes only; latest only, so
+# version) and structures (StructureLib multiblocks built per tier and channel, with block meshes; latest only, so
 # dropped for a saved version too). The run writes stages.json to the results saying what it holds. A partial
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
@@ -656,7 +656,10 @@ jobs:
             (.failed | table("Controllers that failed"; "Where")),
             (.channels | table("Structures per channel"; "Channel")),
             (.shapeChannels | table("Structures whose shape a channel changes"; "Channel")),
-            (.slowestSeconds | table("Slowest controllers (seconds)"; "Controller"))' \
+            (.slowestSeconds | table("Slowest controllers (seconds)"; "Controller")),
+            (.missing // {} | table("Blocks that captured nothing (a box in their colour)"; "Block")),
+            (.withheld // {} | table("Sprites kept to their mean colour"; "Whose")),
+            (.captureFailures // {} | table("Capture failures"; "Where"))' \
             "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report diagnostics as annotations
@@ -802,7 +805,12 @@ jobs:
             tar -C "$WORK/oracle" -czf "$WORK/books.lexica.tar.gz" "${files[@]}"
           fi
           if [ "$STRUCTURES_DONE" = true ] && [ -f "$WORK/oracle/structures/index.json" ]; then
-            tar -C "$WORK/oracle" -czf "$WORK/structures.tar.gz" structures/index.json structures/s
+            files=(structures/index.json structures/s)
+            # Geometry: bundles, sheets and their lists, only when the stage wrote them.
+            for f in meshes sprites items.json sprites.json; do
+              if [ -e "$WORK/oracle/structures/$f" ]; then files+=("structures/$f"); fi
+            done
+            tar -C "$WORK/oracle" -czf "$WORK/structures.tar.gz" "${files[@]}"
           fi
           rm -f "$out/client.log"
           ls -la "$out"

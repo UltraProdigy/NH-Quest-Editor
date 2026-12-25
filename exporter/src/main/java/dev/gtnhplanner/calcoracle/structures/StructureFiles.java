@@ -66,8 +66,14 @@ public final class StructureFiles {
         final int meta;
         final String item;
         final Object element;
+        /** Id of the block's mesh as captured in place, or null. */
+        final String mesh;
 
         public Placed(int x, int y, int z, String block, int meta, String item, Object element) {
+            this(x, y, z, block, meta, item, element, null);
+        }
+
+        public Placed(int x, int y, int z, String block, int meta, String item, Object element, String mesh) {
             this.x = x;
             this.y = y;
             this.z = z;
@@ -75,6 +81,7 @@ public final class StructureFiles {
             this.meta = meta;
             this.item = item;
             this.element = element;
+            this.mesh = mesh;
         }
 
         String paletteKey() {
@@ -116,7 +123,7 @@ public final class StructureFiles {
         List<Placed> out = new ArrayList<Placed>(s.blocks.size());
         for (Placed p : s.blocks) {
             Object e = p.element == null ? null : canon.get(p.element);
-            out.add(e == null ? p : new Placed(p.x, p.y, p.z, p.block, p.meta, p.item, e));
+            out.add(e == null ? p : new Placed(p.x, p.y, p.z, p.block, p.meta, p.item, e, p.mesh));
         }
         return new Shape(s.tier, s.ch, out);
     }
@@ -145,6 +152,8 @@ public final class StructureFiles {
         public final JsonArray palette = new JsonArray();
         public final JsonArray shapes = new JsonArray();
         public final List<Object> elements = new ArrayList<Object>();
+        /** Mesh ids in the order "mesh" and "meshSet" refer to them; empty when no block has one. */
+        public final List<String> meshes = new ArrayList<String>();
         /** Blocks written, and blocks of shapes written as a reference to an equal one. */
         public int blocks, shared;
     }
@@ -152,7 +161,8 @@ public final class StructureFiles {
     /**
      * Palette and element indices in the order the shapes first use them. A shape equal to an earlier one (same
      * positions, blocks and elements) is written as {"as": its index}; one that holds every position of an earlier
-     * one as {"from": that index, "set": the blocks added or changed}, when that is shorter.
+     * one as {"from": that index, "set": the blocks added or changed}, when that is shorter. With meshes, "blocks" gets
+     * "mesh" (uint16 per block in its order) and "from" gets "meshSet" (int16 x, y, z, uint16 mesh where it differs).
      */
     public static Assembled assemble(List<Shape> shapes) throws Problem {
         Assembled out = new Assembled();
@@ -160,8 +170,23 @@ public final class StructureFiles {
         Map<Object, Integer> elements = new IdentityHashMap<Object, Integer>();
         Map<String, Integer> seen = new LinkedHashMap<String, Integer>();
         List<Map<Long, Integer>> written = new ArrayList<Map<Long, Integer>>();
+        java.util.TreeSet<String> ids = new java.util.TreeSet<String>();
+        for (Shape s : shapes) for (Placed p : s.blocks) if (p.mesh != null) ids.add(p.mesh);
+        out.meshes.addAll(ids);
+        if (out.meshes.size() >= NO_ELEMENT) throw new Problem("more meshes than fit");
+        Map<String, Integer> meshIndex = new HashMap<String, Integer>();
+        for (String id : out.meshes) meshIndex.put(id, Integer.valueOf(meshIndex.size()));
+        List<Map<Long, Integer>> meshesAt = new ArrayList<Map<Long, Integer>>();
         for (Shape s : shapes) {
             int[] values = new int[s.blocks.size() * 5];
+            int[] mesh = new int[s.blocks.size()];
+            Map<Long, Integer> meshAt = new HashMap<Long, Integer>();
+            for (int k = 0; k < mesh.length; k++) {
+                Placed p = s.blocks.get(k);
+                mesh[k] = p.mesh == null ? NO_ELEMENT : meshIndex.get(p.mesh).intValue();
+                meshAt.put(Long.valueOf(position(p.x, p.y, p.z)), Integer.valueOf(mesh[k]));
+            }
+            meshesAt.add(meshAt);
             int i = 0;
             for (Placed p : s.blocks) {
                 Integer pi = palette.get(p.paletteKey());
@@ -230,9 +255,25 @@ public final class StructureFiles {
                     o.addProperty("from", Integer.valueOf(best));
                     o.addProperty("set", encode(set));
                     out.blocks += bestCount;
+                    if (!out.meshes.isEmpty()) {
+                        Map<Long, Integer> baseMesh = meshesAt.get(best);
+                        List<Integer> changed = new ArrayList<Integer>();
+                        for (int k = 0; k < mesh.length; k++) {
+                            Placed p = s.blocks.get(k);
+                            Integer was = baseMesh.get(Long.valueOf(position(p.x, p.y, p.z)));
+                            if (was == null || was.intValue() != mesh[k]) {
+                                changed.add(Integer.valueOf(p.x));
+                                changed.add(Integer.valueOf(p.y));
+                                changed.add(Integer.valueOf(p.z));
+                                changed.add(Integer.valueOf(mesh[k]));
+                            }
+                        }
+                        if (!changed.isEmpty()) o.addProperty("meshSet", encodeMeshSet(changed));
+                    }
                 } else {
                     o.addProperty("blocks", blocks);
                     out.blocks += s.blocks.size();
+                    if (!out.meshes.isEmpty()) o.addProperty("mesh", encodeU16(mesh));
                 }
                 written.add(mine);
             }
@@ -304,6 +345,57 @@ public final class StructureFiles {
         return Base64.getEncoder().encodeToString(b.array());
     }
 
+    static String encodeU16(int[] values) {
+        ByteBuffer b = ByteBuffer.allocate(values.length * 2).order(ByteOrder.LITTLE_ENDIAN);
+        for (int v : values) b.putShort((short) v);
+        return Base64.getEncoder().encodeToString(b.array());
+    }
+
+    static int[] decodeU16(String s) {
+        ByteBuffer b = ByteBuffer.wrap(Base64.getDecoder().decode(s)).order(ByteOrder.LITTLE_ENDIAN);
+        int[] out = new int[b.remaining() / 2];
+        for (int i = 0; i < out.length; i++) out[i] = b.getShort() & 0xFFFF;
+        return out;
+    }
+
+    /** x, y, z, mesh per block as int16, int16, int16, uint16. */
+    static String encodeMeshSet(List<Integer> values) throws Problem {
+        ByteBuffer b = ByteBuffer.allocate(values.size() * 2).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < values.size(); i++) {
+            int v = values.get(i).intValue();
+            if (i % 4 < 3 ? v < Short.MIN_VALUE || v > Short.MAX_VALUE : v < 0 || v > 0xFFFF) throw new Problem("a block is too far from the controller");
+            b.putShort((short) v);
+        }
+        return Base64.getEncoder().encodeToString(b.array());
+    }
+
+    /** The mesh of each block of shape i, in the order of blocksOf; null when the shapes have no meshes. */
+    public static int[] meshesOf(JsonArray shapes, int i) {
+        JsonObject s = shapes.get(i).getAsJsonObject();
+        if (s.has("as")) return meshesOf(shapes, checkedEarlier(s.get("as").getAsInt(), i));
+        if (s.has("blocks")) return s.has("mesh") ? decodeU16(s.get("mesh").getAsString()) : null;
+        int from = checkedEarlier(s.get("from").getAsInt(), i);
+        int[] baseMesh = meshesOf(shapes, from);
+        if (baseMesh == null) return null;
+        int[] base = blocksOf(shapes, from);
+        Map<Long, Integer> at = new HashMap<Long, Integer>();
+        for (int k = 0; k < baseMesh.length && k * 5 < base.length; k++) at.put(Long.valueOf(position(base[k * 5], base[k * 5 + 1], base[k * 5 + 2])), Integer.valueOf(baseMesh[k]));
+        if (s.has("meshSet")) {
+            ByteBuffer b = ByteBuffer.wrap(Base64.getDecoder().decode(s.get("meshSet").getAsString())).order(ByteOrder.LITTLE_ENDIAN);
+            while (b.remaining() >= 8) {
+                int x = b.getShort(), y = b.getShort(), z = b.getShort(), m = b.getShort() & 0xFFFF;
+                at.put(Long.valueOf(position(x, y, z)), Integer.valueOf(m));
+            }
+        }
+        int[] blocks = blocksOf(shapes, i);
+        int[] out = new int[blocks.length / 5];
+        for (int k = 0; k < out.length; k++) {
+            Integer m = at.get(Long.valueOf(position(blocks[k * 5], blocks[k * 5 + 1], blocks[k * 5 + 2])));
+            out[k] = m == null ? NO_ELEMENT : m.intValue();
+        }
+        return out;
+    }
+
     public static int[] decode(String blocks) {
         byte[] bytes = Base64.getDecoder().decode(blocks);
         if (bytes.length % BLOCK_BYTES != 0) throw new IllegalArgumentException("not whole blocks");
@@ -321,11 +413,18 @@ public final class StructureFiles {
 
         final String id, item;
         final JsonObject content;
+        /** The bundle the content names as "meshes", or null. */
+        final byte[] meshes;
 
         public Entry(String id, String item, JsonObject content) {
+            this(id, item, content, null);
+        }
+
+        public Entry(String id, String item, JsonObject content, byte[] meshes) {
             this.id = id;
             this.item = item;
             this.content = content;
+            this.meshes = meshes;
         }
     }
 
@@ -351,8 +450,12 @@ public final class StructureFiles {
         return "s/" + sha1(bytes).substring(0, 16) + ".json";
     }
 
-    /** Writes index.json and the structure files into dir (emptied first); returns the files and bytes written. */
     public static int[] write(File dir, List<Entry> entries, Map<String, String> versions) throws IOException, Problem {
+        return write(dir, entries, versions, null);
+    }
+
+    /** Writes index.json, the structure files and, with shared, their geometry into dir (emptied first); returns the files and bytes written. */
+    public static int[] write(File dir, List<Entry> entries, Map<String, String> versions, MeshFiles.Shared shared) throws IOException, Problem {
         deleteTree(dir);
         File s = new File(dir, "s");
         if (!s.mkdirs()) throw new IOException("cannot create " + s);
@@ -389,6 +492,15 @@ public final class StructureFiles {
         JsonObject v = new JsonObject();
         for (Map.Entry<String, String> e : new TreeMap<String, String>(versions).entrySet()) v.addProperty(e.getKey(), e.getValue());
         index.add("versions", v);
+        if (shared != null) {
+            List<byte[]> bundles = new ArrayList<byte[]>();
+            for (Entry e : sorted) if (e.meshes != null) bundles.add(e.meshes);
+            long[] g = MeshFiles.write(dir, bundles, shared);
+            files += (int) g[0];
+            total += g[1];
+            index.addProperty("items", "items.json");
+            index.addProperty("sprites", "sprites.json");
+        }
         index.add("structures", list);
         byte[] b = bytes(index);
         Files.write(new File(dir, "index.json").toPath(), b);
@@ -408,6 +520,7 @@ public final class StructureFiles {
         }
         if (!index.has("format") || !FORMAT.equals(index.get("format").getAsString())) out.add("index.json has the wrong format");
         Set<String> listed = new HashSet<String>();
+        Map<String, Integer> bundles = new HashMap<String, Integer>();
         JsonArray list = index.has("structures") && index.get("structures").isJsonArray() ? index.getAsJsonArray("structures") : new JsonArray();
         if (list.size() == 0) out.add("index.json lists no structure");
         for (JsonElement el : list) {
@@ -428,7 +541,7 @@ public final class StructureFiles {
             }
             if (!fileName(b).equals(name)) out.add(id + ": " + name + " doesn't match its bytes");
             try {
-                structureProblems(id, JsonParser.parseString(new String(b, StandardCharsets.UTF_8)).getAsJsonObject(), out);
+                structureProblems(id, JsonParser.parseString(new String(b, StandardCharsets.UTF_8)).getAsJsonObject(), out, bundles);
             } catch (Exception e) {
                 out.add(id + ": " + name + " is not a structure (" + e.getClass().getSimpleName() + ")");
             }
@@ -437,14 +550,37 @@ public final class StructureFiles {
         for (File f : files == null ? new File[0] : files) {
             if (!listed.contains("s/" + f.getName())) out.add("s/" + f.getName() + " is not listed");
         }
+        boolean geometry = index.has("sprites");
+        if (geometry) MeshFiles.problems(dir, bundles, out);
+        Set<String> allowed = new HashSet<String>(Arrays.asList("index.json", "s"));
+        if (geometry) allowed.addAll(Arrays.asList("meshes", "sprites", "items.json", "sprites.json"));
         File[] top = dir.listFiles();
         for (File f : top == null ? new File[0] : top) {
-            if (!f.getName().equals("index.json") && !f.getName().equals("s")) out.add(f.getName() + " doesn't belong in the folder");
+            if (!allowed.contains(f.getName())) out.add(f.getName() + " doesn't belong in the folder");
         }
         return out;
     }
 
-    private static void structureProblems(String id, JsonObject o, List<String> out) {
+    private static void structureProblems(String id, JsonObject o, List<String> out, Map<String, Integer> bundles) {
+        if (o.has("meshes")) {
+            String name = o.get("meshes").getAsString();
+            int most = 0;
+            JsonArray all = o.getAsJsonArray("shapes");
+            for (int i = 0; i < all.size(); i++) {
+                try {
+                    int[] m = meshesOf(all, i);
+                    if (m == null || m.length != blocksOf(all, i).length / 5) {
+                        out.add(id + ": shape " + i + " has no mesh for each block");
+                        continue;
+                    }
+                    for (int x : m) most = Math.max(most, x + 1);
+                } catch (RuntimeException e) {
+                    // reported below
+                }
+            }
+            Integer known = bundles.get(name);
+            bundles.put(name, Integer.valueOf(Math.max(known == null ? 0 : known.intValue(), most)));
+        }
         int palette = o.getAsJsonArray("palette").size();
         int elements = o.getAsJsonArray("elements").size();
         JsonArray shapes = o.getAsJsonArray("shapes");

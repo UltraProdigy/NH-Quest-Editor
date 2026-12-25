@@ -214,6 +214,7 @@ public final class GtnhCalcOracleMod {
                 for (Object v : ((java.util.Map<?, ?>) failed).values()) n += ((Number) v).intValue();
                 StageManifest.partFailed("structures/controllers", n + " controller(s) could not be built; left out, first: " + ((java.util.Map<?, ?>) failed).keySet().iterator().next());
             }
+            if (info.get("geometry") != null) StageManifest.partFailed("structures/geometry", String.valueOf(info.get("geometry")));
             StageManifest.finished(Stages.Stage.STRUCTURES.id);
         } catch (Throwable t) {
             StageManifest.mark("structuresFinished");
