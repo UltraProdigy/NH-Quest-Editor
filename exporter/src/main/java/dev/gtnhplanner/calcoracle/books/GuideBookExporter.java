@@ -56,6 +56,7 @@ public final class GuideBookExporter {
     private static final String GN = "com.hfstudio.guidenh.";
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final int MAX_WARNINGS = 300;
+    private static final java.util.regex.Pattern PRE_SRC = java.util.regex.Pattern.compile("\\bsrc=\"([^\"]+)\"");
 
     private final File out;
     private final List<String> warnings = new ArrayList<String>();
@@ -311,6 +312,22 @@ public final class GuideBookExporter {
             } else if (name.equals("Latex")) {
                 JsonObject drawn = latex(BookFiles.attr(o, "formula"), pageId);
                 if (drawn != null) o.add("latex", drawn);
+            } else if (name.equals("pre")) {
+                // Scene tags indented so far that they read as code: the files their src names, for the site.
+                JsonObject files = new JsonObject();
+                JsonElement kids = o.get("children");
+                if (kids != null && kids.isJsonArray()) {
+                    for (JsonElement c : kids.getAsJsonArray()) {
+                        String text = c.isJsonObject() ? BookFiles.string(c.getAsJsonObject(), "value") : null;
+                        if (text == null) continue;
+                        java.util.regex.Matcher m = PRE_SRC.matcher(text);
+                        while (m.find()) {
+                            String asset = files.has(m.group(1)) ? null : asset(guide, pageId, m.group(1));
+                            if (asset != null) files.addProperty(m.group(1), asset);
+                        }
+                    }
+                }
+                if (files.size() > 0) o.add("assets", files);
             } else {
                 refs(o, name, namespace, pageItems);
                 String src = BookFiles.attr(o, "src");
