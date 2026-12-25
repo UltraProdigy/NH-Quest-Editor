@@ -14,7 +14,7 @@ export function creditsOf(book: Book | null, entry: Entry | null, notice: string
       title: book.pictures.lexicon ? 'Text and pictures' : 'Text',
       lines: [
         sourceLine(botania),
-        [{ text: 'Changed: the text is reformatted for the web, with some colours darker; the book\'s pictures are cut, repeated and scaled to fit the window. A leaf and two small marks are this site\'s own.' }],
+        [{ text: 'Changed: text reformatted, some colours darker; pictures cut, repeated and scaled to fit. The leaf and two small marks are our own.' }],
       ],
     },
     ...(book.categories.some((c) => c.pic) ? [{

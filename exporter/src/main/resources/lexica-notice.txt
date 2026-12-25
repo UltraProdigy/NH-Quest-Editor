@@ -2,7 +2,7 @@ THE LEXICA BOTANIA'S TEXT AND PICTURES
 
 The Lexica Botania is the book of the Minecraft mod Botania by Vazkii (https://botaniamod.net), here as shipped with
 GT New Horizons (https://github.com/GTNewHorizons/Botania). Its text and pictures are used under the Botania License,
-https://botaniamod.net/license.html. This is an unofficial fan project; neither Vazkii nor the other authors endorse it.
+https://botaniamod.net/license.html.
 
 What was changed: the text is reformatted for the web and some of its colours are darker, its words are as the game
 shows them. The picture files are unchanged copies from the mods. The site cuts the book, its paper and its ribbons into

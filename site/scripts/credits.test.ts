@@ -13,7 +13,6 @@ import { readBook as readThaum } from '../src/thaum/model.ts';
 const made = (name: string): Source => ({ name, author: `${name}'s author`, license: `${name} license`, licenseUrl: `https://l/${name}`, url: `https://u/${name}` });
 const words = (c: Credit) => c.lines.map((l) => l.map((r) => r.text).join(' '));
 const links = (all: Credit[]) => all.flatMap((c) => c.lines.flat()).flatMap((r) => r.link ?? []);
-const ISSUES = 'https://github.com/UltraProdigy/NH-Quest-Editor/issues';
 
 /** Every source with its author, license and both links, and the site's own words at the end. */
 function whole(all: Credit[], sources: Source[], notice?: string) {
@@ -23,8 +22,8 @@ function whole(all: Credit[], sources: Source[], notice?: string) {
     for (const link of [s.url, s.licenseUrl]) assert.ok(links(all).includes(link), link);
   }
   if (sources.length) assert.match(text, /Changed: /);
-  assert.match(words(all.at(-1)!)[0], /^Unofficial fan site, not affiliated with .*Mojang or Microsoft\.$/);
-  assert.ok(links(all).includes(ISSUES));
+  assert.match(words(all.at(-1)!)[0], /^Not affiliated with .*Mojang or Microsoft\.$/);
+  assert.ok(!links(all).some((l) => l.includes('/issues')));
   assert.equal(links(all).includes('notice'), notice !== undefined);
 }
 

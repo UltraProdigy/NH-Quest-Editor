@@ -2,7 +2,7 @@ THE THAUMONOMICON'S TEXT
 
 The Thaumonomicon is the book of the Minecraft mod Thaumcraft 4 by Azanor. Many other mods add research of their own to
 it. The texts here are only those of the mods listed below, as shipped with GT New Horizons, each under its own license.
-In thaum.json "by" names the mod of a text. This is an unofficial fan project; none of the authors endorse it.
+In thaum.json "by" names the mod of a text.
 
 Not included, as their authors keep all rights or allow no changed copies: the texts of Thaumcraft itself, Automagy,
 Railcraft, Extra Utilities and Tainted Magic, texts that repeat theirs, and texts whose author isn't known. No pictures
@@ -11,9 +11,6 @@ of any mod are included.
 What was changed: the texts are taken out of the mods' language files and reformatted for the web: line breaks, lines and
 colours are drawn by the site, and pictures inside a text are left out. The words are as GT New Horizons ships them, which
 may differ from the original mods.
-
-Is a text of yours here and you want it changed or removed? Open an issue at
-https://github.com/UltraProdigy/NH-Quest-Editor/issues and it will be.
 
 
 CREATIVE COMMONS

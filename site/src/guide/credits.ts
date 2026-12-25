@@ -17,7 +17,7 @@ export function creditsOf(index: GuideIndex | null, page: GuidePage | null): Cre
           { text: `GTNH Guide Pack${index.pack.version ? ` ${index.pack.version}` : ''}`, link: PACK_URL }, { text: 'by the GT New Horizons team and its contributors:' },
           { text: index.license.replace(/^[^:]*:\s*/, ''), link: index.licenseUrl },
         ],
-        [{ text: 'Changed: laid out for the web, with recipes and items from this site\'s data.' }],
+        [{ text: 'Changed: laid out for the web, with this site\'s recipes and items.' }],
       ],
     }] : []),
     closing(''),

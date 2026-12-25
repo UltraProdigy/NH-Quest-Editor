@@ -75,9 +75,8 @@ export const sourceLine = (s: Source): Run[] => [{ text: s.name, link: s.url }, 
 export const closing = (others: string, notice?: string): Credit => ({
   title: 'This site',
   lines: [
-    [{ text: `Unofficial fan site, not affiliated with ${others}Mojang or Microsoft.` }],
-    [{ text: 'Something of yours here that should change or go?' }, { text: 'Open an issue', link: 'https://github.com/UltraProdigy/NH-Quest-Editor/issues' }],
-    ...(notice ? [[{ text: 'Full notice, with the licenses', link: notice }]] : []),
+    [{ text: `Not affiliated with ${others}Mojang or Microsoft.` }],
+    ...(notice ? [[{ text: 'Full notice', link: notice }]] : []),
   ],
 });
 

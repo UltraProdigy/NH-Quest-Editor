@@ -11,11 +11,11 @@ export function creditsOf(book: Book | null, entry: Entry | null, notice: string
     ...(own.length ? [{ title: 'This entry\'s text', lines: own.map(sourceLine) }] : []),
     {
       title: 'Thaumonomicon',
-      lines: [[{ text: 'The book of Thaumcraft by Azanor, with research of its addons by their authors. Thaumcraft\'s texts aren\'t here, and the book, the map and the signs are this site\'s own artwork.' }]],
+      lines: [[{ text: 'Thaumcraft by Azanor; addon research by their authors. Thaumcraft\'s own texts are left out. Book, map and symbols are our own art.' }]],
     },
     ...(all.length ? [{
       title: 'Texts of addons',
-      lines: [...all.map(sourceLine), [{ text: 'Changed: reformatted for the web, without the pictures inside them. The words are as GT New Horizons ships them.' }]],
+      lines: [...all.map(sourceLine), [{ text: 'Changed: reformatted, pictures left out.' }]],
     }] : []),
     closing('Azanor, the addons\' authors, ', book?.texts ? notice : undefined),
   ];
