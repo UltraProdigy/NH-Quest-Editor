@@ -75,6 +75,7 @@ export class Scene {
   private atlasCanvas: HTMLCanvasElement | null = null;
   private atlasTex: WebGLTexture | null = null;
   private texOf: HTMLCanvasElement | null = null;
+  private gen = 0;
   private sheets = new Map<number, HTMLImageElement>();
   private lastEye: number[] = [];
   /** A composed scene's blocks, which no shape gives. */
@@ -261,7 +262,19 @@ export class Scene {
     if (gl) this.upload(gl);
   }
 
+  /** Whether the scene is on the GPU of this context (not one lost since). */
+  ready(gl: Gl): this is { gpu: GpuScene } {
+    if (this.gen !== gl.generation) {
+      this.gpu = null;
+      this.atlasTex = null;
+      this.texOf = null;
+      this.gen = gl.generation;
+    }
+    return !!this.gpu;
+  }
+
   upload(gl: Gl) {
+    this.ready(gl);
     if (!this.built || !this.atlasCanvas) return;
     gl.free(this.gpu, true);
     if (this.texOf !== this.atlasCanvas) {
@@ -281,7 +294,7 @@ export class Scene {
 
   /** Outlines a block (null: none). */
   outline(gl: Gl, b: Block | null) {
-    if (!this.gpu) return;
+    if (!this.ready(gl)) return;
     if (this.gpu.lines) gl.gl.deleteBuffer(this.gpu.lines);
     this.gpu.lines = b ? gl.lines(cubeEdges([b])) : null;
     this.gpu.lineCount = b ? 24 : 0;
@@ -289,7 +302,7 @@ export class Scene {
 
   /** Outlines the hatch places shown, in their hint dot's colour (off: none). */
   markHatches(gl: Gl, on: boolean) {
-    if (!this.gpu) return;
+    if (!this.ready(gl)) return;
     for (const k of this.gpu.marks ?? []) gl.gl.deleteBuffer(k.buf);
     this.gpu.marks = [];
     if (!on) return;
@@ -306,6 +319,7 @@ export class Scene {
 
   /** Brings animated sprites to the frame for this time; true if any changed. */
   animate(gl: Gl, ms: number): boolean {
+    this.ready(gl);
     if (!this.atlasTex) return false;
     let changed = false;
     const ticks = ms / 50;
@@ -321,7 +335,7 @@ export class Scene {
 
   /** Sorts translucent quads for an eye that moved. */
   sort(gl: Gl, eye: number[]) {
-    if (!this.gpu || (this.lastEye.length && Math.hypot(eye[0] - this.lastEye[0], eye[1] - this.lastEye[1], eye[2] - this.lastEye[2]) < 1e-3)) return;
+    if (!this.ready(gl) || (this.lastEye.length && Math.hypot(eye[0] - this.lastEye[0], eye[1] - this.lastEye[1], eye[2] - this.lastEye[2]) < 1e-3)) return;
     this.lastEye = eye;
     for (const g of this.gpu.translucent) {
       sortBackToFront(g.chunk, eye);
@@ -336,6 +350,7 @@ export class Scene {
   }
 
   drop(gl: Gl | null) {
+    if (gl) this.ready(gl);
     gl?.free(this.gpu, true);
     if (gl && !gl.lost && this.atlasTex) gl.gl.deleteTexture(this.atlasTex);
     this.gpu = null;

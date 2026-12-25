@@ -23,6 +23,7 @@ export class StructureView extends BasePanel implements TouchView {
   /** Set once this view can't draw (no WebGL, or the context was lost): show the block list instead. */
   failed = false;
   onSelect: (b: Block | null) => void = () => {};
+  /** Called when the view fails, and when it draws again after a lost context. */
   onFail: () => void = () => {};
   private gl: Gl | null;
   private cache = document.createElement('canvas');
@@ -33,15 +34,25 @@ export class StructureView extends BasePanel implements TouchView {
   private finger: [number, number] | null = null;
   private pinchAt: [number, number] | null = null;
   private stopLost: (() => void) | null = null;
+  private stopRestored: (() => void) | null = null;
+  private disposed = false;
+  private byLoss = false;
 
   constructor(t: GuiRect, readonly scene: Scene) {
     super(t);
-    this.gl = Gl.get();
+    this.gl = Gl.get() ?? Gl.lostOne();
     if (!this.gl) {
       this.failed = true;
       return;
     }
     this.stopLost = this.gl.whenLost(() => this.fail());
+    this.stopRestored = this.gl.whenRestored(() => this.recover());
+    if (this.gl.lost) {
+      this.failed = this.byLoss = true;
+      scene.select(scene.shape, null);
+      this.orbit.fit(scene.built!.min, scene.built!.max);
+      return;
+    }
     try {
       scene.select(scene.shape, this.gl);
       this.orbit.fit(scene.built!.min, scene.built!.max);
@@ -54,7 +65,27 @@ export class StructureView extends BasePanel implements TouchView {
   private fail() {
     if (this.failed) return;
     this.failed = true;
-    this.stopLost?.();
+    this.byLoss = !!this.gl?.lost;
+    if (!this.byLoss) {
+      this.stopLost?.();
+      this.stopRestored?.();
+    }
+    this.onFail();
+  }
+
+  /** Draws again once a lost context is back. */
+  private recover() {
+    if (this.disposed || !this.gl || !this.failed || !this.byLoss) return;
+    this.failed = false;
+    try {
+      this.scene.select(this.scene.shape, this.gl);
+    } catch (e) {
+      console.warn('3D view:', e);
+      this.fail();
+      return;
+    }
+    this.decorate();
+    this.dirty = true;
     this.onFail();
   }
 
@@ -109,6 +140,8 @@ export class StructureView extends BasePanel implements TouchView {
   /** Lets go of the GPU (the screen is closed). */
   dispose() {
     this.stopLost?.();
+    this.stopRestored?.();
+    this.disposed = true;
     this.scene.drop(this.gl);
     this.failed = true;
   }
@@ -140,7 +173,7 @@ export class StructureView extends BasePanel implements TouchView {
 
   private render(w: number, h: number) {
     const gl = this.gl!, s = this.scene;
-    if (!s.gpu) {
+    if (!s.ready(gl)) {
       s.upload(gl);
       this.decorate();
     }

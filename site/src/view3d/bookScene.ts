@@ -57,7 +57,8 @@ export function drawSpin(gfx: Gfx, op: SpinOp): boolean {
   if (!st) states.set(op.key, (st = { scene: null, failed: false, loading: false, tries: 0, retryAt: 0, centre: [0, 0, 0], reach: 1, high: 1, cache: document.createElement('canvas'), used: 0 }));
   st.used = ++clock;
   const gl = Gl.get();
-  if (!gl) fail(st, new Error('no WebGL'));
+  // A lost context comes back: wait for it.
+  if (!gl && !Gl.lostOne()) fail(st, new Error('no WebGL'));
   if (st.failed || !gl) return false;
   if (!st.scene && !st.loading && performance.now() >= st.retryAt) {
     st.loading = true;
@@ -83,7 +84,7 @@ export function drawSpin(gfx: Gfx, op: SpinOp): boolean {
   animating();
   const scene = st.scene;
   try {
-    if (!scene.gpu) scene.upload(gl);
+    if (!scene.ready(gl)) scene.upload(gl);
     if (scene.animated) scene.animate(gl, gfx.now);
     const t = TILT * (Math.PI / 180);
     const tall = st.high * Math.cos(t) + 2 * st.reach * Math.sin(t), wide = 2 * st.reach;

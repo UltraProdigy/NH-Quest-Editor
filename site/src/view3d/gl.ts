@@ -23,27 +23,49 @@ export interface GpuScene { atlas: WebGLTexture; solid: GpuChunk[]; translucent:
 export class Gl {
   readonly gl: Ctx;
   lost = false;
-  private prog: WebGLProgram;
-  private line: WebGLProgram;
-  private loc: { p: number; uv: number; c: number; m: WebGLUniformLocation; t: WebGLUniformLocation; cut: WebGLUniformLocation };
-  private lineLoc: { p: number; m: WebGLUniformLocation; col: WebGLUniformLocation };
+  /** Counts restores: GPU things made under another one are gone. */
+  generation = 0;
+  private prog!: WebGLProgram;
+  private line!: WebGLProgram;
+  private loc!: { p: number; uv: number; c: number; m: WebGLUniformLocation; t: WebGLUniformLocation; cut: WebGLUniformLocation };
+  private lineLoc!: { p: number; m: WebGLUniformLocation; col: WebGLUniformLocation };
   private onLost = new Set<() => void>();
+  private onRestored = new Set<() => void>();
   readonly maxTexture: number;
 
   private constructor(readonly canvas: HTMLCanvasElement, gl: Ctx) {
     this.gl = gl;
+    this.setUp();
+    this.maxTexture = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.lost = true;
+      for (const f of [...this.onLost]) f();
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => this.restore());
+  }
+
+  private setUp() {
+    const gl = this.gl;
     this.prog = program(gl, VS, FS);
     this.line = program(gl, LINE_VS, LINE_FS);
     const u = (p: WebGLProgram, n: string) => gl.getUniformLocation(p, n)!;
     this.loc = { p: gl.getAttribLocation(this.prog, 'p'), uv: gl.getAttribLocation(this.prog, 'uv'), c: gl.getAttribLocation(this.prog, 'c'),
       m: u(this.prog, 'm'), t: u(this.prog, 't'), cut: u(this.prog, 'cut') };
     this.lineLoc = { p: gl.getAttribLocation(this.line, 'p'), m: u(this.line, 'm'), col: u(this.line, 'col') };
-    this.maxTexture = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
-    this.canvas.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-      this.lost = true;
-      for (const f of this.onLost) f();
-    });
+  }
+
+  private restore() {
+    if (!this.lost || this.gl.isContextLost()) return;
+    try {
+      this.setUp();
+    } catch (e) {
+      console.warn('WebGL:', e);
+      return;
+    }
+    this.lost = false;
+    this.generation++;
+    for (const f of [...this.onRestored]) f();
   }
 
   private static made: Gl | null | undefined;
@@ -61,12 +83,25 @@ export class Gl {
         console.warn('WebGL:', e);
       }
     }
+    // A restore whose event was missed.
+    if (Gl.made?.lost) Gl.made.restore();
     return Gl.made && !Gl.made.lost ? Gl.made : null;
+  }
+
+  /** The shared context while it is lost, to wait for its return. */
+  static lostOne(): Gl | null {
+    return Gl.made?.lost ? Gl.made : null;
   }
 
   whenLost(f: () => void) {
     this.onLost.add(f);
     return () => this.onLost.delete(f);
+  }
+
+  /** Calls f each time the context comes back, with everything made before gone. */
+  whenRestored(f: () => void) {
+    this.onRestored.add(f);
+    return () => this.onRestored.delete(f);
   }
 
   texture(source: TexImageSource): WebGLTexture {

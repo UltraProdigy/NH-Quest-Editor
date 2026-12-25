@@ -56,6 +56,9 @@ interface State {
   tiers: number[];
   tier: number;
   stopLost?: () => void;
+  stopRestored?: () => void;
+  /** Failed because the context was lost: drawn again when it is back. */
+  lost?: boolean;
 }
 
 const states = new WeakMap<GuideNode, State>();
@@ -163,7 +166,7 @@ function gridLines(b: Bounds): Float32Array {
 
 function decorate(st: State, gl: Gl) {
   const s = st.scene;
-  if (!s?.gpu) return;
+  if (!s?.ready(gl)) return;
   for (const k of s.gpu.marks ?? []) gl.gl.deleteBuffer(k.buf);
   s.gpu.marks = [];
   if (st.grid && st.bounds) {
@@ -174,11 +177,11 @@ function decorate(st: State, gl: Gl) {
 
 function render(st: State, op: SceneOp, gl: Gl, rw: number, rh: number) {
   const s = st.scene!;
-  if (!s.gpu) {
+  if (!s.ready(gl)) {
     s.upload(gl);
     decorate(st, gl);
   }
-  if (!s.gpu) return;
+  if (!s.ready(gl)) return;
   const r = rotation(st.cam);
   s.sort(gl, [0, 1, 2].map((i) => st.centre[i] + r[6 + i] * 1000));
   gl.draw(s.gpu, matrix(st.cam, st.centre, op.w, op.h), rw, rh);
@@ -196,7 +199,10 @@ function render(st: State, op: SceneOp, gl: Gl, rw: number, rh: number) {
 function fail(st: State, e: unknown) {
   if (!st.failed) console.warn('Guide scene:', e);
   st.failed = true;
-  st.stopLost?.();
+  if (!st.lost) {
+    st.stopLost?.();
+    st.stopRestored?.();
+  }
   invalidate();
 }
 
@@ -255,10 +261,21 @@ export function draw(gfx: Gfx, op: SceneOp, mx: number, my: number, host: Host) 
     border(gfx, op, BORDER);
   }
   const gl = Gl.get();
-  if (!gl && !st.failed) fail(st, new Error('no WebGL'));
+  if (!gl && !st.failed && !Gl.lostOne()) fail(st, new Error('no WebGL'));
   if (!st.scene && !st.loading && !st.failed && gl && performance.now() >= st.retryAt) {
     st.loading = true;
-    st.stopLost ??= gl.whenLost(() => fail(st, new Error('WebGL context lost')));
+    st.stopLost ??= gl.whenLost(() => {
+      if (st.failed) return;
+      st.lost = true;
+      fail(st, new Error('WebGL context lost'));
+    });
+    st.stopRestored ??= gl.whenRestored(() => {
+      if (!st.lost) return;
+      st.lost = st.failed = false;
+      st.drawnAt = '';
+      st.dirty = true;
+      invalidate();
+    });
     load(op.plan, gl).then((scene) => {
       st.scene = scene;
       st.loading = false;
