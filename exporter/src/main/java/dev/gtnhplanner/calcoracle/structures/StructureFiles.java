@@ -415,18 +415,32 @@ public final class StructureFiles {
         final JsonObject content;
         /** The bundle the content names as "meshes", or null. */
         final byte[] meshes;
+        /** A guide scene's file, by the sha1 of its bytes (the books stage names it so); null for a structure. */
+        final String sha1;
 
         public Entry(String id, String item, JsonObject content) {
             this(id, item, content, null);
         }
 
         public Entry(String id, String item, JsonObject content, byte[] meshes) {
+            this(id, item, content, meshes, null);
+        }
+
+        public Entry(String id, String item, JsonObject content, byte[] meshes, String sha1) {
             this.id = id;
             this.item = item;
             this.content = content;
             this.meshes = meshes;
+            this.sha1 = sha1;
+        }
+
+        boolean isScene() {
+            return id.startsWith(SCENE_PREFIX);
         }
     }
+
+    /** Guide scenes are listed apart, under "scenes". */
+    static final String SCENE_PREFIX = "guide:";
 
     /** GregTech's ids by number, then the rest by name. */
     static final Comparator<String> IDS = new Comparator<String>() {
@@ -467,7 +481,7 @@ public final class StructureFiles {
                 return IDS.compare(a.id, b.id);
             }
         });
-        JsonArray list = new JsonArray();
+        JsonArray list = new JsonArray(), scenes = new JsonArray();
         Set<String> ids = new HashSet<String>();
         long total = 0;
         int files = 0;
@@ -484,8 +498,9 @@ public final class StructureFiles {
             JsonObject o = new JsonObject();
             o.addProperty("id", e.id);
             if (e.item != null) o.addProperty("item", e.item);
+            if (e.sha1 != null) o.addProperty("sha1", e.sha1);
             o.addProperty("file", name);
-            list.add(o);
+            (e.isScene() ? scenes : list).add(o);
         }
         JsonObject index = new JsonObject();
         index.addProperty("format", FORMAT);
@@ -502,6 +517,7 @@ public final class StructureFiles {
             index.addProperty("sprites", "sprites.json");
         }
         index.add("structures", list);
+        if (scenes.size() > 0) index.add("scenes", scenes);
         byte[] b = bytes(index);
         Files.write(new File(dir, "index.json").toPath(), b);
         return new int[] {files + 1, (int) Math.min(Integer.MAX_VALUE, total + b.length)};
@@ -523,7 +539,10 @@ public final class StructureFiles {
         Map<String, Integer> bundles = new HashMap<String, Integer>();
         JsonArray list = index.has("structures") && index.get("structures").isJsonArray() ? index.getAsJsonArray("structures") : new JsonArray();
         if (list.size() == 0) out.add("index.json lists no structure");
-        for (JsonElement el : list) {
+        List<JsonElement> every = new ArrayList<JsonElement>();
+        for (JsonElement el : list) every.add(el);
+        if (index.has("scenes") && index.get("scenes").isJsonArray()) for (JsonElement el : index.getAsJsonArray("scenes")) every.add(el);
+        for (JsonElement el : every) {
             JsonObject entry = el.getAsJsonObject();
             String id = entry.has("id") ? entry.get("id").getAsString() : "?";
             String name = entry.has("file") ? entry.get("file").getAsString() : "";

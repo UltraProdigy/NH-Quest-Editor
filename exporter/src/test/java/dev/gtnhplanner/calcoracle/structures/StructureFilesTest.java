@@ -207,6 +207,28 @@ class StructureFilesTest {
     }
 
     @Test
+    void guideScenesAreListedApart(@TempDir File tmp) throws Exception {
+        File dir = new File(tmp, "structures");
+        List<StructureFiles.Entry> e = entries();
+        StructureFiles.Entry first = e.get(0);
+        e.add(new StructureFiles.Entry("guide:mod:a/b.snbt", null, first.content, null, "ab12"));
+        StructureFiles.write(dir, e, versions());
+        JsonObject o = JsonParser.parseString(new String(Files.readAllBytes(new File(dir, "index.json").toPath()), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(4, o.getAsJsonArray("structures").size());
+        JsonObject scene = o.getAsJsonArray("scenes").get(0).getAsJsonObject();
+        assertEquals("guide:mod:a/b.snbt", scene.get("id").getAsString());
+        assertEquals("ab12", scene.get("sha1").getAsString());
+        assertEquals(Collections.<String>emptyList(), StructureFiles.problems(dir));
+    }
+
+    @Test
+    void guideBlockTagsBecomeItemKeys() {
+        java.util.Set<String> keys = new java.util.TreeSet<String>();
+        GuideScenes.blockTags("<Block id=\"gregtech:gt.blockcasings2:5\" /> <Block id=\"minecraft:furnace\" p:facing=\"north\"/> <Block id=\"Mod:Thing\" meta={3} />", keys);
+        assertEquals(new java.util.TreeSet<String>(Arrays.asList("gregtech:gt.blockcasings2@5", "minecraft:furnace", "mod:thing@3")), keys);
+    }
+
+    @Test
     void writingEmptiesTheFolderFirst(@TempDir File tmp) throws Exception {
         File dir = new File(tmp, "structures");
         new File(dir, "s").mkdirs();

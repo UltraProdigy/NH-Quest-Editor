@@ -30,6 +30,9 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
@@ -96,7 +99,9 @@ public final class StructureExporter {
     private final Map<String, Integer> failures = new TreeMap<String, Integer>();
     private final Map<String, Integer> channelUse = new TreeMap<String, Integer>();
     private final Map<String, Integer> shapeChannels = new TreeMap<String, Integer>();
-    private int candidateFailures, cut, cappedTiers, cappedChannels, shapes, stored, blocks, largest;
+    private int candidateFailures, cut, cappedTiers, cappedChannels, shapes, stored, blocks, largest, sceneBlocks;
+    private String guideProblem;
+    private final Map<String, Integer> sceneFailures = new TreeMap<String, Integer>();
     private String largestId;
     private final Map<String, Long> slowest = new LinkedHashMap<String, Long>();
 
@@ -168,8 +173,18 @@ public final class StructureExporter {
         if (entries.isEmpty()) throw new StructureFiles.Problem("no structure could be built");
         int items = 0;
         long geometryStarted = System.currentTimeMillis();
+        GuideScenes guide = null;
+        List<StructureFiles.Entry> scenes = new ArrayList<StructureFiles.Entry>();
         if (geometry != null) {
-            items = captureCandidates(entries);
+            try {
+                guide = GuideScenes.read(dev.gtnhplanner.calcoracle.books.GuideBookExporter.packZip());
+            } catch (Throwable t) {
+                guideProblem = reason(t);
+            }
+        }
+        if (geometry != null) {
+            items = captureCandidates(entries, guide == null ? Collections.<String>emptySet() : guide.blocks);
+            if (guide != null) scenes = captureScenes(guide);
             ClientThread.call(new Callable<Object>() {
 
                 @Override
@@ -184,7 +199,9 @@ public final class StructureExporter {
             String v = modVersion(mod);
             if (v != null) versions.put(mod.toLowerCase(java.util.Locale.ROOT), v);
         }
-        int[] written = StructureFiles.write(dir, entries, versions, geometry == null ? null : geometry.shared);
+        List<StructureFiles.Entry> all = new ArrayList<StructureFiles.Entry>(entries);
+        all.addAll(scenes);
+        int[] written = StructureFiles.write(dir, all, versions, geometry == null ? null : geometry.shared);
         List<String> problems = StructureFiles.problems(dir);
         if (!problems.isEmpty()) {
             StructureFiles.deleteTree(dir);
@@ -232,6 +249,15 @@ public final class StructureExporter {
             info.put("spritesWithheld", Integer.valueOf(kept));
             info.put("withheld", geometry.withheld);
             info.put("candidateSeconds", Long.valueOf((System.currentTimeMillis() - geometryStarted) / 1000L));
+            if (guide == null) {
+                info.put("guideScenes", "left out: " + guideProblem);
+            } else {
+                info.put("guideSceneFiles", Integer.valueOf(guide.scenes.size()));
+                info.put("guideScenesWritten", Integer.valueOf(scenes.size()));
+                info.put("guideSceneBlocks", Integer.valueOf(sceneBlocks));
+                info.put("guideBlockTags", Integer.valueOf(guide.blocks.size()));
+                info.put("guideSceneFailures", sceneFailures);
+            }
         }
         info.put("seconds", Long.valueOf((System.currentTimeMillis() - started) / 1000L));
         return info;
@@ -676,13 +702,13 @@ public final class StructureExporter {
     }
 
     /** Every block an element accepts, captured by itself; returns how many were. */
-    private int captureCandidates(List<StructureFiles.Entry> entries) throws Exception {
+    private int captureCandidates(List<StructureFiles.Entry> entries, Set<String> more) throws Exception {
         final Map<String, Item> items = new HashMap<String, Item>();
         for (Object name : Item.itemRegistry.getKeys()) {
             Item item = (Item) Item.itemRegistry.getObject(name);
             if (item != null) items.put(BookFiles.itemKey(String.valueOf(name), 0), item);
         }
-        Set<String> keys = new TreeSet<String>();
+        Set<String> keys = new TreeSet<String>(more);
         for (StructureFiles.Entry e : entries) {
             for (com.google.gson.JsonElement el : e.content.getAsJsonArray("elements")) {
                 JsonArray cand = el.getAsJsonObject().getAsJsonArray("cand");
@@ -738,6 +764,141 @@ public final class StructureExporter {
             candidateFailures++;
             return null;
         }
+    }
+
+    /** The guide's structure files placed in a dummy world (GuideNH reads them) and captured block by block. */
+    private List<StructureFiles.Entry> captureScenes(GuideScenes guide) throws Exception {
+        List<StructureFiles.Entry> out = new ArrayList<StructureFiles.Entry>();
+        final Method read;
+        try {
+            read = Class.forName("com.hfstudio.guidenh.guide.internal.structure.GuideTextNbtCodec").getMethod("readStructureNbt", byte[].class);
+        } catch (ClassNotFoundException | NoSuchMethodException e) {
+            guideProblem = "GuideNH's structure reader isn't what the exporter knows: " + e.getMessage();
+            return out;
+        }
+        for (final GuideScenes.Scene s : guide.scenes) {
+            if (System.currentTimeMillis() > stageDeadline) {
+                count(sceneFailures, "outOfTime");
+                break;
+            }
+            try {
+                StructureFiles.Entry e = ClientThread.call(new Callable<StructureFiles.Entry>() {
+
+                    @Override
+                    public StructureFiles.Entry call() throws Exception {
+                        return captureScene(s, (NBTTagCompound) read.invoke(null, (Object) s.data));
+                    }
+                }, 5);
+                if (e != null) out.add(e);
+            } catch (Throwable t) {
+                Throwable cause = t instanceof java.util.concurrent.ExecutionException && t.getCause() != null ? t.getCause() : t;
+                if (cause instanceof java.lang.reflect.InvocationTargetException && cause.getCause() != null) cause = cause.getCause();
+                count(sceneFailures, reason(cause));
+                GtnhCalcOracleMod.LOG.warn("Guide scene {} left out: {}", s.id, reason(cause));
+            }
+        }
+        return out;
+    }
+
+    private StructureFiles.Entry captureScene(GuideScenes.Scene s, NBTTagCompound root) throws Exception {
+        NBTTagList palette = root.getTagList("palette", 10);
+        NBTTagList list = root.getTagList("blocks", 10);
+        World world = newWorld();
+        fakePlayer.setWorld(world);
+        List<int[]> at = new ArrayList<int[]>();
+        List<TileEntity> tiles = new ArrayList<TileEntity>();
+        for (int i = 0; i < list.tagCount(); i++) {
+            NBTTagCompound b = list.getCompoundTagAt(i);
+            int state = b.getInteger("state");
+            int[] pos = b.getIntArray("pos");
+            if (state < 0 || state >= palette.tagCount() || pos.length < 3) continue;
+            Block block = (Block) Block.blockRegistry.getObject(palette.getCompoundTagAt(state).getString("Name"));
+            if (block == null || block == Blocks.air) continue;
+            int x = pos[0], y = pos[1] + 64, z = pos[2];
+            if (y < 1 || y > 254) continue;
+            world.setBlock(x, y, z, block, b.getInteger("meta"), 2);
+            if (b.hasKey("nbt", 10)) {
+                NBTTagCompound nbt = (NBTTagCompound) b.getCompoundTag("nbt").copy();
+                nbt.setInteger("x", x);
+                nbt.setInteger("y", y);
+                nbt.setInteger("z", z);
+                try {
+                    TileEntity te = TileEntity.createAndLoadEntity(nbt);
+                    if (te != null) {
+                        world.setTileEntity(x, y, z, te);
+                        tiles.add(te);
+                        networkState(te, b.getCompoundTag("guidenh_server_preview_supplement"));
+                    }
+                } catch (Throwable t) {
+                    count(sceneFailures, "tile " + reason(t));
+                }
+            }
+            at.add(new int[] {x, y, z});
+        }
+        // AE2's cables work out what they connect to from their neighbours.
+        for (TileEntity te : tiles) {
+            try {
+                Object bus = te.getClass().getMethod("getCableBus").invoke(te);
+                if (bus != null) bus.getClass().getMethod("updateConnections").invoke(bus);
+            } catch (Throwable ignored) {
+                // not a cable bus
+            }
+        }
+        if (at.isEmpty()) throw new Skip("noBlocks");
+        List<StructureFiles.Placed> placed = new ArrayList<StructureFiles.Placed>(at.size());
+        for (int[] p : at) {
+            if (world.getBlock(p[0], p[1], p[2]) == Blocks.air) continue;
+            placed.add(placedAt(world, p[0], p[1], p[2], null, geometry.capture(world, p[0], p[1], p[2])));
+        }
+        sceneBlocks += placed.size();
+        StructureFiles.Assembled a = StructureFiles.assemble(Collections.singletonList(new StructureFiles.Shape(1, Collections.<String, Integer>emptyMap(), placed)));
+        JsonObject o = new JsonObject();
+        o.addProperty("tiers", Integer.valueOf(1));
+        o.add("channels", new JsonObject());
+        o.add("palette", a.palette);
+        o.add("shapes", a.shapes);
+        byte[] bundle = null;
+        if (!a.meshes.isEmpty()) {
+            List<MeshFiles.Mesh> used = new ArrayList<MeshFiles.Mesh>();
+            for (String id : a.meshes) used.add(geometry.mesh(id));
+            bundle = MeshFiles.bundle(used);
+            o.addProperty("meshes", MeshFiles.bundleName(bundle));
+        }
+        o.add("elements", new JsonArray());
+        o.add("hints", new JsonObject());
+        return new StructureFiles.Entry(s.id, null, o, bundle, s.sha1);
+    }
+
+    /** AE2's state a client gets with a tile (drive lights, facing), as GuideNH stored it with the scene. */
+    private static void networkState(TileEntity te, NBTTagCompound supplement) {
+        NBTTagCompound got = supplement.getCompoundTag("guidenh.ae2.ae_base_tile_network");
+        String b64 = got.getString("b64");
+        if (b64.isEmpty()) return;
+        try {
+            NBTTagCompound data = new NBTTagCompound();
+            data.setByteArray("X", java.util.Base64.getDecoder().decode(b64));
+            te.onDataPacket(null, new S35PacketUpdateTileEntity(te.xCoord, te.yCoord, te.zCoord, 64, data));
+        } catch (Throwable ignored) {
+            // drawn as loaded
+        }
+    }
+
+    /** A placed block of a world built at y 64, with its palette entry. */
+    private StructureFiles.Placed placedAt(World world, int x, int y, int z, Object element, String mesh) {
+        Block block = world.getBlock(x, y, z);
+        int meta = world.getBlockMetadata(x, y, z);
+        Item item = Item.getItemFromBlock(block);
+        String itemKey = null;
+        if (item != null) {
+            int damage;
+            try {
+                damage = block.getDamageValue(world, x, y, z);
+            } catch (Throwable t) {
+                damage = meta;
+            }
+            itemKey = itemKey(new ItemStack(item, 1, damage));
+        }
+        return new StructureFiles.Placed(x, y - 64, z, BookFiles.itemKey(String.valueOf(Block.blockRegistry.getNameForObject(block)), 0), meta, itemKey, element, mesh);
     }
 
     private static int countRefs(JsonArray shapes) {

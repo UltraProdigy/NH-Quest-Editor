@@ -416,6 +416,7 @@ public final class GuideBookExporter {
                 warn("page " + pageId + ": missing file " + url);
                 return null;
             }
+            if (assetId.getResourcePath().endsWith(".json")) bytes = ponderTexts(bytes);
             String file = BookFiles.assetFile(assetId.getResourcePath(), bytes);
             if (!new File(out, file).isFile()) {
                 write(file, bytes);
@@ -426,6 +427,33 @@ public final class GuideBookExporter {
         } catch (Throwable t) {
             warn("page " + pageId + ": file " + url + ": " + message(t));
             return null;
+        }
+    }
+
+    /** A ponder timeline with "text" beside each "textKey" and "label" beside each "labelKey", from the pack's English lang. */
+    static byte[] ponderTexts(byte[] bytes) {
+        try {
+            JsonElement root = JsonParser.parseString(new String(bytes, "UTF-8"));
+            if (!root.isJsonObject() || !root.getAsJsonObject().has("keyframes")) return bytes;
+            translate(root);
+            return GSON.toJson(root).getBytes("UTF-8");
+        } catch (Throwable t) {
+            return bytes;
+        }
+    }
+
+    private static void translate(JsonElement e) {
+        if (e.isJsonArray()) {
+            for (JsonElement c : e.getAsJsonArray()) translate(c);
+        } else if (e.isJsonObject()) {
+            JsonObject o = e.getAsJsonObject();
+            for (String[] k : new String[][] {{"textKey", "text"}, {"labelKey", "label"}}) {
+                if (!o.has(k[0]) || o.has(k[1]) || !o.get(k[0]).isJsonPrimitive()) continue;
+                String key = o.get(k[0]).getAsString();
+                String said = net.minecraft.client.resources.I18n.format(key);
+                if (said != null && !said.equals(key)) o.addProperty(k[1], said);
+            }
+            for (Map.Entry<String, JsonElement> c : o.entrySet()) translate(c.getValue());
         }
     }
 
