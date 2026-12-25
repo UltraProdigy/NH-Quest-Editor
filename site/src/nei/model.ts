@@ -172,8 +172,11 @@ export interface GtLayout {
 export interface NeiHandler {
   id: string;
   name: string;
-  /** quest: BetterQuesting's tab, whose recipes the site makes from the questbook (quests.ts). */
-  kind: 'shaped' | 'shapeless' | 'smelting' | 'gt' | 'generic' | 'quest';
+  /**
+   * quest: BetterQuesting's tab, whose recipes the site makes from the questbook (quests.ts).
+   * structure: BlockRenderer6343's multiblock tab, a 3D view per structure (neiStructures.ts).
+   */
+  kind: 'shaped' | 'shapeless' | 'smelting' | 'gt' | 'generic' | 'quest' | 'structure';
   count: number;
   /** Recipe chunks: [file number, recipe count], in recipe order. */
   chunks: [number, number][];

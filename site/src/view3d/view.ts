@@ -18,6 +18,8 @@ export class StructureView extends BasePanel implements TouchView {
   readonly orbit = new Orbit();
   readonly zoomable = true;
   selected: Block | null = null;
+  /** Hatch places outlined in their hint dot's colour. */
+  hatches = false;
   /** Set once this view can't draw (no WebGL, or the context was lost): show the block list instead. */
   failed = false;
   onSelect: (b: Block | null) => void = () => {};
@@ -70,6 +72,31 @@ export class StructureView extends BasePanel implements TouchView {
     this.orbit.radius = o.radius;
     if (Math.abs(o.radius - r) > r * 0.25) this.orbit.zoom = 1;
     this.select(null);
+    this.decorate();
+  }
+
+  /** Builds the shape again after a pick, pin or layer changed, keeping the camera and the picked block if it is still shown. */
+  refresh() {
+    const at = this.selected;
+    this.scene.select(this.scene.shape, this.failed ? null : this.gl);
+    this.selected = at ? this.scene.shown.find((b) => b.x === at.x && b.y === at.y && b.z === at.z) ?? null : null;
+    this.decorate();
+    if (at && !this.selected) this.onSelect(null);
+    this.dirty = true;
+    invalidate();
+  }
+
+  setHatches(on: boolean) {
+    this.hatches = on;
+    this.decorate();
+    this.dirty = true;
+    invalidate();
+  }
+
+  private decorate() {
+    if (!this.gl || this.failed) return;
+    this.scene.outline(this.gl, this.selected);
+    this.scene.markHatches(this.gl, this.hatches);
   }
 
   select(b: Block | null) {
@@ -113,7 +140,10 @@ export class StructureView extends BasePanel implements TouchView {
 
   private render(w: number, h: number) {
     const gl = this.gl!, s = this.scene;
-    if (!s.gpu) s.upload(gl);
+    if (!s.gpu) {
+      s.upload(gl);
+      this.decorate();
+    }
     if (!s.gpu) return;
     const { m, eye } = this.orbit.matrix(w / h);
     s.sort(gl, eye);
@@ -139,13 +169,17 @@ export class StructureView extends BasePanel implements TouchView {
     return !this.failed && contains(this.transform, mx, my);
   }
 
+  /** The block under a point of the screen. */
+  blockUnder(mx: number, my: number): Block | null {
+    const r = this.transform, s = this.scene;
+    if (!s.built || this.failed) return null;
+    const ray = this.orbit.ray((mx - r.x()) / r.w(), (my - r.y()) / r.h(), r.w() / r.h());
+    return (ray ? pick(s.grid, ray.from, ray.dir, s.built.min.map(Math.floor), s.built.max.map(Math.ceil)) : null)?.block ?? null;
+  }
+
   /** Picks the block under a point of the screen. */
   pickAt(mx: number, my: number) {
-    const r = this.transform, s = this.scene;
-    if (!s.built) return;
-    const ray = this.orbit.ray((mx - r.x()) / r.w(), (my - r.y()) / r.h(), r.w() / r.h());
-    const hit = ray ? pick(s.grid, ray.from, ray.dir, s.built.min.map(Math.floor), s.built.max.map(Math.ceil)) : null;
-    this.select(hit?.block ?? null);
+    if (this.scene.built) this.select(this.blockUnder(mx, my));
   }
 
   mouseDown(mx: number, my: number, b: number) {

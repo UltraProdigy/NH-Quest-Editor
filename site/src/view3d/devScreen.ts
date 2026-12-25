@@ -6,19 +6,16 @@ import { PanelButton, PanelGeneric } from '../gui/widgets.ts';
 import { tex } from '../gui/theme.ts';
 import { drawString } from '../gui/font.ts';
 import { splitString } from '../gui/text.ts';
-import { itemName } from '../gui/items.ts';
 import { invalidate } from '../gui/frame.ts';
-import { dataUrlOf } from '../version.ts';
+import { loadNei } from '../nei/data.ts';
+import { blockName, structureUrl } from '../neiStructures.ts';
 import { candidatesOf, materials, NONE, type Block, type StructureIndex } from './data.ts';
 import { Gl } from './gl.ts';
 import { loadIndex, Scene, type Where } from './scene.ts';
 import { StructureView } from './view.ts';
 
-const where: Where = (path) => dataUrlOf('latest', `structures/${path}`);
-const nameOf = (key: string) => {
-  const n = itemName(key.includes('@') ? key : `${key}@0`);
-  return n.includes(':') ? itemName(key) : n;
-};
+const where: Where = structureUrl;
+const nameOf = blockName;
 
 /** The one structure loaded: a new one lets go of the last. */
 let current: { id: string; scene: Promise<Scene | null> } | null = null;
@@ -56,6 +53,7 @@ export class StructureScreen extends Screen {
 
   constructor(parent: Screen | null, private id: string, private wantShape = 0) {
     super(parent);
+    void loadNei().then(() => invalidate());
     void loadIndex(where).then((ix) => {
       index = ix;
       if (!this.id && ix.structures[0]) {

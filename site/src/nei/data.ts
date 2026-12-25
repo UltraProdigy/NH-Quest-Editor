@@ -2,7 +2,7 @@
 // the first time a recipe view needs it and cached.
 
 import { fetchJson, dataUrl, image } from '../gui/assets.ts';
-import { type Gfx, keys as heldKeys } from '../gui/core.ts';
+import { type Gfx, type Tooltip, type TouchView, keys as heldKeys } from '../gui/core.ts';
 import { animating, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { drawItemKey, itemInfo, preloadIcons, itemFallback } from '../gui/items.ts';
@@ -212,6 +212,50 @@ export const questTab = {
   open: (_from: unknown, _questId: string): void => {},
 };
 
+/** What a multiblock tab's page shows and does, in the recipe window's container. */
+export interface StructurePage {
+  /** The structure's name, shown where NEI shows the recipe's name. */
+  title(): string;
+  /** Item indexes of the blocks it is built of, shown in the catalyst panel as BlockRenderer6343 does. */
+  catalysts(): number[];
+  draw(gfx: Gfx, area: { x: number; y: number; w: number; h: number }, mx: number, my: number): void;
+  mouseDown(mx: number, my: number, b: number): boolean;
+  mouseUp(mx: number, my: number, b: number): boolean;
+  scroll(mx: number, my: number, d: number): boolean;
+  key(e: KeyboardEvent, mx: number, my: number): boolean;
+  tooltip(mx: number, my: number): Tooltip;
+  touchDrag(mx: number, my: number, pinch: boolean): TouchView | null | undefined;
+  /** The item under the mouse, for R, U and A. */
+  hovered(mx: number, my: number): number | null;
+}
+
+export interface StructureContext {
+  /** The lookup's item and mode: a block's usages open at the tier it belongs to. */
+  key: string;
+  mode: 'recipe' | 'usage';
+  open(key: string, mode: 'recipe' | 'usage'): void;
+  /** The blocks (catalysts) changed. */
+  changed(): void;
+}
+
+/**
+ * BlockRenderer6343's multiblock tabs (kind "structure"): the structures an item is the controller of (made) or a block
+ * of (used), per tab, and the page for one. Installed by neiStructures.ts; without structures there are no tabs.
+ */
+export const structureTab = {
+  lookup: async (_key: string, _mode: 'made' | 'used'): Promise<{ handler: NeiHandler; recipes: number[] }[]> => [],
+  page: (_h: NeiHandler, _r: number, _ctx: StructureContext): StructurePage | null => null,
+};
+
+async function addStructures(m: Map<number, Set<number> | null>, key: string, mode: 'made' | 'used') {
+  for (const { handler, recipes } of await structureTab.lookup(key, mode).catch(() => [])) {
+    if (!recipes.length) continue;
+    let h = handlers.indexOf(handler);
+    if (h < 0) h = handlers.push(handler) - 1;
+    m.set(h, new Set(recipes));
+  }
+}
+
 async function addQuests(m: Map<number, Set<number> | null>, key: string, mode: 'made' | 'used') {
   const h = handlers.findIndex((x) => x.kind === 'quest');
   if (h < 0) return;
@@ -249,6 +293,7 @@ export async function recipesFor(key: string): Promise<HandlerRecipes[]> {
   if (ik !== baseKey(key)) merge(m, (await entry(baseKey(key)))?.m);
   for (const r of await Promise.all((await related(key, e, 'gm')).map(entry))) merge(m, r?.m, true);
   await addQuests(m, key, 'made');
+  await addStructures(m, key, 'made');
   return finish(m);
 }
 
@@ -274,6 +319,7 @@ export async function usagesFor(key: string): Promise<HandlerRecipes[]> {
     for (const oe of entries) merge(m, oe?.u);
   }
   await addQuests(m, key, 'used');
+  await addStructures(m, key, 'used');
   return finish(m);
 }
 

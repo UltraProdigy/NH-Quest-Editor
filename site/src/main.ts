@@ -18,6 +18,7 @@ import { loadQuestbook, loadVending, quest as getQuest, fullId, linesContaining,
 import { nbtFluidOf, nbtSpeciesOf, questTab, loadNei, itemIndexOf, itemKeyAt } from './nei/data.ts';
 import { toggleItem } from './nei/bookmarks.ts';
 import { installQuestTab } from './nei/quests.ts';
+import { installStructureTab } from './neiStructures.ts';
 import { QuestLinesScreen } from './screens/questLines.ts';
 import { QuestScreen } from './screens/quest.ts';
 import { SearchScreen } from './screens/search.ts';
@@ -175,6 +176,7 @@ async function start() {
   };
   // NEI's BetterQuesting tab: quests that ask for or give an item; their names open them.
   installQuestTab();
+  installStructureTab();
   questTab.open = (from, id) => host.show(new QuestScreen(from as Screen, id));
   itemLookup.variants = (title, stacks) => {
     const s = host.screen;

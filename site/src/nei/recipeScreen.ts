@@ -22,7 +22,8 @@ import { texture } from '../gui/assets.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import {
   handlerList, recipe as getRecipe, recipesFor, usagesFor, slotItem, slotItems, slotObj, slotAmount, drawNeiItem,
-  itemTooltipLines, itemKeyAt, itemName, itemIndexOf, shiftSlot, questTab, extraRecipes, type HandlerRecipes, type RecipeNote,
+  itemTooltipLines, itemKeyAt, itemName, itemIndexOf, shiftSlot, questTab, extraRecipes, structureTab, type HandlerRecipes, type RecipeNote,
+  type StructurePage,
 } from './data.ts';
 import { recipeSlots, recipeHeight, drawRecipeWidget, formatChance, questTitle, type PlacedSlot } from './handlers.ts';
 import type { NeiHandler, NeiRecipe } from './model.ts';
@@ -130,6 +131,25 @@ export class RecipeScreen extends Screen {
     return handlerList()[this.list[this.type]?.handler];
   }
   /** Recipe numbers of the open handler (all of them for a catalyst lookup). */
+  /** BlockRenderer6343's tab: the page of the structure shown, made when first needed. */
+  private sp: { key: string; page: StructurePage | null } | null = null;
+  private structurePage(): StructurePage | null {
+    const h = this.handler();
+    const r = this.pages[this.page]?.[0];
+    if (h?.kind !== 'structure' || r === undefined) return null;
+    const key = `${h.id}/${r}`;
+    if (this.sp?.key !== key) {
+      this.sp = { key, page: null };
+      this.sp.page = structureTab.page(h, r, {
+        key: this.itemKey,
+        mode: this.mode,
+        open: (k, m) => this.open(this, k, m),
+        changed: () => this.layoutOverlay(),
+      });
+    }
+    return this.sp.page;
+  }
+
   private recipes(): number[] {
     const e = this.list[this.type];
     if (!e) return [];
@@ -374,7 +394,8 @@ export class RecipeScreen extends Screen {
   /** GuiRecipeCatalyst: a grid of 16 px slots, filled column by column from the right. */
   private catalysts(): { rect: Rect; slots: { x: number; y: number; slot: number }[] } | null {
     const h = this.handler();
-    const items = (h?.catalysts ?? []).map((c) => slotItems(c)[0]).filter((i) => i !== undefined && i >= 0);
+    const sp = this.structurePage();
+    const items = sp ? sp.catalysts() : (h?.catalysts ?? []).map((c) => slotItems(c)[0]).filter((i) => i !== undefined && i >= 0);
     if (!items.length) return null;
     const avail = this.ySize - 5;
     const perCol = Math.floor(Math.max(0, avail - 2 - 12) / 16);
@@ -550,7 +571,7 @@ export class RecipeScreen extends Screen {
       drawString(gfx, t, x, y, hover ? 0xffffff55 : 0xffffffff, true);
     };
     const h = this.handler();
-    if (h) label(h.name.trim(), ta, this.list.length > 1);
+    if (h) label(this.structurePage()?.title() ?? h.name.trim(), ta, this.list.length > 1);
     label(`Page ${this.page + 1}/${Math.max(1, this.pages.length)}`, pa, false);
     const icons = [recipeTex.ICON_PREV, recipeTex.ICON_NEXT];
     const types = this.list.length > 1, paged = this.pages.length > 1;
@@ -585,7 +606,7 @@ export class RecipeScreen extends Screen {
     const h = this.handler();
     const textMiddle = Math.trunc((BUTTON_W - 9) / 2);
     if (h) {
-      const title = h.name.trim();
+      const title = cropText(this.structurePage()?.title() ?? h.name.trim(), ta.w - 2);
       const tw = stringWidth(title);
       const tx = this.gl + Math.trunc((X_SIZE - tw) / 2), ty = ta.y + textMiddle;
       const hover = inside({ x: tx, y: ty, w: tw, h: 9 }, mx, my);
@@ -649,6 +670,8 @@ export class RecipeScreen extends Screen {
   private drawRecipes(gfx: Gfx, mx: number, my: number, now: number) {
     const h = this.handler();
     if (!h) return;
+    const sp = this.structurePage();
+    if (sp) return sp.draw(gfx, this.container(), mx, my);
     const hi = this.list[this.type].handler;
     // A page that fits its container is drawn without a scissor (ScrollContainer.draw): what a
     // handler draws outside its area, or a wide handler past the window, shows. A recipe taller
@@ -779,6 +802,7 @@ export class RecipeScreen extends Screen {
 
   mouseDown(mx: number, my: number, b: number) {
     if (this.overlay.mouseDown(mx, my, b)) return true;
+    if (this.structurePage()?.mouseDown(mx, my, b)) return true;
     if (b !== 0 && b !== 1) return true;
     // BetterQuesting's tab: clicking a quest's name opens the quest (QuestRecipeHandler.mouseClicked).
     const quest = this.questAt(mx, my);
@@ -815,6 +839,7 @@ export class RecipeScreen extends Screen {
   }
   mouseUp(mx: number, my: number, b: number) {
     this.overlay.mouseUp(mx, my, b);
+    this.structurePage()?.mouseUp(mx, my, b);
     return true;
   }
 
@@ -832,7 +857,9 @@ export class RecipeScreen extends Screen {
   private pager = new SwipePager((d) => this.changePage(d));
 
   /** Touch: a swipe over the recipes turns their pages, one over NEI's item list that list's. */
-  touchDrag(mx: number, my: number, pinch = false): TouchView | undefined {
+  touchDrag(mx: number, my: number, pinch = false): TouchView | null | undefined {
+    const st = this.structurePage()?.touchDrag(mx, my, pinch);
+    if (st !== undefined) return st;
     if (pinch) return undefined;
     const v = this.overlay.touchDrag(mx, my);
     if (v) return v;
@@ -841,6 +868,7 @@ export class RecipeScreen extends Screen {
 
   scroll(mx: number, my: number, d: number) {
     if (this.overlay.scroll(mx, my, d)) return true;
+    if (this.structurePage()?.scroll(mx, my, d)) return true;
     // Shift + scroll over a cycling stack shows its next or previous item (RecipeWidget.onMouseWheel).
     if (heldKeys.shift) {
       const hit = this.hovered(mx, my);
@@ -865,6 +893,8 @@ export class RecipeScreen extends Screen {
   key(e: KeyboardEvent) {
     const [lmx, lmy] = this.lastMouse ?? [-1, -1];
     if (this.overlay.key(e, lmx, lmy)) return true;
+    const sp = this.structurePage();
+    if (sp?.key(e, lmx, lmy)) return true;
     const k = e.key.toLowerCase();
     if (e.key === 'Escape') {
       // Escape closes every recipe screen at once (NEI returns to the first GUI).
@@ -892,7 +922,7 @@ export class RecipeScreen extends Screen {
     if ((k === 'r' || k === 'u') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const mode = k === 'r' ? 'recipe' : 'usage';
       const hit = this.lastMouse ? this.hovered(this.lastMouse[0], this.lastMouse[1]) : null;
-      const item = hit?.item ?? this.overlay.hoveredItem(lmx, lmy);
+      const item = hit?.item ?? sp?.hovered(lmx, lmy) ?? this.overlay.hoveredItem(lmx, lmy);
       if (item !== null && item !== undefined) {
         this.open(this, itemKeyAt(item), mode);
         return true;
@@ -936,6 +966,8 @@ export class RecipeScreen extends Screen {
     this.lastMouse = [mx, my];
     const panelTip = this.overlay.tooltip(mx, my);
     if (panelTip) return panelTip;
+    const st = this.structurePage()?.tooltip(mx, my);
+    if (st) return st;
     const hit = this.hovered(mx, my);
     // A fluid tank the handler draws (not a stack): only the lines the tank gives.
     if (hit?.ps?.hidden && hit.ps.name) return [hit.ps.name, ...(hit.ps.tip ?? [])];

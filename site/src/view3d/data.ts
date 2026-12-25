@@ -159,3 +159,52 @@ export function materials(s: StructureFile, blocks: Block[]): [string, number][]
   }
   return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
 }
+
+/** A slider of BlockRenderer6343's: the master tier, a channel that changes the shape, or one that swaps blocks. 0 is "not set". */
+export interface Control { name: string; kind: 'tier' | 'shape' | 'swap'; values: number[] }
+
+export function controlsOf(s: StructureFile, choices = shapeChoices(s)): Control[] {
+  const out: Control[] = [];
+  const tiers = [...new Set(choices.filter((c) => !Object.keys(c.ch).length).map((c) => c.tier))].sort((a, b) => a - b);
+  if (tiers.length > 1) out.push({ name: 'tier', kind: 'tier', values: tiers });
+  for (const [name, c] of Object.entries(s.channels ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (c.shape) {
+      const values = [...new Set(choices.map((x) => x.ch[name]).filter((v) => v !== undefined))].sort((a, b) => a - b);
+      if (values.length) out.push({ name, kind: 'shape', values: [0, ...values] });
+    } else if (s.elements?.some((e) => e.ch?.includes(name) && e.tiers?.length)) {
+      const top = Math.max(c.max, 1);
+      out.push({ name, kind: 'swap', values: Array.from({ length: top + 1 }, (_, i) => i) });
+    }
+  }
+  return out;
+}
+
+/** The shape for a tier and the shape channels set (0: not set): the same channels at the nearest tier, else the tier's own shape. */
+export function findShape(choices: ShapeChoice[], tier: number, set: Record<string, number>): number {
+  const want = Object.entries(set).filter(([, v]) => v);
+  const same = (c: ShapeChoice) => Object.keys(c.ch).length === want.length && want.every(([k, v]) => c.ch[k] === v);
+  let list = choices.filter(same);
+  if (!list.length) list = choices.filter((c) => !Object.keys(c.ch).length);
+  if (!list.length) return 0;
+  return list.reduce((a, c) => (Math.abs(c.tier - tier) < Math.abs(a.tier - tier) ? c : a)).shape;
+}
+
+/** The blocks swapped by channels set (0: not set): element -> its tier's item. */
+export function swapsFor(s: StructureFile, set: Record<string, number>): Map<number, string> {
+  const out = new Map<number, string>();
+  (s.elements ?? []).forEach((e, i) => {
+    const v = e.ch?.map((c) => set[c] ?? 0).find((x) => x > 0);
+    if (v && e.tiers?.length) out.set(i, e.tiers[Math.min(v, e.tiers.length) - 1]);
+  });
+  return out;
+}
+
+/** Where a block key sits in a structure's tiered elements: the channel and value that show it. */
+export function tierOf(s: StructureFile, key: string): { ch: string; value: number } | null {
+  const k = key.toLowerCase().replace(/@0$/, '');
+  for (const e of s.elements ?? []) {
+    const i = (e.tiers ?? []).findIndex((t) => t.toLowerCase().replace(/@0$/, '') === k);
+    if (i >= 0 && e.ch?.length) return { ch: e.ch[0], value: i + 1 };
+  }
+  return null;
+}
