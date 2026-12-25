@@ -5,6 +5,7 @@ import { Rect, keys as heldKeys, mouseButtons, type Gfx, type TipLine, type Tool
 import { animating, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { splitString } from '../gui/text.ts';
+import { trim } from '../book/parts.ts';
 import { Btn, guiButton, inside, LINESPACE, type Rect as Box } from '../nei/draw.ts';
 import { drawNeiItem, itemTooltipLines, type StructureContext, type StructurePage } from '../nei/data.ts';
 import { acceptsFollowing } from '../nei/recipeScreen.ts';
@@ -259,7 +260,8 @@ export class StructureTabPage implements StructurePage {
       let y = l.view.y + 2;
       for (const [k, n] of materials(s.file, s.blocks)) {
         if (y + 9 > l.view.y + l.view.h) break;
-        drawString(gfx, `§7${n} x §f${blockName(k)}`, l.view.x + 2, y, 0xffffffff, true);
+        const count = `${n} x `;
+        drawString(gfx, `§7${count}§f${trim(blockName(k), l.view.w - 4 - stringWidth(count))}`, l.view.x + 2, y, 0xffffffff, true);
         y += 10;
       }
     } else view.draw(gfx, mx, my);
