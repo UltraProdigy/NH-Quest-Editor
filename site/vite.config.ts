@@ -7,11 +7,11 @@ export default defineConfig(({ command }) => ({
   define: { __DEV_PAGES__: JSON.stringify(command === 'serve' || process.env.DEV_PAGES === '1') },
   plugins: [{
     name: 'chunk-report',
-    generateBundle(_: unknown, bundle: Record<string, { type: string; modules?: Record<string, { renderedLength: number }> }>) {
+    generateBundle(_: unknown, bundle: Record<string, { type: string; imports?: string[]; modules?: Record<string, { renderedLength: number }> }>) {
       for (const [file, c] of Object.entries(bundle)) {
         if (c.type !== 'chunk' || !c.modules) continue;
         const mods = Object.entries(c.modules).filter(([, m]) => m.renderedLength > 0).map(([id, m]) => `${id.replace(/^.*\/site\//, '')}=${m.renderedLength}`);
-        console.log(`chunk ${file}: ${mods.join(' ')}`);
+        console.log(`chunk ${file} imports [${(c.imports ?? []).join(' ')}]: ${mods.join(' ')}`);
       }
     },
   }],
