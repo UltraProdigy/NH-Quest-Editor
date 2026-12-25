@@ -170,6 +170,20 @@ public final class StructureExporter {
         } finally {
             MinecraftForge.EVENT_BUS.unregister(listener);
         }
+        try {
+            StructureFiles.Entry gaia = ClientThread.call(new Callable<StructureFiles.Entry>() {
+
+                @Override
+                public StructureFiles.Entry call() throws Exception {
+                    return gaia();
+                }
+            }, 5);
+            if (gaia != null) entries.add(gaia);
+        } catch (Throwable t) {
+            Throwable cause = t instanceof java.util.concurrent.ExecutionException && t.getCause() != null ? t.getCause() : t;
+            if (cause instanceof java.lang.reflect.InvocationTargetException && cause.getCause() != null) cause = cause.getCause();
+            count(failures, "gaia: " + reason(cause));
+        }
         if (entries.isEmpty()) throw new StructureFiles.Problem("no structure could be built");
         int items = 0;
         long geometryStarted = System.currentTimeMillis();
@@ -963,6 +977,62 @@ public final class StructureExporter {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    /** Botania's Gaia ritual, which has no controller in StructureLib: the Lexica's own blocks round the beacon. */
+    private StructureFiles.Entry gaia() throws Exception {
+        Class<?> boss;
+        try {
+            boss = Class.forName("vazkii.botania.common.entity.EntityDoppleganger");
+        } catch (ClassNotFoundException e) {
+            return null;
+        }
+        Object set = boss.getMethod("makeMultiblockSet").invoke(null);
+        Object mb = set.getClass().getMethod("getForIndex", int.class).invoke(set, Integer.valueOf(0));
+        List<Object[]> parts = new ArrayList<Object[]>();
+        int[] origin = null;
+        for (Object c : (List<?>) mb.getClass().getMethod("getComponents").invoke(mb)) {
+            Block block = (Block) c.getClass().getMethod("getBlock").invoke(c);
+            int meta = ((Number) c.getClass().getMethod("getMeta").invoke(c)).intValue();
+            net.minecraft.util.ChunkCoordinates p = (net.minecraft.util.ChunkCoordinates) c.getClass().getMethod("getRelativePosition").invoke(c);
+            parts.add(new Object[] {block, Integer.valueOf(meta), new int[] {p.posX, p.posY, p.posZ}});
+            if (block == Blocks.beacon) origin = new int[] {p.posX, p.posY, p.posZ};
+        }
+        if (origin == null) throw new Skip("noBeacon");
+        World world = newWorld();
+        fakePlayer.setWorld(world);
+        List<int[]> at = new ArrayList<int[]>();
+        for (Object[] part : parts) {
+            int[] p = (int[]) part[2];
+            int x = p[0] - origin[0], y = p[1] - origin[1] + 64, z = p[2] - origin[2];
+            world.setBlock(x, y, z, (Block) part[0], ((Integer) part[1]).intValue(), 2);
+            at.add(new int[] {x, y, z});
+        }
+        List<StructureFiles.Placed> placed = new ArrayList<StructureFiles.Placed>(at.size());
+        for (int[] p : at) {
+            if (world.getBlock(p[0], p[1], p[2]) == Blocks.air) continue;
+            placed.add(placedAt(world, p[0], p[1], p[2], null, geometry == null ? null : geometry.capture(world, p[0], p[1], p[2])));
+        }
+        if (placed.isEmpty()) throw new Skip("noBlocks");
+        StructureFiles.Assembled a = StructureFiles.assemble(Collections.singletonList(new StructureFiles.Shape(1, Collections.<String, Integer>emptyMap(), placed)));
+        JsonObject o = new JsonObject();
+        o.addProperty("tiers", Integer.valueOf(1));
+        o.add("channels", new JsonObject());
+        o.add("palette", a.palette);
+        o.add("shapes", a.shapes);
+        byte[] bundle = null;
+        if (!a.meshes.isEmpty()) {
+            List<MeshFiles.Mesh> used = new ArrayList<MeshFiles.Mesh>();
+            for (String id : a.meshes) used.add(geometry.mesh(id));
+            bundle = MeshFiles.bundle(used);
+            o.addProperty("meshes", MeshFiles.bundleName(bundle));
+        }
+        o.add("elements", new JsonArray());
+        o.add("hints", new JsonObject());
+        shapes++;
+        stored++;
+        blocks += a.blocks;
+        return new StructureFiles.Entry("sl:" + boss.getName(), itemKey(new ItemStack(Blocks.beacon)), o, bundle);
     }
 
     /** AE2's state a client gets with a tile (drive lights, facing), as GuideNH stored it with the scene. */
