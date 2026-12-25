@@ -35,6 +35,9 @@ interface State {
   scene: Scene | null;
   failed: boolean;
   loading: boolean;
+  /** Failed loads so far, and when the next try may start (a dropped connection gets a few more). */
+  tries: number;
+  retryAt: number;
   bounds: Bounds | null;
   centre: Vec3;
   cam: Cam;
@@ -61,7 +64,7 @@ function stateOf(op: SceneOp): State {
   if (!st) {
     const cam = { ...op.plan.camera, zoom: op.plan.camera.zoom ?? 1 };
     st = {
-      scene: null, failed: false, loading: false, bounds: null, centre: [0, 0, 0], cam, start: cam, fitFor: '', touched: false,
+      scene: null, failed: false, loading: false, tries: 0, retryAt: 0, bounds: null, centre: [0, 0, 0], cam, start: cam, fitFor: '', touched: false,
       layer: null, grid: op.plan.showGrid, cache: document.createElement('canvas'), dirty: true, drawnAt: '', used: 0, guiToCss: 1,
     };
     states.set(op.node, st);
@@ -243,9 +246,9 @@ export function draw(gfx: Gfx, op: SceneOp, mx: number, my: number, host: Host) 
   }
   const gl = Gl.get();
   if (!gl && !st.failed) fail(st, new Error('no WebGL'));
-  if (!st.scene && !st.loading && !st.failed && gl) {
+  if (!st.scene && !st.loading && !st.failed && gl && performance.now() >= st.retryAt) {
     st.loading = true;
-    st.stopLost = gl.whenLost(() => fail(st, new Error('WebGL context lost')));
+    st.stopLost ??= gl.whenLost(() => fail(st, new Error('WebGL context lost')));
     load(op.plan, gl).then((scene) => {
       st.scene = scene;
       st.loading = false;
@@ -254,7 +257,10 @@ export function draw(gfx: Gfx, op: SceneOp, mx: number, my: number, host: Host) 
       invalidate();
     }, (e) => {
       st.loading = false;
-      fail(st, e);
+      if (e instanceof TypeError && ++st.tries < 4) {
+        st.retryAt = performance.now() + 3000 * st.tries;
+        setTimeout(invalidate, 3000 * st.tries + 50);
+      } else fail(st, e);
     });
   }
   if (st.failed && !op.plan.background) {
