@@ -459,6 +459,18 @@ public final class GuideBookExporter {
         }
     }
 
+    /** A key as GuideNH reads ponder text: its guides' own lang files, then the game's. */
+    private static String guideText(String key) {
+        try {
+            Object v = Class.forName(GN + "guide.internal.localization.GuideLanguageIndex").getMethod("getValue", String.class, String.class)
+                .invoke(null, "en_us", key);
+            if (v instanceof String && !((String) v).isEmpty()) return (String) v;
+        } catch (Throwable t) {
+            // GuideNH changed: the game's lang only
+        }
+        return net.minecraft.client.resources.I18n.format(key);
+    }
+
     private static void translate(JsonElement e) {
         if (e.isJsonArray()) {
             for (JsonElement c : e.getAsJsonArray()) translate(c);
@@ -467,7 +479,7 @@ public final class GuideBookExporter {
             for (String[] k : new String[][] {{"textKey", "text"}, {"labelKey", "label"}}) {
                 if (!o.has(k[0]) || o.has(k[1]) || !o.get(k[0]).isJsonPrimitive()) continue;
                 String key = o.get(k[0]).getAsString();
-                String said = net.minecraft.client.resources.I18n.format(key);
+                String said = guideText(key);
                 if (said != null && !said.equals(key)) o.addProperty(k[1], said);
             }
             for (Map.Entry<String, JsonElement> c : o.entrySet()) translate(c.getValue());
