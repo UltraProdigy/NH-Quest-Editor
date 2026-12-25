@@ -160,7 +160,8 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
       pictures.set(texture, name);
     }
   }
-  const textOf = (t: Text | undefined) => (book.pageText === true && t?.text?.trim() ? t.text : undefined);
+  /** A text only with a mod that the export lists as allowing it. */
+  const textOf = (t: Text | undefined) => (book.pageText === true && t?.text?.trim() && Object.hasOwn(book.sources ?? {}, t.by ?? 'Botania') ? t.text : undefined);
 
   let read: ReturnType<typeof readTabs> | null = null;
   try {

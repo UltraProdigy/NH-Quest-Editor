@@ -282,10 +282,13 @@ test('build: a text that isn\'t by the entry\'s mod is warned of', () => {
   const root = temp();
   const { src, neiDir, out } = fixture(root, (b) => {
     b.pageText = true;
+    Object.assign(b, { sources: { Botania: MAKER, Addon: MAKER } });
     Object.assign(b.entries[1].pages[0], { text: TEXT, by: 'Addon' });
+    Object.assign(b.entries[1].pages[1] ?? b.entries[0].pages[0], { text: 'Unlisted words', by: 'Stranger' });
   });
   writeFileSync(join(src, 'NOTICE.txt'), 'By a made-up maker.');
   assert.ok(buildLexica(src, out, neiDir).warnings.includes('reeds: page 1 has a text of Addon, the entry is of Botania'));
+  for (const [f, text] of raw(out)) assert.doesNotMatch(text, /Unlisted words/, f);
   rmSync(root, { recursive: true });
 });
 
