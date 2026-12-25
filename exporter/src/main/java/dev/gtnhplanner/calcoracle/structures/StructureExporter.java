@@ -443,7 +443,10 @@ public final class StructureExporter {
         String item = itemKey(builder.stack);
 
         Built first = builder.build(trigger(1, Collections.<String, Integer>emptyMap(), true), true);
-        if (first.shape.size() <= 1) throw new Skip("noBlocks");
+        // Some start with the controller alone (Blood Magic's altar at tier 1).
+        if (first.shape.size() <= 1 && builder.build(trigger(2, Collections.<String, Integer>emptyMap(), true), false).shape.size() <= 1) {
+            throw new Skip("noBlocks");
+        }
         Object context = first.context;
         Map<Object, int[]> firstAt = new IdentityHashMap<Object, int[]>(first.firstAt);
         List<StructureFiles.Shape> list = new ArrayList<StructureFiles.Shape>();
