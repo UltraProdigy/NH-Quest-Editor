@@ -230,7 +230,7 @@ export function buildStructures(src: string, out: string): Stats {
   stats.meshes = meshes.size;
 
   rmSync(out, { recursive: true, force: true });
-  for (const d of ['s', 'meshes', 'sprites', 'items']) mkdirSync(join(out, d), { recursive: true });
+  for (const d of ['s', 'meshes', 'sprites', 'items', 'uses']) mkdirSync(join(out, d), { recursive: true });
   const save = (name: string, data: Buffer) => {
     writeFileSync(join(out, name), data);
     stats.files[name] = data.length;
@@ -288,6 +288,8 @@ export function buildStructures(src: string, out: string): Stats {
     return { id, item, file };
   });
 
+  const usesFile = json('uses', usesOf(structures));
+
   const usedBundles: number[] = [];
   const itemsOut = Object.fromEntries(Object.entries(itemKeys).map(([key, k]) => {
     const [b, m] = at.get(k)!;
@@ -336,10 +338,26 @@ export function buildStructures(src: string, out: string): Stats {
   stats.sheets = sheets.length;
   const spritesFile = json('sprites', { sheets, sprites });
 
-  const indexOut = Buffer.from(JSON.stringify({ format: FORMAT, versions: index.versions, items: itemsFile, sprites: spritesFile, structures: list }));
+  const indexOut = Buffer.from(JSON.stringify({ format: FORMAT, versions: index.versions, items: itemsFile, sprites: spritesFile, uses: usesFile, structures: list }));
   // Last: the 3D data is there once this is.
   save('index.json', indexOut);
   return stats;
+}
+
+/** An item key as NEI writes it: a candidate without meta is meta 0. */
+export const neiKey = (key: string) => (key.includes('@') ? key : `${key}@0`);
+
+/** NEI usages: every block a structure accepts (its own and its elements' candidates) -> structure numbers, the controller left out. */
+export function usesOf(list: { item: string; s: { palette: Palette[]; elements?: unknown } }[]): Record<string, number[]> {
+  const out = new Map<string, number[]>();
+  list.forEach(({ item, s }, n) => {
+    const keys = new Set<string>();
+    for (const p of s.palette) keys.add(neiKey(p.item ?? `${p.block}@${p.meta}`));
+    for (const e of (s.elements ?? []) as { tiers?: string[]; cand?: string[] }[]) for (const k of [...(e.tiers ?? []), ...(e.cand ?? [])]) keys.add(neiKey(k));
+    keys.delete(neiKey(item));
+    for (const k of keys) (out.get(k) ?? out.set(k, []).get(k)!).push(n);
+  });
+  return Object.fromEntries([...out].sort(([a], [b]) => compare(a, b)));
 }
 
 const top = (counts: Record<string, [number, number]>, n: number) => Object.entries(counts).sort(([a, x], [b, y]) => y[0] - x[0] || compare(a, b)).slice(0, n)
@@ -354,7 +372,7 @@ export function report(s: Stats, all = false): string {
   return [
     `**Structures (3D)**: ${s.structures} structures, ${s.shapes} shapes, ${s.blocks} blocks; ${sizes.length} files, ${mb(sum(/./))} ` +
       `(s/ ${mb(sum(/^s\//))}, ${s.bundlesOut[0]} mesh bundles ${mb(s.bundlesOut[1])} for ${s.meshes} meshes, exported as ${s.bundlesIn[0]} ${mb(s.bundlesIn[1])}; ` +
-      `${s.sheets} sheets ${mb(sum(/^sprites\/.*\.png$/))}, sprites ${kb(sum(/^sprites\/.*\.json$/))}, items ${kb(sum(/^items\//))}).`,
+      `${s.sheets} sheets ${mb(sum(/^sprites\/.*\.png$/))}, sprites ${kb(sum(/^sprites\/.*\.json$/))}, items ${kb(sum(/^items\//))}, uses ${kb(sum(/^uses\//))}).`,
     `- A view: ${vb} bundles, ${kb(vs)} (p90 ${vb90}, ${kb(vs90)}; most ${vbMax}, ${kb(vsMax)}).`,
     `- ${s.sprites} sprites, ${Object.values(s.withheld).reduce((a, b) => a + b, 0)} as a colour only (${Object.entries(s.withheld).map(([m, c]) => `${m} ${c}`).join(', ') || 'none'}).`,
     `- Boxes (drew nothing): ${total(s.boxes)} blocks of ${Object.keys(s.boxes).length} kinds, blocks (structures): ${top(s.boxes, n) || 'none'}.`,

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { blocksOf, buildStructures, FORMAT, kindOf, readBundle, report, writeBundle, type Mesh } from './build-structures.ts';
+import { blocksOf, buildStructures, FORMAT, kindOf, readBundle, report, usesOf, writeBundle, type Mesh } from './build-structures.ts';
 
 const sha = (b: Buffer | string) => createHash('sha1').update(b).digest('hex').slice(0, 16);
 const S1 = '00000000000000a1', S2 = '00000000000000b2', TC = '00000000000000c3';
@@ -159,7 +159,8 @@ test('every mesh is written once, structures and items find theirs, kept-out spr
     assert.deepEqual(sprites.sprites[S2], { w: 16, h: 16, avg: 'c0c0ffff', frames: 2, ticks: 3, sheet: 0, x: 16, y: 0 });
     assert.ok(!JSON.stringify(sprites).includes('thaumcraft'));
     assert.equal(sprites.sheets.length, 1);
-    for (const f of list(out)) if (f !== 'index.json') assert.match(f, /^(s|meshes|sprites|items)\/[0-9a-f]{16}\.(json|bin|png)$/);
+    assert.deepEqual(read(index.uses), { 'm:altar@0': [1], 'm:glass@0': [0], 'm:stone@0': [0, 1], 'm:water@0': [0], 'm:x@0': [2], 'tc:wood@0': [1] });
+    for (const f of list(out)) if (f !== 'index.json') assert.match(f, /^(s|meshes|sprites|items|uses)\/[0-9a-f]{16}\.(json|bin|png)$/);
     assert.ok(!existsSync(join(out, 'sprites/unused.png')));
     for (const f of list(out).filter((f) => !f.endsWith('.png') && f !== 'index.json')) assert.equal(f.split('/')[1].slice(0, 16), sha(readFileSync(join(out, f))));
 
@@ -175,6 +176,14 @@ test('every mesh is written once, structures and items find theirs, kept-out spr
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('usages list every block a structure accepts, but not its controller', () => {
+  const uses = usesOf([
+    { item: 'm:ctrl@1', s: { palette: [{ item: 'm:ctrl@1', block: 'm:ctrl', meta: 1 }, { block: 'm:casing', meta: 0 }], elements: [{ hatch: 1, cand: ['m:casing', 'm:hatch@3'] }] } },
+    { item: 'm:other@0', s: { palette: [{ block: 'm:coil', meta: 0 }], elements: [{ tiers: ['m:coil', 'm:coil@1'], cand: ['m:coil@1', 'm:ctrl@1'] }] } },
+  ]);
+  assert.deepEqual(uses, { 'm:casing@0': [0], 'm:coil@0': [1], 'm:coil@1': [1], 'm:ctrl@1': [1], 'm:hatch@3': [0] });
 });
 
 test('a kept-out sprite with pixels, or a withheld one on a sheet, stops the build', () => {
