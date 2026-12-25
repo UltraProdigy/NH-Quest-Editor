@@ -108,3 +108,18 @@ test('nei.gtnh.app opens the questbook at NEI', () => {
   assert.equal(to('https://questbook.gtnh.app/'), null);
   assert.equal(to('https://dev.questbook.gtnh.app/nei'), null);
 });
+
+test('multiblock tabs: pages from the structures, book pages lead to their controller\'s tab', async () => {
+  const { lexicaBlocks, structurePages, structurePreview, STRUCTURE_TABS } = await import('../worker/meta.ts');
+  const list = { structures: [{ id: 'gt:1000', item: 'gregtech:gt.blockmachines@1000' }, { id: 'sl:Terra', item: 'botania:terraplate' }, { id: 'sl:Other', item: 'botania:terraplate' }] };
+  const q = (s: string) => new URLSearchParams(s);
+  assert.equal(structurePages(q(`recipe=botania:terraplate@0&handler=${STRUCTURE_TABS[1]}`), list, null), 2);
+  assert.equal(structurePages(q(`recipe=botania:terraplate@0&handler=${STRUCTURE_TABS[0]}`), list, null), 0);
+  assert.equal(structurePages(q(`recipe=botania:terraplate@0&handler=${STRUCTURE_TABS[1]}&v=2.8`), list, null), 0);
+  assert.equal(structurePages(q(`usage=minecraft:lapis_block@0&handler=${STRUCTURE_TABS[1]}`), list, { 'minecraft:lapis_block': [1, 0] }), 1);
+  assert.equal(structurePreview(list, ['botania:livingrock@0', 'botania:terraplate@0'])?.toString(), q(`recipe=botania:terraplate@0&handler=${STRUCTURE_TABS[1]}`).toString());
+  assert.equal(structurePreview(list, ['minecraft:beacon@0']), null);
+  const all = { structures: { terrasteel: { 4: ['botania:terraplate@0'] } } };
+  assert.deepEqual(lexicaBlocks(all, ['basics', 'terrasteel', '4']), ['botania:terraplate@0']);
+  for (const args of [['basics', 'terrasteel'], ['basics', 'terrasteel', '3'], ['x', 'constructor', '4'], []]) assert.equal(lexicaBlocks(all, args), null);
+});

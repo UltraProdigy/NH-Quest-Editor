@@ -13,8 +13,8 @@
 import puppeteer from '@cloudflare/puppeteer';
 import {
   keepNoMiss, previewParams, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, tabIndex, tabAllows, guidePageOf, GUIDE_DIR,
-  thaumPageOf, thaumTags, THAUM_DIR, lexicaPageOf, lexicaTags, LEXICA_DIR,
-  type QuestIndex, type TabIndex, type GuidePreviews, type ThaumPreviews, type LexicaPreviews,
+  thaumPageOf, thaumTags, THAUM_DIR, lexicaPageOf, lexicaTags, LEXICA_DIR, lexicaBlocks, STRUCTURE_TABS, structurePages, structurePreview,
+  type QuestIndex, type TabIndex, type GuidePreviews, type ThaumPreviews, type LexicaPreviews, type StructureList,
 } from './meta.ts';
 import {
   isLinkPreviewer, previewsIn, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
@@ -73,7 +73,12 @@ async function respond(request: Request, env: Env, ctx: ExecutionContext): Promi
     const thaum = previewer ? thaumPageOf(url) : null;
     if (thaum) return bookPreview(request, url, env, 'thaumonomicon', thaums, THAUM_DIR, (all) => thaumTags(all, thaum));
     const lexica = previewer ? lexicaPageOf(url) : null;
-    if (lexica) return bookPreview(request, url, env, 'lexica', lexicas, LEXICA_DIR, (all) => lexicaTags(all, lexica));
+    if (lexica) {
+      return bookPreview(request, url, env, 'lexica', lexicas, LEXICA_DIR, (all) => lexicaTags(all, lexica), ctx, async (all) => {
+        const blocks = lexicaBlocks(all, lexica);
+        return blocks && structurePreview(await structuresOf(env, url, new URLSearchParams()), blocks);
+      });
+    }
     const at = matchPath(url.pathname);
     if (at?.page && (!(ROUTES as RouteTable)[at.page].dev || isDevHost(url.hostname))) return env.ASSETS.fetch(new URL('/', url.origin));
   }
@@ -184,16 +189,43 @@ async function guidePreview(request: Request, url: URL, id: string, env: Env): P
 const thaums: VersionCache<ThaumPreviews> = new Map();
 const lexicas: VersionCache<LexicaPreviews> = new Map();
 
-/** A Thaumonomicon or Lexica Botania page with tags, without a picture; the page as it is when the book's file is missing or broken. */
+/**
+ * A Thaumonomicon or Lexica Botania page with tags; the page as it is when the book's file is missing or broken. A page
+ * with a structure in NEI gets the picture of its multiblock tab.
+ */
 async function bookPreview<T>(
   request: Request, url: URL, env: Env, book: 'thaumonomicon' | 'lexica', cache: VersionCache<T>, dir: string, tagsOf: (all: T | null) => { title: string; description: string } | null,
+  ctx?: ExecutionContext, pictureOf?: (all: T | null) => Promise<URLSearchParams | null>,
 ): Promise<Response> {
   const page = await env.ASSETS.fetch(new URL('/', url.origin));
   const none = new URLSearchParams();
-  const tags = page.ok ? tagsOf(await perVersion(cache, none, () => assetJson<T>(env, url, `${dir}previews.json`))) : null;
+  const all = page.ok ? await perVersion(cache, none, () => assetJson<T>(env, url, `${dir}previews.json`)) : null;
+  const tags = page.ok ? tagsOf(all) : null;
   if (!tags) return page;
-  return tagged(request, page, { site: siteName(book, await versionLabel(env, url, none)), ...tags, url: url.href });
+  const q = ctx && pictureOf ? await pictureOf(all).catch(() => null) : null;
+  const image = q && (await pictureFor(q, env, url, ctx!)) ? `${url.origin}/preview.png?${q}` : undefined;
+  return tagged(request, page, { site: siteName(book, await versionLabel(env, url, none)), ...tags, image, url: url.href });
 }
+
+/** Whether a link-preview app gets a picture for these parameters: stored, or taken now (waiting a little for it). */
+async function pictureFor(p: URLSearchParams, env: Env, url: URL, ctx: ExecutionContext): Promise<boolean> {
+  if (!(await exists(env, url, p))) return false;
+  if (await storedPicture(bucket(env), p, new Date()).catch(() => null)) return true;
+  const rendering = storedOrRender(p, env, url.origin);
+  ctx.waitUntil(rendering);
+  const result = await Promise.race([rendering, new Promise<'wait'>((r) => setTimeout(() => r('wait'), CRAWLER_WAIT_MS))]);
+  return result !== null;
+}
+
+const structureLists: VersionCache<StructureList> = new Map();
+const structuresOf = (env: Env, url: URL, p: URLSearchParams) =>
+  p.has('v') ? Promise.resolve(null) : perVersion(structureLists, p, (dir) => assetJson<StructureList>(env, url, `${dir}structures/index.json`));
+const structureUses: VersionCache<Record<string, number[]>> = new Map();
+const structureUsesOf = (env: Env, url: URL, p: URLSearchParams) =>
+  perVersion(structureUses, p, async (dir) => {
+    const uses = (await structuresOf(env, url, p))?.uses;
+    return uses ? assetJson<Record<string, number[]>>(env, url, `${dir}structures/${uses}`) : null;
+  });
 
 async function tagged(request: Request, page: Response, tags: Parameters<typeof withPreviewTags>[1]): Promise<Response> {
   const html = withPreviewTags(await page.text(), tags);
@@ -211,6 +243,10 @@ async function tagged(request: Request, page: Response, tags: Parameters<typeof 
 async function exists(env: Env, url: URL, p: URLSearchParams): Promise<boolean> {
   const mode = modeOf(p);
   if (mode === 'quest') return !!(await questsOf(env, url, p))?.has(p.get('quest')!);
+  if (STRUCTURE_TABS.includes(p.get('handler') ?? '')) {
+    const n = structurePages(p, await structuresOf(env, url, p), mode === 'usage' ? await structureUsesOf(env, url, p) : null);
+    return Number(p.get('page') ?? '1') <= n;
+  }
   const shard = await assetJson<NeiIndexShard>(env, url, shardPath(p));
   if (!shard?.[p.get(mode)!]) return false;
   return tabAllows(p, p.has('handler') ? await tabsOf(env, url, p) : null, async () => (await questsOf(env, url, p))?.size ?? 0);
@@ -254,7 +290,7 @@ async function previewPage(request: Request, url: URL, p: URLSearchParams, env: 
     // The item's name, and under it the tab shown. The address names the tab only when it isn't
     // the first one, so the picture's page says which it drew.
     let tab = header('label');
-    if (!tab && p.has('handler')) tab = (await tabsOf(env, url, p))?.get(p.get('handler')!)?.name ?? '';
+    if (!tab && p.has('handler')) tab = STRUCTURE_TABS.includes(p.get('handler')!) ? 'Multiblock Structure' : (await tabsOf(env, url, p))?.get(p.get('handler')!)?.name ?? '';
     title = header('title') || (mode === 'recipe' ? 'Recipes' : 'Uses');
     description = [tab, p.get('page') && `Page ${p.get('page')}`].filter(Boolean).join(', ');
   }

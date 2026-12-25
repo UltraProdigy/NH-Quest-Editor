@@ -90,8 +90,47 @@ export function thaumTags(all: ThaumPreviews | null, [tab = '', key = '']: reado
   return { title: 'Thaumonomicon', description: 'The research of Thaumcraft and its addons in GTNH: maps, recipes and aspects.' };
 }
 
-/** What scripts/build-lexica.ts says of the Lexica Botania's categories and entries: names, and an entry's tagline with its author. */
-export type LexicaPreviews = { categories?: Record<string, string>; entries?: Record<string, [name: string, tagline: string, category: string, author?: string]> };
+/** What scripts/build-lexica.ts says of the Lexica Botania's categories and entries: names, an entry's tagline with its author, and its multiblock pages' blocks. */
+export type LexicaPreviews = {
+  categories?: Record<string, string>;
+  entries?: Record<string, [name: string, tagline: string, category: string, author?: string]>;
+  structures?: Record<string, Record<string, string[]>>;
+};
+
+/** The blocks of the multiblock page at a Lexica address, which one of may be a structure's controller; null for other pages. */
+export function lexicaBlocks(all: LexicaPreviews | null, [, key = '', page = '']: readonly string[]): string[] | null {
+  const of = all?.structures && Object.hasOwn(all.structures, key) ? all.structures[key] : null;
+  const list = of && typeof of === 'object' && Object.hasOwn(of, page) ? of[page] : null;
+  return Array.isArray(list) && list.every((k) => typeof k === 'string') ? list : null;
+}
+
+/** BlockRenderer6343's two multiblock tabs, which list the structures (structures/index.json) and not NEI's tab list. */
+export const STRUCTURE_TABS = ['blockrenderer6343.integration.gregtech.GTNEIMultiblockHandler', 'blockrenderer6343.integration.structurelib.StructureCompatNEIHandler'];
+export type StructureList = { structures: { id: string; item: string }[]; uses?: string };
+/** As the site's neiStructures: the exporter writes keys in lower case, meta 0 without "@0". */
+export const structureKey = (key: string) => {
+  const k = key.replace(/#.*$/, '');
+  return (k.includes('@') ? k : `${k}@0`).toLowerCase();
+};
+const inTab = (tab: string, id: string) => (tab === STRUCTURE_TABS[0]) === id.startsWith('gt:');
+
+/** How many pages an item has in a multiblock tab: the structures it is the controller of, or (with `uses`) is a block of. */
+export function structurePages(p: URLSearchParams, list: StructureList | null, uses: Record<string, number[]> | null): number {
+  const tab = p.get('handler') ?? '', key = structureKey(p.get(modeOf(p)) ?? '');
+  if (!list?.structures || p.has('v')) return 0;
+  if (modeOf(p) === 'recipe') return list.structures.filter((s) => structureKey(s.item) === key && inTab(tab, s.id)).length;
+  const nums = uses && Object.entries(uses).find(([k]) => structureKey(k) === key)?.[1];
+  return Array.isArray(nums) ? nums.filter((n) => list.structures[n] && inTab(tab, list.structures[n].id)).length : 0;
+}
+
+/** The structure whose controller is one of these blocks: its NEI multiblock tab's address parameters. */
+export function structurePreview(list: StructureList | null, blocks: string[]): URLSearchParams | null {
+  for (const b of blocks) {
+    const s = list?.structures?.find((x) => structureKey(x.item) === structureKey(b));
+    if (s) return new URLSearchParams({ recipe: s.item.includes('@') ? s.item : `${s.item}@0`, handler: STRUCTURE_TABS[s.id.startsWith('gt:') ? 0 : 1] });
+  }
+  return null;
+}
 export const LEXICA_DIR = 'data/latest/books/lexica/';
 
 /** The category, entry and page at a Lexica Botania address; null like thaumPageOf. */
