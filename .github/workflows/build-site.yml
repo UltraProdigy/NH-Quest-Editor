@@ -164,6 +164,18 @@ jobs:
             echo "No Lexica Botania in the game data."
           fi
 
+      - name: Build structure data
+        # 3D data of the multiblocks, latest only. Missing or failing, only the 3D data is left out (the books keep their block lists):
+        # the script warns and removes what it wrote.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        run: |
+          if [ -f ../game-data/structures/index.json ]; then
+            node scripts/build-structures.ts ../game-data/structures public/data/latest/structures --summary
+          else
+            echo "::warning title=No 3D structures::The game data has no structures."
+          fi
+
       - name: Count the guide's recipes
         # A report only: a tag without a recipe shows a note.
         if: steps.gamedata.outputs.found == 'true' && hashFiles('site/public/data/latest/books/guide/index.json') != ''
@@ -209,7 +221,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: site/public/data/v
-          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/build-saved.sh', 'site/scripts/game-data.ts', 'site/scripts/deploy-target.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package.json', 'site/package-lock.json', '!site/scripts/build-guide.ts', '!site/scripts/build-thaum.ts', '!site/scripts/build-lexica.ts', '!site/scripts/*.test.ts') }}
+          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/build-saved.sh', 'site/scripts/game-data.ts', 'site/scripts/deploy-target.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package.json', 'site/package-lock.json', '!site/scripts/build-guide.ts', '!site/scripts/build-thaum.ts', '!site/scripts/build-lexica.ts', '!site/scripts/build-structures.ts', '!site/scripts/*.test.ts') }}
 
       - name: Build saved versions
         id: saved-build
