@@ -21,10 +21,12 @@ const TAP_REACH = 8;
 
 /**
  * Touch controls outside the canvas (the touch bar): `rightClick` makes the next tap a right click
- * (NEI's usages, the quest menu); `changed` is called when it changes.
+ * (NEI's usages, the quest menu); `changed` is called when it changes. `vertical`: while a one-finger
+ * drag is handed out, whether it goes more up or down than across.
  */
 export const touchInput = {
   rightClick: false,
+  vertical: false,
   changed: () => {},
 };
 
@@ -619,7 +621,9 @@ export class Host {
             mode = 'idle';
             return;
           }
+          touchInput.vertical = Math.abs(t.clientY - scy) > Math.abs(t.clientX - scx);
           const v = this.screen?.touchDrag(sx, sy) ?? null;
+          touchInput.vertical = false;
           mouseButtons[0] = true;
           if (v) {
             mode = 'pan';

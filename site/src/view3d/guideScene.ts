@@ -2,7 +2,8 @@
 // layer buttons. All share the one WebGL canvas; each keeps its last picture and draws again only when it changed.
 // Loaded with the first scene on screen (guide/sceneHost.ts).
 
-import type { Gfx, TouchView } from '../gui/core.ts';
+import { pointer, type Gfx, type TouchView } from '../gui/core.ts';
+import { touchInput } from '../gui/screen.ts';
 import { animating, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { isSnapshot } from '../version.ts';
@@ -60,6 +61,8 @@ interface State {
   stopRestored?: () => void;
   /** Failed because the context was lost: drawn again when it is back. */
   lost?: boolean;
+  /** Tapped: an up or down drag turns it instead of scrolling the page. */
+  active?: boolean;
 }
 
 const states = new WeakMap<GuideNode, State>();
@@ -537,6 +540,7 @@ export function mouseDown(op: SceneOp, x: number, y: number, b: number): boolean
     return true;
   }
   if (x < op.x || y < op.y || x >= op.x + op.w || y >= op.y + op.h) return false;
+  if (pointer.touch) st.active = true;
   if (b === 0 && onSlider(st, op, x, y)) {
     setTierAt(st, op, x);
     let from: number | null = null;
@@ -580,11 +584,12 @@ export function scroll(op: SceneOp, x: number, y: number, d: number): boolean {
   return true;
 }
 
-/** One finger turns the scene, two zoom and move it. */
+/** One finger turns the scene (up or down only once tapped, else the page scrolls), two zoom and move it. */
 export function touchView(op: SceneOp, x: number, y: number): TouchView | undefined {
   const st = states.get(op.node);
   if (!st?.scene || st.failed || !op.plan.interactive || x < op.x || y < op.y || x >= op.x + op.w || y >= op.y + op.h) return undefined;
   let finger: [number, number] | null = null, pinchAt: [number, number] | null = null, zoom0 = st.cam.zoom;
+  if (touchInput.vertical && !st.active) return undefined;
   if (onSlider(st, op, x, y)) {
     return {
       zoomable: false,
