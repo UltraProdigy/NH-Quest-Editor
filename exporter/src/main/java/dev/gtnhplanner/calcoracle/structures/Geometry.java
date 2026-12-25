@@ -482,10 +482,16 @@ final class Geometry {
             Set<String> mods = filesByPath.get("assets/" + domain + "/" + file);
             if (mods != null) out.addAll(mods);
         }
+        // Angelica makes the CTM tiles a compact set leaves out from the five it has, in the same folder.
+        int slash = path.lastIndexOf('/');
+        if (out.isEmpty() && slash > 0) {
+            Set<String> mods = filesByPath.get("assets/" + domain + "/" + path.substring(0, slash + 1));
+            if (mods != null) out.addAll(mods);
+        }
         return out;
     }
 
-    /** Every picture in the loaded mods' jars -> the mods of that jar. */
+    /** Every picture in the loaded mods' jars, and every folder with one (ending in /) -> the mods of that jar. */
     private static Map<String, Set<String>> blockTextureFiles() {
         Map<String, Set<String>> out = new HashMap<String, Set<String>>();
         for (Map.Entry<File, Set<String>> jar : jars().entrySet()) {
@@ -493,9 +499,11 @@ final class Geometry {
                 for (Enumeration<? extends ZipEntry> all = zip.entries(); all.hasMoreElements();) {
                     String name = all.nextElement().getName();
                     if (!name.startsWith("assets/") || !name.endsWith(".png")) continue;
-                    Set<String> mods = out.get(name);
-                    if (mods == null) out.put(name, mods = new HashSet<String>());
-                    mods.addAll(jar.getValue());
+                    for (String key : new String[] { name, name.substring(0, name.lastIndexOf('/') + 1) }) {
+                        Set<String> mods = out.get(key);
+                        if (mods == null) out.put(key, mods = new HashSet<String>());
+                        mods.addAll(jar.getValue());
+                    }
                 }
             } catch (Exception e) {
                 GtnhCalcOracleMod.LOG.warn("Structures geometry: a mod's jar could not be read ({}).", e.getClass().getSimpleName());
