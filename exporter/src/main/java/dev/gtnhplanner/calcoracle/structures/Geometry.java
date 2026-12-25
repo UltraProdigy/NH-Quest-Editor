@@ -5,6 +5,7 @@ import cpw.mods.fml.common.ModContainer;
 import dev.gtnhplanner.calcoracle.GtnhCalcOracleMod;
 import dev.gtnhplanner.calcoracle.books.BookFiles;
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockLiquid;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.Tessellator;
@@ -23,6 +24,8 @@ import net.minecraft.util.IIcon;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraftforge.client.ForgeHooksClient;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.IFluidBlock;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
@@ -54,7 +57,7 @@ import javax.imageio.ImageIO;
 
 /**
  * Captures each block as the game tessellates it, in place (neighbours as built, every face drawn, no smooth light),
- * through GTNHLib's capturing tessellator; tile entity renderers through GL feedback with
+ * through GTNHLib's capturing tessellator; fluids as still fluid blocks; tile entity renderers through GL feedback with
  * the texture each one binds. Sprites come from the block atlas or the bound picture, frames and timing from the sprite;
  * the art of KEPT_OUT mods and of unknown files only as a mean colour. Runs on the client
  * thread.
@@ -137,6 +140,13 @@ final class Geometry {
     String capture(World world, int x, int y, int z) {
         Block block = world.getBlock(x, y, z);
         int meta = world.getBlockMetadata(x, y, z);
+        if (block instanceof BlockLiquid || block instanceof IFluidBlock) {
+            List<MeshFiles.Quad> f = fluid(world, block, meta, x, y, z);
+            if (f != null) {
+                captured++;
+                return register(new MeshFiles.Mesh(f));
+            }
+        }
         List<MeshFiles.Quad> quads = new ArrayList<MeshFiles.Quad>();
         Minecraft mc = Minecraft.getMinecraft();
         int ao = mc.gameSettings.ambientOcclusion;
@@ -438,6 +448,57 @@ final class Geometry {
         public void deleteTexture(ResourceLocation at) {
             real.deleteTexture(at);
         }
+    }
+
+    // ------------------------------------------------------------------------------------- fluids
+
+    private static final float[][] FACES = {
+        { 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1 }, { 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0 },
+        { 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0 }, { 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1 },
+        { 0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0 }, { 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1 } };
+    private static final int[][] SIDES = { { 0, -1, 0 }, { 0, 1, 0 }, { 0, 0, -1 }, { 0, 0, 1 }, { -1, 0, 0 }, { 1, 0, 0 } };
+
+    /** A still fluid block in its still sprite, translucent: faces next to the same fluid left out; null without a sprite. */
+    private List<MeshFiles.Quad> fluid(World world, Block block, int meta, int x, int y, int z) {
+        IIcon icon;
+        try {
+            icon = block.getIcon(1, meta);
+            if (!(icon instanceof TextureAtlasSprite) && block instanceof IFluidBlock) {
+                Fluid f = ((IFluidBlock) block).getFluid();
+                icon = f == null ? null : f.getStillIcon();
+            }
+        } catch (Throwable t) {
+            return null;
+        }
+        if (!(icon instanceof TextureAtlasSprite)) return null;
+        String sprite = spriteId((TextureAtlasSprite) icon);
+        int colour = 0xFFFFFF;
+        try {
+            int c = block.getRenderColor(meta) & 0xFFFFFF;
+            if (c == 0xFFFFFF && block instanceof IFluidBlock && ((IFluidBlock) block).getFluid() != null) c = ((IFluidBlock) block).getFluid().getColor() & 0xFFFFFF;
+            colour = c;
+        } catch (Throwable ignored) {
+            // white
+        }
+        boolean full = world.getBlock(x, y + 1, z) == block;
+        float top = full ? 1f : 8f / 9f;
+        List<MeshFiles.Quad> out = new ArrayList<MeshFiles.Quad>();
+        for (int f = 0; f < 6; f++) {
+            int[] d = SIDES[f];
+            if (world.getBlock(x + d[0], y + d[1], z + d[2]) == block) continue;
+            float[] xyz = FACES[f].clone(), uv = new float[8];
+            for (int k = 0; k < 4; k++) {
+                if (xyz[k * 3 + 1] == 1) xyz[k * 3 + 1] = top;
+                float px = xyz[k * 3], py = xyz[k * 3 + 1], pz = xyz[k * 3 + 2];
+                uv[k * 2] = f < 2 ? px : f < 4 ? px : pz;
+                uv[k * 2 + 1] = f < 2 ? pz : 1 - py;
+            }
+            int c = 0;
+            for (int ch = 0; ch < 3; ch++) c = c << 8 | Math.round(((colour >>> (16 - ch * 8)) & 255) * SHADE[f]);
+            c = c << 8 | 255;
+            out.add(new MeshFiles.Quad(xyz, uv, new int[] { c, c, c, c }, sprite, 1));
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------------------------- boxes and colours
