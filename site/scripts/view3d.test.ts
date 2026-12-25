@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blocksOf as buildBlocksOf, writeBundle } from './build-structures.ts';
 import {
-  blocksOf, candidatesOf, localMeshes, materials, readBundle, shapeChoices, NONE, type Block, type Mesh, type StructureFile,
+  blocksOf, candidatesOf, controlsOf, findShape, localMeshes, materials, readBundle, shapeChoices, swapsFor, tierOf, NONE,
+  type Block, type Mesh, type StructureFile,
 } from '../src/view3d/data.ts';
 import { build, coverOf, frameAt, pack, sortBackToFront, type Atlas } from '../src/view3d/geometry.ts';
 import { invert, multiply, Orbit, pick } from '../src/view3d/camera.ts';
@@ -182,6 +183,42 @@ test('the camera looks at the middle and its rays go through it', () => {
   const before = p.eye().at[0];
   p.move(10, 0, 100);
   assert.ok(p.eye().at[0] < before);
+});
+
+test('a narrow view backs off so the sides fit', () => {
+  const o = new Orbit();
+  o.fit([0, 0, 0], [3, 3, 3]);
+  o.matrix(1);
+  const square = o.distance();
+  o.matrix(2);
+  assert.equal(o.distance(), square);
+  o.matrix(0.5);
+  assert.ok(o.distance() > square * 1.8);
+});
+
+test('sliders: tier, shape channels and block channels, as BlockRenderer6343 has them', () => {
+  const file = {
+    tiers: 3,
+    channels: { coil: { max: 3, shape: false }, height: { min: 3, max: 5, shape: true }, glass: { max: 2, shape: false } },
+    palette: [],
+    shapes: [{ tier: 1 }, { tier: 2 }, { tier: 3 }, { tier: 1, ch: { height: 3 } }, { tier: 1, ch: { height: 5 } }, { tier: 2, ch: { height: 5 } }],
+    elements: [{ hatch: 1, cand: ['m:hatch'] }, { ch: ['coil'], tiers: ['m:coil', 'm:coil@1', 'm:coil@2'], cand: [] }, { ch: ['glass'], cand: ['m:glass'] }],
+  } as unknown as StructureFile;
+  const c = shapeChoices(file);
+  assert.deepEqual(controlsOf(file, c).map((x) => [x.name, x.kind, x.values]), [
+    ['tier', 'tier', [1, 2, 3]], ['coil', 'swap', [0, 1, 2, 3]], ['height', 'shape', [0, 3, 5]],
+  ]);
+  assert.equal(findShape(c, 2, {}), 1);
+  assert.equal(findShape(c, 2, { height: 0 }), 1);
+  assert.equal(findShape(c, 1, { height: 5 }), 4);
+  assert.equal(findShape(c, 3, { height: 5 }), 5);
+  assert.equal(findShape(c, 3, { height: 4 }), 2);
+  assert.deepEqual([...swapsFor(file, { coil: 2 })], [[1, 'm:coil@1']]);
+  assert.deepEqual([...swapsFor(file, { coil: 9 })], [[1, 'm:coil@2']]);
+  assert.equal(swapsFor(file, { coil: 0 }).size, 0);
+  assert.deepEqual(tierOf(file, 'm:coil@0'), { ch: 'coil', value: 1 });
+  assert.deepEqual(tierOf(file, 'M:Coil@2'), { ch: 'coil', value: 3 });
+  assert.equal(tierOf(file, 'm:hatch@0'), null);
 });
 
 test('packs sprites into the smallest square that holds them', () => {

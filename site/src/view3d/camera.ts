@@ -75,6 +75,8 @@ export class Orbit {
   pan = [0, 0];
   centre = [0, 0, 0];
   radius = 1;
+  /** Width over height of the view last drawn: a narrow view backs off so the sides fit. */
+  aspect = 1;
 
   fit(min: readonly number[], max: readonly number[]) {
     this.centre = [0, 1, 2].map((i) => (min[i] + max[i]) / 2);
@@ -82,7 +84,8 @@ export class Orbit {
   }
 
   distance() {
-    return (this.radius / Math.sin(FOV / 2)) * 1.02 / this.zoom;
+    const half = Math.atan(Math.min(1, this.aspect) * Math.tan(FOV / 2));
+    return (this.radius / Math.sin(half)) * 1.02 / this.zoom;
   }
 
   /** The point the camera looks at (centre moved by the pan) and the eye. */
@@ -97,6 +100,7 @@ export class Orbit {
   }
 
   matrix(aspect: number): { m: Mat4; eye: number[] } {
+    this.aspect = aspect;
     const { at, eye } = this.eye();
     const d = this.distance();
     const near = Math.max(0.05, d - this.radius * 2.5), far = d + this.radius * 2.5;
