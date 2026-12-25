@@ -22,6 +22,7 @@ import { ancestors, argsOf, categoryPages, guideRoute, idOf, titleOf, type Guide
 import { clickOf, listOf } from './lookup.ts';
 import { lookUp, recipesOf } from './recipeData.ts';
 import { cycles, drawRecipeBox, inRecipe, stackTip, type Over } from './recipeBox.ts';
+import { drawScene, onScene, sceneBounds, sceneMouseDown, sceneNoteAt, sceneScroll, sceneTouch, whenScenesChange } from './sceneHost.ts';
 import { guide, guideUrl, itemPage, itemsReady, loadGuide, loadGuideItems, loadPage, neiKey, neiName, questPage, type Guide } from './data.ts';
 
 /** Narrower than this (GUI pixels), the list of pages opens over the page. */
@@ -106,6 +107,7 @@ function drawOp(gfx: Gfx, o: Op, mx: number, my: number, over?: GuideLink) {
   else if (o.kind === 'item') drawItem(gfx, o.key, o.x, o.y, o.w);
   else if (o.kind === 'pic') drawPicture(gfx, o);
   else if (o.kind === 'recipe') drawRecipeBox(gfx, o, mx, my);
+  else if (o.kind === 'scene') drawScene(gfx, o, mx, my);
   else if (o.kind === 'button') {
     if (mx >= o.x && mx < o.x + o.w && my >= o.y && my < o.y + o.h) gfx.fill(o.x, o.y, o.w, o.h, 0x20ffffff);
   } else if (o.kind === 'line' || o.kind === 'dot') {
@@ -248,7 +250,18 @@ class DocPanel extends BasePanel {
     gfx.pop();
   }
 
+  /** The scene under a point of the page, with its buttons. */
+  private sceneAt(x: number, y: number) {
+    for (const o of this.layout.ops) if (o.kind === 'scene' && onScene(o, x, y)) return o;
+    return null;
+  }
+
   mouseDown(mx: number, my: number, b: number) {
+    const scene = this.sceneAt(mx - PAD, my - PAD);
+    if (scene && sceneMouseDown(scene, mx - PAD, my - PAD, b)) {
+      this.pressed = null;
+      return true;
+    }
     const usage = b === 1 && !!this.at(mx, my)?.item;
     this.pressed = b === 0 || usage ? { x: mx, y: my, b, top: this.view().top } : null;
     // A right click on nothing goes back; a left press can drag the page.
@@ -264,12 +277,23 @@ class DocPanel extends BasePanel {
   }
   /** NEI's Shift + scroll: the next item a stack can be. */
   scroll(mx: number, my: number, d: number) {
+    const scene = this.sceneAt(mx - PAD, my - PAD);
+    if (scene && sceneScroll(scene, mx - PAD, my - PAD, d)) return true;
     const ps = keys.shift ? this.at(mx, my)?.stack?.ps : undefined;
     if (!ps || !cycles(ps)) return false;
     shiftSlot(ps.slot, d > 0 ? 1 : -1);
     return true;
   }
+  touchDrag(mx: number, my: number) {
+    const scene = this.sceneAt(mx - PAD, my - PAD);
+    return scene ? sceneTouch(scene, mx - PAD, my - PAD) : undefined;
+  }
   tooltip(mx: number, my: number): Tooltip {
+    const scene = this.sceneAt(mx - PAD, my - PAD);
+    if (scene) {
+      const note = scene.notes[sceneNoteAt(scene, mx - PAD, my - PAD)];
+      return this.hover(note?.tip || note?.card ? { ...scene, tip: note.tip, card: note.card } : null);
+    }
     const o = this.at(mx, my);
     const tip = o?.kind === 'chart' ? o.chart.at(mx - PAD - o.x, my - PAD - o.y)?.tip : undefined;
     return this.hover(o && tip ? { ...o, tip } : o);
@@ -529,6 +553,7 @@ export class GuideScreen extends Screen {
       },
       recipes: recipesOf,
       shown: (n) => picked.get(n),
+      sceneBounds: (n) => sceneBounds.get(n),
     };
     let out: PageLayout;
     try {
@@ -580,6 +605,7 @@ export class GuideScreen extends Screen {
     this.root.add(bar);
     doc.setZoom(z);
     const view = (c: CanvasScrolling) => () => ({ top: c.window.ry, bottom: c.window.ry + c.window.rh });
+    whenScenesChange(() => this.layAgain());
     this.panel = doc.add(new DocPanel(new Rect(0, 0, cw, height), layout, view(doc), (o, b) => this.click(o, b), (o) => this.hovering(o), () => this.layAgain()));
     this.doc = doc;
     this.bar = bar;

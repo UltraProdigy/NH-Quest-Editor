@@ -18,7 +18,7 @@ type Ctx = WebGLRenderingContext | WebGL2RenderingContext;
 export interface GpuChunk { buf: WebGLBuffer; index: WebGLBuffer; count: number; chunk: Chunk }
 
 /** A view's things on the GPU; null after the context is lost. */
-export interface GpuScene { atlas: WebGLTexture; solid: GpuChunk[]; translucent: GpuChunk[]; lines: WebGLBuffer | null; lineCount: number; marks?: { buf: WebGLBuffer; count: number; col: readonly number[] }[] }
+export interface GpuScene { atlas: WebGLTexture; solid: GpuChunk[]; translucent: GpuChunk[]; lines: WebGLBuffer | null; lineCount: number; marks?: { buf: WebGLBuffer; count: number; col: readonly number[]; depth?: boolean }[] }
 
 export class Gl {
   readonly gl: Ctx;
@@ -170,19 +170,19 @@ export class Gl {
     run(s.translucent);
     gl.disableVertexAttribArray(this.loc.uv);
     gl.disableVertexAttribArray(this.loc.c);
-    const outline = (b: WebGLBuffer | null | undefined, n: number | undefined, col: readonly number[]) => {
+    const outline = (b: WebGLBuffer | null | undefined, n: number | undefined, col: readonly number[], depth = false) => {
       if (!b || !n) return;
       gl.useProgram(this.line);
       gl.uniformMatrix4fv(this.lineLoc.m, false, m);
       gl.uniform4f(this.lineLoc.col, col[0], col[1], col[2], col[3]);
-      gl.depthFunc(gl.ALWAYS);
+      gl.depthFunc(depth ? gl.LEQUAL : gl.ALWAYS);
       gl.bindBuffer(gl.ARRAY_BUFFER, b);
       gl.enableVertexAttribArray(this.lineLoc.p);
       gl.vertexAttribPointer(this.lineLoc.p, 3, gl.FLOAT, false, 12, 0);
       gl.drawArrays(gl.LINES, 0, n);
       gl.depthFunc(gl.LEQUAL);
     };
-    for (const k of s.marks ?? []) outline(k.buf, k.count, k.col);
+    for (const k of s.marks ?? []) outline(k.buf, k.count, k.col, k.depth);
     outline(s.lines, s.lineCount, [1, 1, 1, 0.9]);
     gl.depthMask(true);
     gl.disable(gl.SCISSOR_TEST);

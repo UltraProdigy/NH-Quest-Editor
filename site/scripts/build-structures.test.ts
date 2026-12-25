@@ -178,6 +178,28 @@ test('every mesh is written once, structures and items find theirs, kept-out spr
   }
 });
 
+test('guide scenes are listed apart by sha1 and stay out of the usages', () => {
+  const root = mkdtempSync(join(tmpdir(), 'structures-'));
+  try {
+    const src = writeSource(root), out = join(root, 'out');
+    const index = JSON.parse(readFileSync(join(src, 'index.json'), 'utf8'));
+    const scene = { tiers: 1, channels: {}, palette: [{ item: 'm:lamp', block: 'm:lamp', meta: 0 }], shapes: [{ tier: 1, blocks: blocks([[0, 0, 0, 0, 65535]]) }], elements: [], hints: {} };
+    const b = JSON.stringify(scene), name = `s/${sha(b)}.json`;
+    writeFileSync(join(src, name), b);
+    index.scenes = [{ id: 'guide:m:a.snbt', sha1: 'ab'.repeat(20), file: name }];
+    writeFileSync(join(src, 'index.json'), JSON.stringify(index));
+    const s = buildStructures(src, out);
+    const got = JSON.parse(readFileSync(join(out, 'index.json'), 'utf8'));
+    assert.equal(got.structures.length, 3);
+    assert.deepEqual(got.scenes.map((x: { sha1: string }) => x.sha1), ['ab'.repeat(20)]);
+    assert.deepEqual(JSON.parse(readFileSync(join(out, got.scenes[0].file), 'utf8')).palette, scene.palette);
+    assert.ok(!('m:lamp@0' in JSON.parse(readFileSync(join(out, got.uses), 'utf8'))));
+    assert.deepEqual([s.structures, s.scenes], [3, 1]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('usages list every block a structure accepts, but not its controller', () => {
   const uses = usesOf([
     { item: 'm:ctrl@1', s: { palette: [{ item: 'm:ctrl@1', block: 'm:ctrl', meta: 1 }, { block: 'm:casing', meta: 0 }], elements: [{ hatch: 1, cand: ['m:casing', 'm:hatch@3'] }] } },

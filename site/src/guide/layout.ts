@@ -1,6 +1,6 @@
 // Lays a guide page out at a width, as GuideNH does in game (its spacings, colours and text sizes), into a
 // flat list of things to draw. Free of the browser: the font comes in through `Env`.
-// What the site can't draw yet (scenes) is a framed note; unknown tags show their text.
+// What the site can't draw is a framed note; unknown tags show their text.
 
 import {
   attr, hexColor, num, plain, resolveLink, slug, titleOf, itemKeyOf, type GuideNode, type GuideLink, type PageEntry,
@@ -8,6 +8,7 @@ import {
 import { canDraw, chartOf, type Chart } from './charts.ts';
 import { questIdOf } from './lookup.ts';
 import { isUsage, RECIPES, type Shown } from './recipes.ts';
+import { BUTTON, BUTTONS_OUT, fit, knownBounds, planOf, type Bounds, type Plan } from './scenes.ts';
 
 /** The recipes of a tag with the size of each one's box, or what to say when there are none. */
 export interface Recipes {
@@ -39,6 +40,8 @@ export interface Env {
   shown?(tag: GuideNode): number | undefined;
   /** Lays out what is in every tab and all details. */
   all?: boolean;
+  /** A 3D scene's block bounds, once its data has loaded. */
+  sceneBounds?(tag: GuideNode): Bounds | undefined;
 }
 
 /**
@@ -63,6 +66,8 @@ export type Op = { x: number; y: number; w: number; h: number; link?: GuideLink;
   /** pts: x and y in turn, from the op's corner. */
   | { kind: 'line'; pts: number[]; thick: number; color: number }
   | { kind: 'dot'; color: number }
+  /** A 3D scene, k: how much narrower than its own size the page made it; guessed: its size waits for its data. notes: its annotations' tooltips. */
+  | { kind: 'scene'; node: GuideNode; plan: Plan; k: number; guessed: boolean; notes: { tip?: string[]; card?: Box }[] }
 );
 
 const GAP = 5;
@@ -111,7 +116,7 @@ const INLINE = new Set([
 const KEYS: Record<string, string> = { 'nei.options.keys.recipe.recipe': 'R', 'nei.options.keys.recipe.usage': 'U', 'key.pickItem': 'Middle button' };
 const SKIPPED = /^(IncludeOnly|summary|\w*Annotation|SoundArea)$/;
 const CHARTS = /^(FunctionGraph|\w+Chart)$/;
-const SCENES = /^(GameScene|StructureView|Scene)$/;
+const SCENES = /^(StructureView)$/;
 
 interface Style {
   scale: number;
@@ -726,6 +731,11 @@ class Layout {
       return this.apartOrBeside(n, align, (bw) => this.recipes(n, bw), 180, x, y, w, fl);
     }
     if (canDraw(name)) return this.apartOrBeside(n, attr(n, 'align') ?? attr(n, 'float'), (bw) => this.chart(n, bw), Math.min(320, num(n, 'width') ?? 320), x, y, w, fl);
+    if (name === 'GameScene' || name === 'Scene') {
+      const plan = planOf(n);
+      const side = plan.interactive ? BUTTON + BUTTONS_OUT : 0;
+      return this.apartOrBeside(n, attr(n, 'align'), (bw) => this.scene(n, plan, bw - side, side), fit(plan, this.sceneBounds(n, plan)).w + side, x, y, w, fl);
+    }
     if (SCENES.test(name) || CHARTS.test(name)) {
       const [bx, by, bw] = this.beside(y, x, w, 120, fl);
       if (SCENES.test(name)) return this.note('3D preview: not on the site yet', bx, by, bw);
@@ -749,6 +759,24 @@ class Layout {
     const free = Math.max(0, bw - box.w);
     const dx = align === 'right' ? free : align === 'center' ? free >> 1 : 0;
     return { y: this.box(box, bx + dx, by).y, used: bx - x + dx + box.w };
+  }
+
+  private sceneBounds(n: GuideNode, plan: Plan) {
+    return this.env.sceneBounds?.(n) ?? knownBounds(plan);
+  }
+
+  /** A 3D scene at its own size, or scaled down to the room there is. */
+  private scene(n: GuideNode, plan: Plan, room: number, side: number): Box {
+    const known = this.env.sceneBounds?.(n);
+    let { w, h } = fit(plan, known ?? knownBounds(plan));
+    const k = w > room ? Math.max(32, room) / w : 1;
+    if (k < 1) {
+      w = Math.max(32, room);
+      h = Math.max(1, Math.round(h * k));
+    }
+    const notes = plan.notes.map((nt) => (nt.kids ? this.tipOf(nt.kids.map((c) => (c.value !== undefined ? { ...c, value: c.value.replace(/\s+/g, ' ') } : c))) : {}));
+    const guessed = !known && (plan.w === undefined || plan.h === undefined);
+    return { w: w + side, h, ops: [{ kind: 'scene', node: n, plan, k, guessed, notes, x: 0, y: 0, w, h }] };
   }
 
   /** A formula on a line of its own is in the middle. */

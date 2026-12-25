@@ -3,6 +3,7 @@
 // its content. Kept-out sprites stay a colour only; one with pixels stops the build. Latest only.
 // A structure's file is the exporter's, with "meshes" (one bundle) replaced by "bundles" (names) and "meshAt"
 // (bundle, mesh per local mesh index, flat), so its shapes' "mesh" and "meshSet" keep their numbers.
+// The guide's scene files (.snbt) come as structures too, listed apart under "scenes" by the sha1 of their bytes.
 // Usage: node scripts/build-structures.ts <structures dir> <out dir> [--summary]
 
 import { createHash } from 'node:crypto';
@@ -139,6 +140,7 @@ interface Sprite { name?: string; w: number; h: number; avg: string; withheld?: 
 
 export interface Stats {
   structures: number;
+  scenes: number;
   shapes: number;
   blocks: number;
   meshes: number;
@@ -165,11 +167,11 @@ const quantiles = (list: number[]) => {
 
 export function buildStructures(src: string, out: string): Stats {
   const readJson = <T>(name: string): T => JSON.parse(readFileSync(join(src, name), 'utf8')) as T;
-  const index = readJson<{ format: string; versions?: unknown; items?: string; sprites?: string; structures: { id: string; item: string; file: string }[] }>('index.json');
+  const index = readJson<{ format: string; versions?: unknown; items?: string; sprites?: string; structures: { id: string; item: string; file: string }[]; scenes?: { id: string; sha1: string; file: string }[] }>('index.json');
   if (index.format !== SOURCE_FORMAT) throw new Error(`unknown structures format ${index.format}`);
   if (!index.items || !index.sprites) throw new Error('the export has no block geometry');
   const stats: Stats = {
-    structures: 0, shapes: 0, blocks: 0, meshes: 0, bundlesIn: [0, 0], bundlesOut: [0, 0], view: { bundles: [], bytes: [] },
+    structures: 0, scenes: 0, shapes: 0, blocks: 0, meshes: 0, bundlesIn: [0, 0], bundlesOut: [0, 0], view: { bundles: [], bytes: [] },
     sprites: 0, withheld: {}, sheets: 0, boxes: {}, flat: {}, boxItems: [], files: {},
   };
 
@@ -192,11 +194,12 @@ export function buildStructures(src: string, out: string): Stats {
     for (const m of got) if (!meshes.has(m.key)) meshes.set(m.key, m);
     return got;
   };
-  const structures = index.structures.map(({ id, item, file }, n) => {
+  const all = [...index.structures, ...(index.scenes ?? []).map(({ id, sha1, file }) => ({ id, item: '', file, sha1 }))];
+  const structures = all.map(({ id, item, file, ...more }, n) => {
     const s = readJson<Structure>(file);
     const local = s.meshes ? bundle(s.meshes).map((m) => m.key) : [];
     for (const k of new Set(local)) (users.get(k) ?? users.set(k, []).get(k)!).push(n);
-    return { id, item, s, local };
+    return { id, item, s, local, sha1: (more as { sha1?: string }).sha1 };
   });
   const items = readJson<{ bundles: string[]; items: Record<string, [number, number]> }>(index.items);
   const itemKeys = Object.fromEntries(Object.entries(items.items).sort(([a], [b]) => compare(a, b)).map(([key, [b, m]]) => {
@@ -257,7 +260,7 @@ export function buildStructures(src: string, out: string): Stats {
     c[0] += n;
     c[1]++;
   };
-  const list = structures.map(({ id, item, s, local }) => {
+  const list = structures.map(({ id, item, s, local, sha1 }) => {
     const used = [...new Set(local.map((k) => at.get(k)![0]))].sort((a, b) => a - b);
     const bundles = used.map((i) => names[i]);
     const meshAt = local.flatMap((k) => [used.indexOf(at.get(k)![0]), at.get(k)![1]]);
@@ -284,11 +287,13 @@ export function buildStructures(src: string, out: string): Stats {
       stats.view.bundles.push(bundles.length);
       stats.view.bytes.push(bundles.reduce((a, n) => a + stats.files[n], 0));
     }
-    stats.structures++;
-    return { id, item, file };
+    if (sha1 === undefined) stats.structures++;
+    else stats.scenes++;
+    return { id, item, file, sha1 };
   });
+  const scenes = list.filter((e) => e.sha1 !== undefined).map(({ sha1, file }) => ({ sha1: sha1!, file }));
 
-  const usesFile = json('uses', usesOf(structures));
+  const usesFile = json('uses', usesOf(structures.filter((e) => e.sha1 === undefined)));
 
   const usedBundles: number[] = [];
   const itemsOut = Object.fromEntries(Object.entries(itemKeys).map(([key, k]) => {
@@ -338,7 +343,7 @@ export function buildStructures(src: string, out: string): Stats {
   stats.sheets = sheets.length;
   const spritesFile = json('sprites', { sheets, sprites });
 
-  const indexOut = Buffer.from(JSON.stringify({ format: FORMAT, versions: index.versions, items: itemsFile, sprites: spritesFile, uses: usesFile, structures: list }));
+  const indexOut = Buffer.from(JSON.stringify({ format: FORMAT, versions: index.versions, items: itemsFile, sprites: spritesFile, uses: usesFile, structures: list.filter((e) => e.sha1 === undefined).map(({ id, item, file }) => ({ id, item, file })), ...(scenes.length ? { scenes } : {}) }));
   // Last: the 3D data is there once this is.
   save('index.json', indexOut);
   return stats;
@@ -370,7 +375,7 @@ export function report(s: Stats, all = false): string {
   const [vb, vb90, vbMax] = quantiles(s.view.bundles), [vs, vs90, vsMax] = quantiles(s.view.bytes);
   const n = all ? Infinity : 12;
   return [
-    `**Structures (3D)**: ${s.structures} structures, ${s.shapes} shapes, ${s.blocks} blocks; ${sizes.length} files, ${mb(sum(/./))} ` +
+    `**Structures (3D)**: ${s.structures} structures, ${s.scenes} guide scenes, ${s.shapes} shapes, ${s.blocks} blocks; ${sizes.length} files, ${mb(sum(/./))} ` +
       `(s/ ${mb(sum(/^s\//))}, ${s.bundlesOut[0]} mesh bundles ${mb(s.bundlesOut[1])} for ${s.meshes} meshes, exported as ${s.bundlesIn[0]} ${mb(s.bundlesIn[1])}; ` +
       `${s.sheets} sheets ${mb(sum(/^sprites\/.*\.png$/))}, sprites ${kb(sum(/^sprites\/.*\.json$/))}, items ${kb(sum(/^items\//))}, uses ${kb(sum(/^uses\//))}).`,
     `- A view: ${vb} bundles, ${kb(vs)} (p90 ${vb90}, ${kb(vs90)}; most ${vbMax}, ${kb(vsMax)}).`,

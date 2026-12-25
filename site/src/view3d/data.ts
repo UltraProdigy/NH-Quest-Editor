@@ -22,6 +22,8 @@ export interface StructureIndex {
   items: string;
   sprites: string;
   structures: { id: string; item: string; file: string }[];
+  /** The guide's scene files, by the sha1 of their bytes. */
+  scenes?: { sha1: string; file: string }[];
 }
 export interface SpriteInfo {
   w: number; h: number; avg: string;

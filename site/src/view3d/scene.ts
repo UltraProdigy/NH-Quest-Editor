@@ -70,6 +70,8 @@ export class Scene {
   private texOf: HTMLCanvasElement | null = null;
   private sheets = new Map<number, HTMLImageElement>();
   private lastEye: number[] = [];
+  /** A composed scene's blocks, which no shape gives. */
+  private fixed: Block[] | null = null;
 
   private constructor(
     readonly id: string, readonly item: string, readonly file: StructureFile, readonly meshes: Mesh[],
@@ -91,6 +93,51 @@ export class Scene {
     const scene = new Scene(id, entry.item, file, localMeshes(file, bundles), where, sprites, maxTexture);
     await scene.paint();
     return scene;
+  }
+
+  /** Blocks of several files in one scene, each moved by its offset (a guide scene); null when the index has none of them. */
+  static async compose(where: Where, parts: { file: string; shape: (s: StructureFile) => number; at: readonly number[] }[], maxTexture = 4096): Promise<Scene | null> {
+    const index = await loadIndex(where);
+    const [files, sprites] = await Promise.all([Promise.all(parts.map((p) => json<StructureFile>(where(p.file)))), json<SpritesFile>(where(index.sprites))]);
+    const palette: StructureFile['palette'] = [], meshes: Mesh[] = [], blocks: Block[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const f = files[i], at = parts[i].at;
+      const local = localMeshes(f, await Promise.all((f.bundles ?? []).map((b) => bundle(where(b)))));
+      const p0 = palette.length, m0 = meshes.length;
+      palette.push(...f.palette);
+      meshes.push(...local);
+      for (const b of blocksOf(f.shapes, parts[i].shape(f))) {
+        blocks.push({ x: b.x + at[0], y: b.y + at[1], z: b.z + at[2], palette: b.palette + p0, element: NONE, mesh: b.mesh === NONE ? NONE : b.mesh + m0 });
+      }
+    }
+    const scene = new Scene('', '', { palette, shapes: [] }, meshes, where, sprites, maxTexture);
+    scene.fixed = blocks;
+    await scene.paint();
+    return scene;
+  }
+
+  /** Turns a structure into a composed scene, so blocks can be added and taken out. */
+  fix() {
+    if (!this.fixed) this.fixed = blocksOf(this.file.shapes, this.shape, this.known).map((b) => ({ ...b, element: NONE }));
+  }
+
+  /** Puts items' blocks in (those without a mesh are left out); a composed scene's only. */
+  async place(list: { item: string; at: readonly number[] }[]) {
+    if (!this.fixed || !list.length) return;
+    await this.useItems(list.map((b) => b.item));
+    for (const { item, at } of list) {
+      const m = this.itemMesh.get(item);
+      if (m === undefined) continue;
+      const i = this.file.palette.findIndex((p) => p.item === item);
+      if (i < 0) this.file.palette.push({ item, block: item.replace(/@\d+$/, ''), meta: Number(/@(\d+)$/.exec(item)?.[1] ?? 0) });
+      this.fixed = this.fixed.filter((b) => b.x !== at[0] || b.y !== at[1] || b.z !== at[2]);
+      this.fixed.push({ x: at[0], y: at[1], z: at[2], palette: i < 0 ? this.file.palette.length - 1 : i, element: NONE, mesh: m });
+    }
+  }
+
+  /** Takes a composed scene's blocks out where `drop` says. */
+  remove(drop: (b: Block, p: StructureFile['palette'][number] | undefined) => boolean) {
+    if (this.fixed) this.fixed = this.fixed.filter((b) => !drop(b, this.file.palette[b.palette]));
   }
 
   /** Packs every sprite the meshes use into the atlas, loading the sheets it lacks. */
@@ -154,8 +201,8 @@ export class Scene {
 
   /** Picks shape i and builds its geometry (on the GPU too when it is there). */
   select(i: number, gl: Gl | null) {
-    this.shape = Math.max(0, Math.min(this.file.shapes.length - 1, i));
-    this.blocks = blocksOf(this.file.shapes, this.shape, this.known).map((b) => {
+    this.shape = Math.max(0, Math.min(Math.max(0, this.file.shapes.length - 1), i));
+    this.blocks = (this.fixed ?? blocksOf(this.file.shapes, this.shape, this.known)).map((b) => {
       const k = this.pins.get(posKey(b)) ?? (b.element !== NONE ? this.swaps.get(b.element) : undefined);
       const m = k === undefined ? undefined : this.itemMesh.get(k);
       return m === undefined ? b : { ...b, mesh: m };

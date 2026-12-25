@@ -51,6 +51,9 @@ function unfold(nodes: readonly GuideNode[], within: boolean): GuideNode[] {
     if (n.name === 'pre') {
       const src = within && attr(n, 'lang') === undefined ? plain(n) : '';
       const got = src && (parseTags(src) ?? parseTable(src));
+      // The export names the files of the tags' src (scene structures and ponders).
+      const files = (n as { assets?: Record<string, string> }).assets;
+      if (got && files) for (const t of got) if (files[attr(t, 'src') ?? '']) t.asset = files[attr(t, 'src')!];
       return got ? unfold(got, true) : [n];
     }
     if (!n.children) return [n];

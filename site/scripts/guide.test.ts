@@ -101,8 +101,9 @@ test('unknown and odd tags show what is in them', () => {
     [], 200, env,
   );
   const all = texts(got.ops).join('|');
-  for (const s of ['inside', 'cell', '3D preview', 'E=mc^2']) assert.ok(all.includes(s), s);
-  for (const o of got.ops) assert.ok([o.x, o.y, o.w, o.h].every(Number.isFinite), JSON.stringify(o));
+  for (const s of ['inside', 'cell', 'E=mc^2']) assert.ok(all.includes(s), s);
+  assert.ok(got.ops.some((o) => o.kind === 'scene'));
+  for (const o of got.ops) assert.ok([o.x, o.y, o.w, o.h].every(Number.isFinite), o.kind);
 });
 
 test('alerts lose their mark and get a title', () => {

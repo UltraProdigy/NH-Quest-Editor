@@ -1,6 +1,6 @@
 // Turns the exporter's books/guide/ (GuideNH pages, phase 5b) into the site's guide data: index.json, pages in
-// chunks named by content, pictures re-encoded and scaled down, LaTeX as it is. Scene files (.snbt, ponder .json)
-// aren't shipped until the 3D viewer exists; their nodes keep the name as sceneAsset. Templates are put into the
+// chunks named by content, pictures re-encoded and scaled down, LaTeX as it is. A scene's structure file (.snbt) is
+// named by its sha1 (the 3D data has it) with its size; a ponder's first keyframe goes into its tag. Templates are put into the
 // pages that use them, previews.json has what the Worker says about a page in link previews, and quests.json
 // the pages bound to each quest.
 // Usage: node scripts/build-guide.ts <books/guide dir> <out dir> [--summary]
@@ -11,6 +11,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { expandPage, isMadeUp, pictureOf, summaryOf, templateOf, type Drawn } from '../src/guide/expand.ts';
+import { ponderStart, snbtSize } from '../src/guide/scenes.ts';
 import { questPages } from '../src/guide/lookup.ts';
 import { titleOf, type GuideNode, type PageEntry } from '../src/guide/model.ts';
 import type { QuestPages } from '../src/guideEntry.ts';
@@ -121,6 +122,7 @@ export interface Stats {
   pictureBytesOut: number;
   latex: number;
   scenes: number;
+  ponders: number;
   missing: string[];
   /** Other trouble, with the page it is on. */
   warnings: string[];
@@ -133,7 +135,7 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
   if (guide.format !== 'nh-quest-editor.books.guide.v1') throw new Error(`unknown guide format ${guide.format}`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'pages'), { recursive: true });
-  const stats: Stats = { pages: 0, chunks: 0, pictures: 0, pictureBytesIn: 0, pictureBytesOut: 0, latex: 0, scenes: 0, missing: [], warnings: [], files: 0, bytes: 0 };
+  const stats: Stats = { pages: 0, chunks: 0, pictures: 0, pictureBytesIn: 0, pictureBytesOut: 0, latex: 0, scenes: 0, ponders: 0, missing: [], warnings: [], files: 0, bytes: 0 };
   const write = (rel: string, data: Buffer | string) => {
     mkdirSync(join(out, rel, '..'), { recursive: true });
     writeFileSync(join(out, rel), data);
@@ -207,10 +209,27 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
           n.assetSize = f.size;
         } else delete n.asset;
       } else {
-        if (SCENE.test(n.asset as string)) {
-          n.sceneAsset = n.asset;
+        const from = n.asset as string;
+        const path = join(src, from);
+        if (!SCENE.test(from)) warn(`unknown kind of file: ${from}`);
+        else if (!existsSync(path)) stats.missing.push(from);
+        else if (/\.snbt$/i.test(from)) {
+          // The 3D data has the structure under the sha1 of these bytes.
+          const data = readFileSync(path);
+          n.scene = sha1(data);
+          const size = snbtSize(data.toString('utf8'));
+          if (size) n.sceneSize = size;
           stats.scenes++;
-        } else warn(`unknown kind of file: ${n.asset}`);
+        } else {
+          let start: unknown = null;
+          try {
+            start = ponderStart(JSON.parse(readFileSync(path, 'utf8')));
+          } catch (e) {
+            warn(`ponder ${from} can't be read: ${firstLine(e)}`);
+          }
+          if (start) n.ponder = start;
+          stats.ponders++;
+        }
         delete n.asset;
       }
     }
@@ -298,7 +317,7 @@ async function main(argv: string[]) {
   }
   const text = [
     `**Guide**: ${s.pages} pages in ${s.chunks} chunks, ${s.pictures} pictures (${mb(s.pictureBytesIn)} -> ${mb(s.pictureBytesOut)}), ` +
-      `${s.latex} LaTeX, ${s.scenes} scene references not shipped; ${s.files} files, ${mb(s.bytes)}.`,
+      `${s.latex} LaTeX, ${s.scenes} scene structures, ${s.ponders} ponders; ${s.files} files, ${mb(s.bytes)}.`,
     ...(s.missing.length ? [`- Missing files: ${s.missing.join(', ')}`] : []),
     ...s.warnings.map((w) => `- ${w}`),
   ].join('\n');

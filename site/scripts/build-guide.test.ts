@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,6 +40,7 @@ function fixture(root: string, big: Buffer, small: Buffer) {
       { type: 'mdxJsxFlowElement', name: 'FloatingImage', asset: 'assets/big.png', children: [] },
       { type: 'mdxJsxFlowElement', name: 'Latex', latex: { src: '_res/latex/f.png', width: 10, height: 5 }, children: [] },
       { type: 'mdxJsxFlowElement', name: 'ImportStructure', asset: 'assets/s.snbt', children: [] },
+      { type: 'mdxJsxFlowElement', name: 'ImportPonder', asset: 'assets/p.json', children: [] },
     ] }),
     'pages/gregtech/a.md.json': page('gregtech:a.md', { type: 'root', children: [
       { type: 'mdxJsxFlowElement', name: 'img', asset: 'assets/big.png', children: [] },
@@ -53,7 +55,10 @@ function fixture(root: string, big: Buffer, small: Buffer) {
   mkdirSync(join(src, '_res', 'latex'), { recursive: true });
   writeFileSync(join(src, 'assets', 'big.png'), big);
   writeFileSync(join(src, 'assets', 'unused.png'), small);
-  writeFileSync(join(src, 'assets', 's.snbt'), '{}');
+  writeFileSync(join(src, 'assets', 's.snbt'), '{size:[2,3,4,],blocks:[]}');
+  writeFileSync(join(src, 'assets', 'p.json'), JSON.stringify({ totalTime: 10, keyframes: [{ time: 0, label: 'Start', camera: { zoom: 2, rotX: 20, rotY: 100, rotZ: 0, offX: 40, offY: 0 },
+    blockChanges: [{ x: 1, y: 0, z: 0, block: 'minecraft:air' }, { x: 2, y: 0, z: 0, block: 'm:b' }],
+    annotations: [{ type: 'text', text: 'Hi', independent: true, yOffset: -80, maxWidth: 180, color: '0xFFCCCCFF' }, { type: 'block', pos: [0, 1, 0], color: '0xFF00FF00', lineWidth: 2 }] }, { time: 5 }] }));
   writeFileSync(join(src, '_res', 'latex', 'f.png'), small);
   writeFileSync(join(src, 'guide.json'), JSON.stringify({
     format: 'nh-quest-editor.books.guide.v1', guideNhVersion: '1.4.16', pack: { version: '0.1.32', gameVersion: '2.10.X', sha256: 'abc' },
@@ -91,12 +96,18 @@ test('build: index, chunks, pictures by content, LaTeX kept, scenes and unused f
   assert.equal(index.pages[0].nav, undefined);
   assert.equal(index.chunks.length, 1);
   const chunk = JSON.parse(readFileSync(join(out, index.chunks[index.pages[1].chunk]), 'utf8'));
-  const [img, latex, scene] = chunk.pages['gregtech:b.md'].tree.children;
+  const [img, latex, scene, ponder] = chunk.pages['gregtech:b.md'].tree.children;
   assert.match(img.asset, /^img\/[0-9a-f]{20}\.webp$/);
   assert.deepEqual(img.assetSize, [1500, 300]);
   assert.match(latex.latex.src, /^latex\/[0-9a-f]{20}\.png$/);
   assert.equal(scene.asset, undefined);
-  assert.equal(scene.sceneAsset, 'assets/s.snbt');
+  assert.equal(scene.scene, createHash('sha1').update('{size:[2,3,4,],blocks:[]}').digest('hex'));
+  assert.deepEqual(scene.sceneSize, [2, 3, 4]);
+  assert.deepEqual(ponder.ponder, {
+    label: 'Start', camera: { zoom: 2, rotX: 20, rotY: 100, rotZ: 0, offX: 2, offY: 0 }, cleared: [[1, 0, 0]],
+    notes: [{ kind: 'text', pts: [], color: 0xffccccff, thick: 1, text: 'Hi', offY: -80, maxWidth: 180 }, { kind: 'box', pts: [[0, 1, 0], [1, 2, 1]], color: 0xff00ff00, thick: 2 }],
+  });
+  assert.deepEqual([stats.scenes, stats.ponders], [1, 1]);
   const a = chunk.pages['gregtech:a.md'];
   assert.equal(a.tree.children[0].asset, img.asset);
   assert.equal(a.tree.children[1].asset, undefined);
@@ -193,7 +204,8 @@ test('build: other kinds of pictures count, and an unknown kind of file gets a w
   const stats = await buildGuide(withPictures(root, good, files), join(root, 'out'));
   const nodes = shown(join(root, 'out'));
   for (const n of nodes.slice(0, 4)) assert.deepEqual([/^img\/.*\.webp$/.test(n.asset!), n.assetSize], [true, [40, 20]]);
-  assert.deepEqual(nodes.slice(4), [{ name: 'img' }, { name: 'img', sceneAsset: 'assets/f.snbt' }]);
+  assert.deepEqual(nodes.slice(4, 5), [{ name: 'img' }]);
+  assert.match((nodes[5] as { scene?: string }).scene ?? '', /^[0-9a-f]{40}$/);
   assert.deepEqual(stats.warnings, ['gregtech:p.md: unknown kind of file: assets/e.bmp']);
   rmSync(root, { recursive: true });
 });
