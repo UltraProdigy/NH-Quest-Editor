@@ -8,6 +8,7 @@ import { drawString, stringWidth } from '../gui/font.ts';
 import { isSnapshot } from '../version.ts';
 import { structureUrl } from '../neiStructures.ts';
 import type { GuideNode } from '../guide/model.ts';
+import { scenePlaceholder } from '../guide/sceneHost.ts';
 import {
   BUTTON, BUTTON_GAP, BUTTONS_OUT, MAX_ZOOM, MIN_ZOOM, SCALE, centreOf, fit, rotation, toView,
   type Bounds, type Camera, type Note, type Plan, type Vec3,
@@ -295,11 +296,8 @@ export function draw(gfx: Gfx, op: SceneOp, mx: number, my: number, host: Host) 
       } else fail(st, e);
     });
   }
-  if (st.failed && !op.plan.background) {
-    gfx.fill(op.x, op.y, op.w, op.h, BG);
-    border(gfx, op, BORDER);
-  }
-  if (st.failed || !st.scene || !gl) return;
+  if (st.failed || !gl) return scenePlaceholder(gfx, op);
+  if (!st.scene) return;
   fitCamera(st, op);
   const x0 = gfx.dx(op.x), y0 = gfx.dy(op.y), w = gfx.dx(op.x + op.w) - x0, h = gfx.dy(op.y + op.h) - y0;
   const canvas = gfx.g.canvas;
