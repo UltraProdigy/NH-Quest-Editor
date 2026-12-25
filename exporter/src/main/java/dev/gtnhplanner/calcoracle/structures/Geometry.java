@@ -484,7 +484,7 @@ final class Geometry {
         }
         // Angelica makes the CTM tiles a compact set leaves out from the five it has, in the same folder.
         int slash = path.lastIndexOf('/');
-        if (out.isEmpty() && slash > 0) {
+        if (out.isEmpty() && slash > 0 && path.startsWith("mcpatcher/")) {
             Set<String> mods = filesByPath.get("assets/" + domain + "/" + path.substring(0, slash + 1));
             if (mods != null) out.addAll(mods);
         }
