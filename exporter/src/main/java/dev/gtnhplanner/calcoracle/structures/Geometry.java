@@ -74,6 +74,8 @@ final class Geometry {
     final Map<String, Integer> missing = new TreeMap<String, Integer>();
     final Map<String, Integer> failures = new TreeMap<String, Integer>();
     final Map<String, Integer> withheld = new TreeMap<String, Integer>();
+    /** Tile entity classes whose renderer gave shapes, and how often. */
+    final Map<String, Integer> rendererShapes = new TreeMap<String, Integer>();
     int captured, tesrShapes, tesrNothing, clamped, noSprite;
 
     /** Throws when GTNHLib's capturing tessellator or the block atlas can't be read. */
@@ -161,8 +163,12 @@ final class Geometry {
         TileEntity te = world.getTileEntity(x, y, z);
         if (te != null && TileEntityRendererDispatcher.instance.hasSpecialRenderer(te)) {
             List<MeshFiles.Quad> more = feedback(te, colour(block, meta));
-            if (more.isEmpty()) tesrNothing++;
-            else tesrShapes++;
+            if (more.isEmpty()) {
+                tesrNothing++;
+            } else {
+                tesrShapes++;
+                count(rendererShapes, te.getClass().getSimpleName());
+            }
             quads.addAll(more);
         }
         if (quads.isEmpty()) {
@@ -466,23 +472,27 @@ final class Geometry {
 
     // ------------------------------------------------------------------------------------- whose art
 
-    /** The mods (lower-case) whose jars have a sprite's file. */
+    /** The mods (lower-case) whose jars have a sprite's file: a block texture, or a file named whole (Angelica's CTM tiles). */
     private Set<String> owners(String spriteName) {
         int colon = spriteName.indexOf(':');
         String domain = colon < 0 ? "minecraft" : spriteName.substring(0, colon).toLowerCase(java.util.Locale.ROOT);
         String path = colon < 0 ? spriteName : spriteName.substring(colon + 1);
-        Set<String> mods = filesByPath.get("assets/" + domain + "/textures/blocks/" + path + ".png");
-        return mods == null ? Collections.<String>emptySet() : mods;
+        Set<String> out = new HashSet<String>();
+        for (String file : new String[] { "textures/blocks/" + path + ".png", path, path + ".png" }) {
+            Set<String> mods = filesByPath.get("assets/" + domain + "/" + file);
+            if (mods != null) out.addAll(mods);
+        }
+        return out;
     }
 
-    /** Every block texture file in the loaded mods' jars -> the mods of that jar. */
+    /** Every picture in the loaded mods' jars -> the mods of that jar. */
     private static Map<String, Set<String>> blockTextureFiles() {
         Map<String, Set<String>> out = new HashMap<String, Set<String>>();
         for (Map.Entry<File, Set<String>> jar : jars().entrySet()) {
             try (ZipFile zip = new ZipFile(jar.getKey())) {
                 for (Enumeration<? extends ZipEntry> all = zip.entries(); all.hasMoreElements();) {
                     String name = all.nextElement().getName();
-                    if (!name.startsWith("assets/") || !name.endsWith(".png") || !name.contains("/textures/blocks/")) continue;
+                    if (!name.startsWith("assets/") || !name.endsWith(".png")) continue;
                     Set<String> mods = out.get(name);
                     if (mods == null) out.put(name, mods = new HashSet<String>());
                     mods.addAll(jar.getValue());

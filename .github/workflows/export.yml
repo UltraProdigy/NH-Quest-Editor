@@ -659,6 +659,7 @@ jobs:
             (.slowestSeconds | table("Slowest controllers (seconds)"; "Controller")),
             (.missing // {} | table("Blocks that captured nothing (a box in their colour)"; "Block")),
             (.withheld // {} | table("Sprites kept to their mean colour"; "Whose")),
+            (.rendererShapesByTile // {} | table("Tile entity renderers caught by GL feedback (shape only)"; "Tile entity")),
             (.captureFailures // {} | table("Capture failures"; "Where"))' \
             "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
 

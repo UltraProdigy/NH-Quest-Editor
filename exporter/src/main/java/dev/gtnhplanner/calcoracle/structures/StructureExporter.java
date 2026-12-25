@@ -221,6 +221,7 @@ public final class StructureExporter {
             info.put("missingBlocks", Integer.valueOf(geometry.missing.size()));
             info.put("missing", geometry.missing);
             info.put("rendererShapes", Integer.valueOf(geometry.tesrShapes));
+            info.put("rendererShapesByTile", geometry.rendererShapes);
             info.put("rendererNothing", Integer.valueOf(geometry.tesrNothing));
             info.put("quadsClamped", Integer.valueOf(geometry.clamped));
             info.put("quadsWithoutSprite", Integer.valueOf(geometry.noSprite));
