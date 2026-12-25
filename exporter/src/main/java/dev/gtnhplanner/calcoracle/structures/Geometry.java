@@ -362,7 +362,10 @@ final class Geometry {
             uv[k * 2 + 1] = p[8] / q;
         }
         String sprite = null;
-        if (bound != null) {
+        boolean flatUv = true;
+        for (int k = 1; k < 4; k++) flatUv &= uv[k * 2] == uv[0] && uv[k * 2 + 1] == uv[1];
+        // model skins come through feedback with no texture coordinates; those stay in the renderer's colour
+        if (bound != null && !flatUv) {
             if (bound.equals(TextureMap.locationBlocksTexture)) {
                 float cu = 0, cv = 0;
                 for (int k = 0; k < 4; k++) {
