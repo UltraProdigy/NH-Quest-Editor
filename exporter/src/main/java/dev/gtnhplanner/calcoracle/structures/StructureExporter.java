@@ -26,6 +26,7 @@ import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.interfaces.tileentity.ITurnable;
 import net.minecraft.block.Block;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
@@ -430,6 +431,7 @@ public final class StructureExporter {
                 if (mte instanceof INEIPreviewModifier) ((INEIPreviewModifier) mte).onPreviewConstruct(trigger);
                 if (mte instanceof ISurvivalConstructable) {
                     forgetTaken();
+                    orderBlockMaps(definition(), mte);
                     int rounds = 0;
                     do {
                         ((ISurvivalConstructable) mte).survivalConstruct(trigger, Integer.MAX_VALUE, ISurvivalBuildEnvironment.create(creative, fakePlayer));
@@ -499,6 +501,7 @@ public final class StructureExporter {
             StructureLibAPI.enableInstrument(INSTRUMENT);
             try {
                 forgetTaken();
+                orderBlockMaps(multi, te);
                 int rounds = 0, result;
                 boolean construct = false;
                 do {
@@ -1405,6 +1408,90 @@ public final class StructureExporter {
         if (s == null || s.getItem() == null) return null;
         Object id = Item.itemRegistry.getNameForObject(s.getItem());
         return id == null ? null : BookFiles.itemKey(String.valueOf(id), s.getItemDamage());
+    }
+
+    private final Set<Object> ordered = Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>());
+
+    /**
+     * Elements over a block map list their blocks in HashMap order, and a survival build places the first, so it
+     * changed between runs; each such list is put in a fixed order, its hint block first.
+     */
+    private void orderBlockMaps(Object root, final Object context) {
+        final List<Object> elements = new ArrayList<Object>();
+        collectElements(root, elements, Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>()), 0);
+        for (Object top : elements) {
+            walk(top, context, new Visitor() {
+
+                @Override
+                public boolean visit(Object element) {
+                    if (ordered.add(element)) orderBlockMap(element, context);
+                    return false;
+                }
+            });
+        }
+    }
+
+    private static void collectElements(Object o, List<Object> out, Set<Object> seen, int depth) {
+        if (o == null || depth > 5 || o instanceof World || o instanceof TileEntity || o instanceof Entity || !seen.add(o)) return;
+        if (o instanceof IStructureElement) {
+            out.add(o);
+            return;
+        }
+        if (o instanceof Object[]) {
+            for (Object x : (Object[]) o) collectElements(x, out, seen, depth + 1);
+            return;
+        }
+        if (o instanceof Map) {
+            for (Object x : ((Map<?, ?>) o).values()) collectElements(x, out, seen, depth + 1);
+            return;
+        }
+        if (o instanceof Collection) {
+            for (Object x : (Collection<?>) o) collectElements(x, out, seen, depth + 1);
+            return;
+        }
+        if (o.getClass().getName().startsWith("java.")) return;
+        for (Class<?> k = o.getClass(); k != null && k != Object.class; k = k.getSuperclass()) {
+            for (Field f : k.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()) continue;
+                try {
+                    f.setAccessible(true);
+                    collectElements(f.get(o), out, seen, depth + 1);
+                } catch (Throwable ignored) {
+                    // not readable
+                }
+            }
+        }
+    }
+
+    private void orderBlockMap(Object element, Object context) {
+        Object map = field(element, "val$blocsMap");
+        if (!(map instanceof Map) || !(element instanceof IStructureElement)) return;
+        try {
+            @SuppressWarnings("unchecked")
+            IStructureElement<Object> e = (IStructureElement<Object>) element;
+            IStructureElement.BlocksToPlace btp = e.getBlocksToPlace(context, emptyWorld, 0, 64, 0, null, null);
+            if (btp == null || !(btp.getStacks() instanceof Collection)) return;
+            Object block = field(element, "val$defaultBlock"), meta = field(element, "val$defaultMeta");
+            String first = block instanceof Block && meta instanceof Integer ? itemKey(new ItemStack((Block) block, 1, (Integer) meta)) : null;
+            final Map<ItemStack, String> keys = new IdentityHashMap<ItemStack, String>();
+            List<ItemStack> list = new ArrayList<ItemStack>();
+            for (ItemStack s : btp.getStacks()) {
+                String k = itemKey(s);
+                keys.put(s, k == null ? "" : k);
+                list.add(s);
+            }
+            final String head = first;
+            Collections.sort(list, (a, b) -> {
+                String ka = keys.get(a), kb = keys.get(b);
+                if (ka.equals(head) != kb.equals(head)) return ka.equals(head) ? -1 : 1;
+                return KEY_ORDER.compare(ka, kb);
+            });
+            Field f = IStructureElement.BlocksToPlace.class.getDeclaredField("stacks");
+            f.setAccessible(true);
+            f.set(btp, list);
+        } catch (Throwable ignored) {
+            // left in its own order
+        }
     }
 
     /** BR6343's creative source prefers whatever an earlier build took; each build starts from NEI's order instead. */
