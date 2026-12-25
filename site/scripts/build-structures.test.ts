@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { blocksOf, buildStructures, FORMAT, kindOf, readBundle, report, usesOf, writeBundle, type Mesh } from './build-structures.ts';
+import { blocksOf, buildStructures, FORMAT, KEPT_OUT, kindOf, readBundle, report, usesOf, writeBundle, type Mesh } from './build-structures.ts';
 
 const sha = (b: Buffer | string) => createHash('sha1').update(b).digest('hex').slice(0, 16);
 const S1 = '00000000000000a1', S2 = '00000000000000b2', TC = '00000000000000c3';
@@ -214,11 +214,28 @@ test('a kept-out sprite with pixels, or a withheld one on a sheet, stops the bui
     const leak = writeSource(root, { [TC]: { name: 'thaumcraft:wood', w: 16, h: 16, avg: '402010ff', sheet: 0, x: 32, y: 0 } });
     assert.throws(() => buildStructures(leak, join(root, 'out')), /of thaumcraft has pixels/);
     rmSync(leak, { recursive: true });
+    for (const domain of KEPT_OUT) {
+      const kept = writeSource(root, { [TC]: { name: `${domain}:block`, w: 16, h: 16, avg: '402010ff', sheet: 0, x: 32, y: 0 } });
+      assert.throws(() => buildStructures(kept, join(root, 'out')), new RegExp(`of ${domain} has pixels`));
+      rmSync(kept, { recursive: true });
+    }
     const onSheet = writeSource(root, { [TC]: { name: 'x:wood', w: 16, h: 16, avg: '402010ff', withheld: 'unknown', sheet: 0, x: 32, y: 0 } });
     assert.throws(() => buildStructures(onSheet, join(root, 'out')), /withheld sprite .* is on a sheet/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("the kept-out namespaces are the Thaumonomicon's left-out mods", () => {
+  const java = join(fileURLToPath(new URL('.', import.meta.url)), '../../exporter/src/main/java/dev/gtnhplanner/calcoracle');
+  const rights = readFileSync(join(java, 'books/ThaumRights.java'), 'utf8');
+  const constant = (name: string) => rights.match(new RegExp(`String ${name} = "([^"]+)"`))![1];
+  const ids = [...rights.matchAll(/LEFT_OUT\.put\((\w+|"[^"]+"), /g)].map(([, k]) => (k.startsWith('"') ? k.slice(1, -1) : constant(k)).toLowerCase());
+  const meshFiles = readFileSync(join(java, 'structures/MeshFiles.java'), 'utf8');
+  const domains = [...meshFiles.matchAll(/DOMAINS\.put\("([^"]+)", "([^"]+)"\)/g)];
+  assert.ok(ids.length >= 5 && domains.length >= 1);
+  for (const [, , id] of domains) assert.ok(ids.includes(id), id);
+  assert.deepEqual(KEPT_OUT, [...ids, ...domains.map(([, d]) => d)]);
 });
 
 test('a failing or missing build leaves only the 3D data out, with a warning and success', () => {

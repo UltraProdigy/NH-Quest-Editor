@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
  * let through when exactly one mod of MODS wrote it and it is not like any text of another mod; of the others only
  * who withheld them is written. When in doubt, out.
  */
-final class ThaumRights {
+public final class ThaumRights {
 
     static final String THAUMCRAFT = "Thaumcraft";
     static final String UNKNOWN = "unknown";
@@ -75,8 +75,8 @@ final class ThaumRights {
         mod("ForbiddenMagic", "Forbidden Magic", "Spiteful Fox", "WTFPL 2", WTFPL, "ForbiddenMagic"),
         mod("MagicBees", "Magic Bees", "MysteriousAges", "WTFPL 2", WTFPL, "MagicBees"));
 
-    /** The mods whose texts stay out, first the one whose text it is when several have it: id -> name. */
-    static final Map<String, String> LEFT_OUT = new LinkedHashMap<String, String>();
+    /** The mods whose texts stay out, first the one whose text it is when several have it: id -> name. The 3D art keeps the same mods out. */
+    public static final Map<String, String> LEFT_OUT = new LinkedHashMap<String, String>();
 
     static {
         LEFT_OUT.put(THAUMCRAFT, "Thaumcraft");

@@ -22,11 +22,15 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import dev.gtnhplanner.calcoracle.books.ThaumRights;
 
 /** Every quad, sprite and pixel here is made up. */
 class MeshFilesTest {
@@ -116,6 +120,20 @@ class MeshFilesTest {
         assertEquals(MeshFiles.UNKNOWN, MeshFiles.withheld("somemod:generated", Collections.<String>emptySet(), null));
         assertNull(MeshFiles.withheld("somemod:casing", Collections.singleton("somemod"), null));
         assertNull(MeshFiles.withheld("stone", Collections.<String>emptySet(), null));
+    }
+
+    @Test
+    void everyModTheThaumonomiconLeavesOutKeepsItsArtOut() {
+        assertEquals(ThaumRights.LEFT_OUT.size(), MeshFiles.KEPT_OUT.size());
+        for (Map.Entry<String, String> e : ThaumRights.LEFT_OUT.entrySet()) {
+            String id = e.getKey().toLowerCase(Locale.ROOT);
+            assertEquals(e.getValue(), MeshFiles.withheld(id + ":block", Collections.singleton(id), null));
+            assertEquals(e.getValue(), MeshFiles.withheld(id + ":block", Collections.<String>emptySet(), null));
+            assertEquals(e.getValue(), MeshFiles.withheld("somemod:block", Collections.singleton(id), null));
+        }
+        assertEquals("Extra Utilities", MeshFiles.withheld("extrautils:spike_base_diamond", Collections.singleton("extrautilities"), null));
+        assertEquals("Extra Utilities", MeshFiles.withheld("extrautils:spike_side_diamond", Collections.<String>emptySet(), null));
+        assertEquals("Railcraft", MeshFiles.withheld("railcraft:firebox", Collections.<String>emptySet(), null));
     }
 
     @Test

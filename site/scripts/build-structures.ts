@@ -20,8 +20,8 @@ const NONE = 0xffff;
 const UNIT = 1024;
 /** Bundles are filled to about this many bytes. */
 export const BUNDLE_BYTES = 64 * 1024;
-/** Mods whose art stays out, by sprite namespace (the exporter's MeshFiles.KEPT_OUT). */
-const KEPT_OUT = ['thaumcraft', 'automagy', 'taintedmagic'];
+/** Sprite namespaces whose art stays out: the exporter's ThaumRights.LEFT_OUT ids, lower-case, and MeshFiles.DOMAINS. */
+export const KEPT_OUT = ['thaumcraft', 'automagy', 'railcraft', 'extrautilities', 'taintedmagic', 'extrautils'];
 
 const sha = (b: Buffer | string, n = 16) => createHash('sha1').update(b).digest('hex').slice(0, n);
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

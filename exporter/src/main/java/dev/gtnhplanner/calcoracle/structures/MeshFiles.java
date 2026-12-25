@@ -28,6 +28,8 @@ import java.util.TreeMap;
 
 import javax.imageio.ImageIO;
 
+import dev.gtnhplanner.calcoracle.books.ThaumRights;
+
 /**
  * The geometry of the structures stage without the game: captured quads, meshes and their bundles, sprites and their
  * sheets, items.json, sprites.json and their check.
@@ -44,16 +46,17 @@ public final class MeshFiles {
     public static final int QUAD_BYTES = 60;
     public static final int SHEET = 512;
     static final String UNKNOWN = "unknown";
-    /** Mods whose art stays out: id -> name. */
+    /** Mods whose art stays out, the Thaumonomicon's ThaumRights.LEFT_OUT: lower-case id -> name. */
     static final Map<String, String> KEPT_OUT = new LinkedHashMap<String, String>();
+    /** Sprite namespaces that aren't their mod's id: namespace -> lower-case id. */
+    static final Map<String, String> DOMAINS = new LinkedHashMap<String, String>();
     private static final byte[] MAGIC = { 'N', 'H', 'M', '1' };
     private static final int ITEM_BUNDLE_BYTES = 128 * 1024;
     private static final int[][] FACES = { { 5, 6 }, { 1, 2 }, { 3, 4 } };
 
     static {
-        KEPT_OUT.put("thaumcraft", "Thaumcraft");
-        KEPT_OUT.put("automagy", "Automagy");
-        KEPT_OUT.put("taintedmagic", "Tainted Magic");
+        for (Map.Entry<String, String> e : ThaumRights.LEFT_OUT.entrySet()) KEPT_OUT.put(e.getKey().toLowerCase(Locale.ROOT), e.getValue());
+        DOMAINS.put("extrautils", "extrautilities");
     }
 
     private MeshFiles() {}
@@ -302,7 +305,8 @@ public final class MeshFiles {
     static String withheld(String spriteName, Set<String> modsWithFile, String like) {
         int colon = spriteName.indexOf(':');
         String domain = colon < 0 ? "minecraft" : spriteName.substring(0, colon).toLowerCase(Locale.ROOT);
-        for (Map.Entry<String, String> e : KEPT_OUT.entrySet()) if (domain.equals(e.getKey())) return e.getValue();
+        String byDomain = KEPT_OUT.get(DOMAINS.containsKey(domain) ? DOMAINS.get(domain) : domain);
+        if (byDomain != null) return byDomain;
         for (Map.Entry<String, String> e : KEPT_OUT.entrySet()) if (modsWithFile.contains(e.getKey())) return e.getValue();
         if (like != null) return like;
         if (modsWithFile.isEmpty() && !domain.equals("minecraft")) return UNKNOWN;
