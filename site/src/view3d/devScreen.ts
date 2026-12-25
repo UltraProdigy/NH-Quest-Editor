@@ -1,4 +1,4 @@
-// Dev site only (/dev/structure/<id>): one structure in the 3D view, with its shapes to step through.
+// Dev site only (/dev/structure/<id>/<shape>): one structure in the 3D view, with its shapes to step through.
 
 import { Screen } from '../gui/screen.ts';
 import { BasePanel, Transform, Align, type Gfx, type GuiRect } from '../gui/core.ts';
@@ -54,7 +54,7 @@ export class StructureScreen extends Screen {
   private error = '';
   private picked: Block | null = null;
 
-  constructor(parent: Screen | null, private id: string) {
+  constructor(parent: Screen | null, private id: string, private wantShape = 0) {
     super(parent);
     void loadIndex(where).then((ix) => {
       index = ix;
@@ -67,7 +67,8 @@ export class StructureScreen extends Screen {
   }
 
   route() {
-    return `#/structure/${encodeURIComponent(this.id)}`;
+    const n = this.scene?.shape ?? this.wantShape;
+    return `#/structure/${encodeURIComponent(this.id)}${n ? `/${n}` : ''}`;
   }
   title() {
     return this.scene ? `${nameOf(this.scene.item)} (3D)` : 'Structure (3D)';
@@ -84,6 +85,8 @@ export class StructureScreen extends Screen {
     sceneOf(id).then((s) => {
       if (id !== this.id) return;
       if (!s) this.error = `No structure ${id}`;
+      else if (this.wantShape) s.select(this.wantShape, null);
+      this.wantShape = 0;
       this.scene = s;
       this.picked = null;
       if (this.host) this.host.refresh();
@@ -97,6 +100,7 @@ export class StructureScreen extends Screen {
     const next = list[(i + d + list.length) % list.length];
     if (!next) return;
     this.id = next.id;
+    this.wantShape = 0;
     this.scene = null;
     this.view = null;
     this.error = '';
@@ -122,6 +126,7 @@ export class StructureScreen extends Screen {
         if (this.view) this.view.setShape(to);
         else s.select(to, null);
         this.picked = null;
+        this.host.notify(this);
       };
       root.add(new PanelButton(Transform.at(Align.TOP_LEFT, 8, 20, 20, 16), { text: '<', onClick: () => pick(-1) }));
       root.add(new Lines(Transform.at(Align.TOP_LEFT, 32, 24, 160, 10), () => [s.choices[s.shape]?.label ?? '']));

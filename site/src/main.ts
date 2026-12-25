@@ -382,8 +382,8 @@ async function start() {
       host.show(new CompareScreen(map()), false);
       return true;
     },
-    structure: async ([id]) => __DEV_PAGES__ && withReader(() => import('./view3d/devScreen.ts'), ({ StructureScreen }) => {
-      if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(new StructureScreen(map(), id ?? ''), false);
+    structure: async ([id, shape]) => __DEV_PAGES__ && withReader(() => import('./view3d/devScreen.ts'), ({ StructureScreen }) => {
+      if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(new StructureScreen(map(), id ?? '', Number(shape) || 0), false);
     }, () => (sorry = 'The 3D view could not load.')),
     settings: async ([arg]) => {
       const under = arg === 'nei' ? neiPageUnder(history.state) : null;
