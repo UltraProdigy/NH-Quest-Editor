@@ -216,30 +216,6 @@ export function board(w: number, h: number): Sheet {
   return aged(s, 37);
 }
 
-/** The outline of a building this many blocks wide, high and deep, seen from a corner. */
-export function building(w: number, h: number, d: number): Sheet {
-  const k = Math.max(2, Math.min(9, Math.floor(70 / Math.max(w + d, h * 1.4)))), half = k / 2;
-  const s = new Sheet((w + d) * k + 5, (w + d) * half + h * k + 6), ox = d * k + 2, oy = h * k + 2;
-  const at = (x: number, y: number, z: number): [number, number] => [Math.round(ox + (x - z) * k), Math.round(oy + (x + z) * half - y * k)];
-  const face = (a: [number, number, number], u: [number, number, number], v: [number, number, number], n: number, m: number, light: number) => {
-    for (let i = 0; i < n * k * 2; i++) for (let j = 0; j < m * k * 2; j++) {
-      const p = i / k / 2, q = j / k / 2, [x, y] = at(a[0] + u[0] * p + v[0] * q, a[1] + u[1] * p + v[1] * q, a[2] + u[2] * p + v[2] * q);
-      s.px[(y * s.w + x) * 4 + 3] = 0;
-      s.put(x, y, tone(PAPER_TONES, light, x, y));
-    }
-    const line = (p0: number, q0: number, p1: number, q1: number, alpha: number) => {
-      const [x0, y0] = at(a[0] + u[0] * p0 + v[0] * q0, a[1] + u[1] * p0 + v[1] * q0, a[2] + u[2] * p0 + v[2] * q0), [x1, y1] = at(a[0] + u[0] * p1 + v[0] * q1, a[1] + u[1] * p1 + v[1] * q1, a[2] + u[2] * p1 + v[2] * q1);
-      s.line(x0, y0, x1, y1, SEPIA, alpha);
-    };
-    for (let i = 0; i <= n; i++) line(i, 0, i, m, i % n ? 0.45 : 0.95);
-    for (let j = 0; j <= m; j++) line(0, j, n, j, j % m ? 0.45 : 0.95);
-  };
-  face([0, h, 0], [1, 0, 0], [0, 0, 1], w, d, 0.92);
-  face([0, 0, d], [1, 0, 0], [0, 1, 0], w, h, 0.66);
-  face([w, 0, 0], [0, 0, 1], [0, 1, 0], d, h, 0.42);
-  return aged(s, 38);
-}
-
 /** The line under a heading: a small knot, then a stroke that thins out. */
 export function stroke(w: number, color: number): Sheet {
   const s = new Sheet(w, 5);
@@ -273,4 +249,85 @@ export function divider(w: number, color: number): Sheet {
   s.sign(['...#...', '..#.#..', '.#.#.#.', '#.###.#', '.#.#.#.', '..#.#..', '...#...'], mid - 3, 0, color);
   for (const d of [-7, 7]) s.put(mid + d, 3, color);
   return s;
+}
+
+/** How a multiblock's place is drawn: a block of one of its materials, glass, a liquid, or a thing held up to it. */
+export type Look = 'solid' | 'glass' | 'liquid' | 'item';
+export interface Cell { mat: number; look: Look }
+export interface Drawn { sheet: Sheet; ids: Int16Array }
+
+/** The pixels of a sheet as large as a multiblock's drawing at `k` pixels a block, whichever way it is turned. */
+export const compoundSize = ([w, h, d]: readonly number[], k: number) => ({ w: Math.round((w + d) * k + 5), h: Math.round((w + d) * (k / 2) + h * k + 6) });
+
+/** Hatching that tells one material from another, by pixel. */
+function hatch(mat: number, x: number, y: number): boolean {
+  switch (mat % 6) {
+    case 1: return x % 3 === 1 && y % 3 === 1;
+    case 2: return (x + y) % 4 === 0;
+    case 3: return y % 3 === 0;
+    case 4: return (x + y) % 4 === 0 || (x - y + 4096) % 4 === 0;
+    case 5: return (x - y + 4096) % 4 === 0;
+  }
+  return false;
+}
+
+/**
+ * A multiblock in ink, seen from a corner: `cells` as the game lists them (top layer first, then rows
+ * along x), turned a quarter `turn` times; with `layer` (0 the lowest) only that one. `ids` says which cell each pixel shows.
+ */
+export function compound(cells: readonly (Cell | null)[], size: readonly number[], turn: number, layer: number | null, k: number): Drawn {
+  const [w, h, d] = size, t = ((turn % 4) + 4) % 4, D = t % 2 ? w : d, half = k / 2;
+  const { w: sw, h: sh } = compoundSize(size, k), s = new Sheet(sw, sh), ids = new Int16Array(s.w * s.h).fill(-1);
+  const ox = D * k + 2, oy = h * k + 2;
+  const at = (x: number, y: number, z: number): [number, number] => [Math.round(ox + (x - z) * k), Math.round(oy + (x + z) * half - y * k)];
+  const turned = (x: number, z: number): [number, number] => (t === 1 ? [d - 1 - z, x] : t === 2 ? [w - 1 - x, d - 1 - z] : t === 3 ? [z, w - 1 - x] : [x, z]);
+  const placed: { i: number; x: number; y: number; z: number; c: Cell }[] = [];
+  cells.forEach((c, i) => {
+    if (!c || i >= w * h * d) return;
+    const y = h - 1 - Math.floor(i / (w * d)), [x, z] = turned(i % w, Math.floor(i / w) % d);
+    if (layer === null || y === layer) placed.push({ i, x, y, z, c });
+  });
+  const solid = new Set(placed.filter((p) => p.c.look === 'solid').map((p) => `${p.x},${p.y},${p.z}`));
+  const covered = (x: number, y: number, z: number) => solid.has(`${x},${y},${z}`);
+  placed.sort((a, b) => a.x + a.y + a.z - (b.x + b.y + b.z) || a.y - b.y);
+  const mark = (x: number, y: number, i: number) => {
+    if (x >= 0 && y >= 0 && x < s.w && y < s.h) ids[y * s.w + x] = i;
+  };
+  for (const { i, x, y, z, c } of placed) {
+    if (c.look === 'item') {
+      const [cx, cy] = at(x + 0.5, y + 0.5, z + 0.5);
+      s.sign(['..#..', '..#..', '##a##', '..#..', '..#..'], cx - 2, cy - 2, RED, SEPIA);
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) mark(cx + dx, cy + dy, i);
+      continue;
+    }
+    const top = c.look === 'liquid' ? 0.8 : 1, glass = c.look === 'glass', shift = [0, -0.1, 0.06, -0.18, 0.1, -0.06][c.mat % 6];
+    const face = (a: number[], u: number[], v: number[], light: number, waves: boolean) => {
+      const n = Math.max(2, Math.ceil(k * 2));
+      for (let p = 0; p <= n; p++) for (let q = 0; q <= n; q++) {
+        const f = p / n, g = q / n, [px, py] = at(a[0] + u[0] * f + v[0] * g, a[1] + u[1] * f + v[1] * g, a[2] + u[2] * f + v[2] * g);
+        if (px < 0 || py < 0 || px >= s.w || py >= s.h) continue;
+        if (glass) s.put(px, py, PAPER_TONES[7], 0.3);
+        else {
+          s.clear(px, py);
+          s.put(px, py, tone(PAPER_TONES, light + shift, px, py));
+          if (waves ? (px + 2 * ((py >> 1) & 1)) % 4 === 0 : hatch(c.mat, px, py)) s.put(px, py, SEPIA, 0.38);
+        }
+        mark(px, py, i);
+      }
+      const edge = (p0: number[], p1: number[]) => {
+        const [x0, y0] = at(p0[0], p0[1], p0[2]), [x1, y1] = at(p1[0], p1[1], p1[2]);
+        s.line(x0, y0, x1, y1, SEPIA, glass ? 0.55 : 0.9);
+      };
+      const p = (f: number, g: number) => [0, 1, 2].map((j) => a[j] + u[j] * f + v[j] * g);
+      edge(p(0, 0), p(1, 0));
+      edge(p(1, 0), p(1, 1));
+      edge(p(1, 1), p(0, 1));
+      edge(p(0, 1), p(0, 0));
+      if (glass) edge(p(0.25, 0.6), p(0.6, 0.25));
+    };
+    if (!covered(x, y + 1, z) || top < 1) face([x, y + top, z], [1, 0, 0], [0, 0, 1], 0.92, c.look === 'liquid');
+    if (!covered(x, y, z + 1)) face([x, y, z + 1], [1, 0, 0], [0, top, 0], 0.66, false);
+    if (!covered(x + 1, y, z)) face([x + 1, y, z], [0, 0, 1], [0, top, 0], 0.42, false);
+  }
+  return { sheet: aged(s, 39), ids };
 }

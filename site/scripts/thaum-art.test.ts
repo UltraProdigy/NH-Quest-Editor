@@ -134,3 +134,15 @@ test('layers lie inside the picture and a dye changes only its colours', () => {
   assert.equal(solid(plain), solid(red));
   assert.notDeepEqual(plain.px, compose([['gem', 3, 3, 'RG rg']]).px);
 });
+
+test('a multiblock in ink: the same size turned, its pixels name their blocks, a layer only shows its own', async () => {
+  const { compound } = await import('../src/thaum/sketch.ts');
+  const solid = { mat: 0, look: 'solid' as const }, glass = { mat: 1, look: 'glass' as const };
+  const cells = [solid, null, glass, solid, solid, solid, solid, solid];
+  const all = compound(cells, [2, 2, 2], 0, null, 6), turned = compound(cells, [2, 2, 2], 1, null, 6), low = compound(cells, [2, 2, 2], 0, 0, 6);
+  assert.deepEqual([turned.sheet.w, turned.sheet.h], [all.sheet.w, all.sheet.h]);
+  assert.deepEqual(compound(cells, [2, 2, 2], 0, null, 6).sheet.px, all.sheet.px);
+  const named = (d: { ids: Int16Array }) => new Set([...d.ids].filter((i) => i >= 0));
+  assert.deepEqual([...named(all)].sort(), [0, 2, 3, 5, 6, 7]);
+  assert.ok([...named(low)].every((i) => i >= 4));
+});

@@ -5,7 +5,8 @@ import { itemsReady } from '../itemKeys.ts';
 import { handlerList } from '../nei/data.ts';
 import { button, column, gap, heading, saying, text, type Block } from '../book/leaf.ts';
 import { takeTurns } from '../book/recipe.ts';
-import { stackRow, titleOf, type Stack } from '../book/stacks.ts';
+import { hitOf, stackRow, titleOf, type Stack } from '../book/stacks.ts';
+import { invalidate } from '../gui/frame.ts';
 import { INK, WARN } from './art.ts';
 import { lay } from './lay.ts';
 import { aspectRows, link, type PageEnv } from './leaf.ts';
@@ -13,7 +14,7 @@ import { changes, fromBook, fromNei, itemsIn, type Made } from './made.ts';
 import { neiRecipe, reloadSite, retryRecipes } from './neiRecipes.ts';
 import { KINDS, type Page, type PageRecipe, type RawRecipe } from './pages.ts';
 import { recipeBlock } from './recipeDraw.ts';
-import { building, flourish, RED } from './sketch.ts';
+import { compound, compoundSize, flourish, RED, type Cell, type Drawn, type Look } from './sketch.ts';
 import { whatOf } from './stacks.ts';
 
 /** Loads what a page shown needs; changes when it has more to show than when it was laid out. */
@@ -87,16 +88,90 @@ export function blocksOf(list: (Stack | null)[]): [Stack, number][] {
 
 const amount = (s: Stack, n: number): Stack => (typeof s === 'string' ? { item: s, n } : { ...s, n });
 
-/** How large it is, seen from a corner. */
-function outline(size: number[], { width }: PageEnv): Block {
-  const [w, h, d] = size.map((n) => Math.max(1, Math.min(24, n))), sheet = building(w, h, d);
-  return { h: sheet.h, draw: (gfx) => lay(gfx, `building ${w} ${h} ${d}`, Math.floor((width - sheet.w) / 2), 0, () => sheet) };
+const keyOf = (s: Stack) => (typeof s === 'string' ? s : 'item' in s ? s.item : 'ore' in s ? `ore:${s.ore}` : JSON.stringify(s));
+/** Things held up to a block, not built in. */
+const HELD = /:(item|wand|focus)/i;
+const lookOf = (key: string): Look => (HELD.test(key) ? 'item' : /glass|blockcosmeticopaque@2/i.test(key) ? 'glass' : /^minecraft:(lava|water|flowing)/.test(key) ? 'liquid' : 'solid');
+
+const views = new WeakMap<Page, { turn: number; layer: number | null; id: number }>();
+const drawings = new Map<string, Drawn>();
+let pages = 0;
+
+/** The multiblock drawn in ink, which a click turns or shows a layer of; its blocks lead to NEI. */
+function shape(page: Page, size: number[], env: PageEnv): Block[] {
+  const [w, h, d] = size, list = page.blocks ?? [];
+  const mats = new Map(blocksOf(list).map(([s], i) => [JSON.stringify(s), i]));
+  const cells = list.map((s): Cell | null => {
+    if (!s || (typeof s === 'string' && EMPTY.test(s))) return null;
+    const mat = mats.get(JSON.stringify(s));
+    return mat === undefined ? null : { mat, look: lookOf(keyOf(s)) };
+  });
+  const k = Math.max(2, Math.min(16, Math.floor(Math.min((env.width - 6) / (w + d), 100 / (h + (w + d) / 2))))), box = compoundSize(size, k);
+  const view = views.get(page) ?? { turn: 0, layer: null, id: ++pages };
+  views.set(page, view);
+  const x = Math.floor((env.width - box.w) / 2);
+  const drawing = () => {
+    const name = `compound ${view.id} ${k} ${view.turn} ${view.layer}`;
+    let got = drawings.get(name);
+    if (!got) {
+      got = compound(cells, size, view.turn, view.layer, k);
+      if (drawings.size > 64) drawings.delete(drawings.keys().next().value!);
+      drawings.set(name, got);
+    }
+    return { name, got };
+  };
+  const picture: Block = {
+    h: box.h,
+    draw(gfx) {
+      const { name, got } = drawing();
+      lay(gfx, name, x, 0, () => got.sheet);
+    },
+    at(mx, my) {
+      const { got } = drawing(), px = Math.floor(mx - x), py = Math.floor(my);
+      const i = px >= 0 && py >= 0 && px < got.sheet.w && py < got.sheet.h ? got.ids[py * got.sheet.w + px] : -1;
+      const what = i >= 0 ? whatOf(list[i], env.body?.ores ?? {}) : null;
+      return what ? hitOf(what) : null;
+    },
+  };
+  const controls: { label: () => string; press: () => void }[] = [
+    ...(w > 1 || d > 1 ? [{ label: () => 'Turn', press: () => (view.turn = (view.turn + 1) % 4) }] : []),
+    ...(h > 1 ? [{
+      label: () => (view.layer === null ? 'All layers' : `Layer ${view.layer + 1} of ${h}`),
+      press: () => (view.layer = view.layer === null ? 0 : view.layer + 1 < h ? view.layer + 1 : null),
+    }] : []),
+  ];
+  if (!controls.length) return [picture];
+  const SPACE = 16, widths = () => controls.map((c) => stringWidth(c.label()));
+  const spots = () => {
+    const ws = widths(), all = ws.reduce((a, b) => a + b, 0) + SPACE * (ws.length - 1);
+    let at = Math.floor((env.width - all) / 2);
+    return ws.map((cw) => [(at += cw + SPACE) - cw - SPACE, cw]);
+  };
+  const over = (mx: number, my: number) => (my < 0 || my >= 12 ? -1 : spots().findIndex(([cx, cw]) => mx >= cx - 2 && mx < cx + cw + 2));
+  const row: Block = {
+    h: 12,
+    draw(gfx, mx, my) {
+      const lit = over(mx, my);
+      spots().forEach(([cx, cw], i) => {
+        drawString(gfx, controls[i].label(), cx, 2, i === lit ? INK.lit : INK.link);
+        if (i === lit) gfx.fill(cx, 11, cw, 1, INK.lit);
+      });
+    },
+    at(mx, my) {
+      const i = over(mx, my);
+      return i < 0 ? null : { press: () => {
+        controls[i].press();
+        invalidate();
+      } };
+    },
+  };
+  return [picture, gap(3), row];
 }
 
 function multiblock(page: Page, env: PageEnv): Block[] {
   const blocks = blocksOf(page.blocks ?? []);
   return [
-    ...(page.size?.length === 3 ? [outline(page.size, env), gap(4), text(`${page.size.join(' x ')} blocks`, env, INK.text, true), gap(6)] : []),
+    ...(page.size?.length === 3 ? [...shape(page, page.size, env), gap(4), text(`${page.size.join(' x ')} blocks`, env, INK.text, true), gap(6)] : []),
     ...(blocks.length ? [heading('Blocks', env), gap(2)] : []),
     ...blocks.flatMap(([s, n]) => {
       const w = whatOf(amount(s, n), env.body?.ores ?? {});
