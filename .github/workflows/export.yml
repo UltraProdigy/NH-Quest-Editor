@@ -811,7 +811,7 @@ jobs:
             for f in meshes sprites items.json sprites.json; do
               if [ -e "$WORK/oracle/structures/$f" ]; then files+=("structures/$f"); fi
             done
-            tar -C "$WORK/oracle" -czf "$WORK/structures.tar.gz" "${files[@]}"
+            tar -C "$WORK/oracle" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "${files[@]}" | gzip -n > "$WORK/structures.tar.gz"
           fi
           rm -f "$out/client.log"
           ls -la "$out"
