@@ -7,7 +7,7 @@ import type { Book, Entry } from './model.ts';
 export function creditsOf(book: Book | null, entry: Entry | null, notice: string): Credit[] {
   const botania = book?.botania, addons = (book?.sources ?? []).filter((s) => s !== botania);
   const end = closing('Vazkii, the addons\' authors, ', book?.sources.length ? notice : undefined);
-  if (!botania) return [{ title: 'Lexica Botania', lines: [[{ text: 'Botania by Vazkii:' }, { text: 'botaniamod.net', link: 'https://botaniamod.net' }], [{ text: 'Its addons by their authors.' }]] }, end];
+  if (!botania) return [{ title: 'Lexica Botania', lines: [[{ text: 'Botania by Vazkii:' }, { text: 'botaniamod.net', link: 'https://botaniamod.net' }]] }, end];
   return [
     ...(entry?.source ? [{ title: 'This entry\'s text', lines: [sourceLine(entry.source)] }] : []),
     {

@@ -73,7 +73,7 @@ export function openingPage(env: PageEnv): Block[] {
   const parents = entriesAt(book, e.parents);
   out.push(
     ...links('Needs', parents, env),
-    ...links('Also needs, unseen in the game', entriesAt(book, e.hiddenParents).filter((p) => !parents.includes(p)), env),
+    ...links('Also needs, hidden in the game', entriesAt(book, e.hiddenParents).filter((p) => !parents.includes(p)), env),
     ...links('Leads to', childrenOf(book, e), env),
   );
   return out;

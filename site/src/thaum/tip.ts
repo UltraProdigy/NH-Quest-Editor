@@ -38,7 +38,7 @@ export function describe(book: Book, e: Entry, here: number, names: Names): TipP
     if (list.length) out.push(`§7${what}: §f${listed(list)}`);
   };
   others('Needs', e.parents);
-  others('Also needs, not shown in the game', e.hiddenParents);
+  others('Also needs, hidden in the game', e.hiddenParents);
   others('Comes with it', e.siblings);
   const aspects = aspectsOf(book, e);
   if (aspects.length) out.push({ aspects });
