@@ -807,6 +807,7 @@ public final class StructureExporter {
         fakePlayer.setWorld(world);
         List<int[]> at = new ArrayList<int[]>();
         List<TileEntity> tiles = new ArrayList<TileEntity>();
+        Map<TileEntity, NBTTagCompound> tags = new IdentityHashMap<TileEntity, NBTTagCompound>();
         for (int i = 0; i < list.tagCount(); i++) {
             NBTTagCompound b = list.getCompoundTagAt(i);
             int state = b.getInteger("state");
@@ -827,6 +828,7 @@ public final class StructureExporter {
                     if (te != null) {
                         world.setTileEntity(x, y, z, te);
                         tiles.add(te);
+                        tags.put(te, b);
                         networkState(te, b.getCompoundTag("guidenh_server_preview_supplement"));
                     }
                 } catch (Throwable t) {
@@ -844,6 +846,7 @@ public final class StructureExporter {
                 // not a cable bus
             }
         }
+        for (TileEntity te : tiles) cableSides(world, te, tags.get(te));
         if (at.isEmpty()) throw new Skip("noBlocks");
         List<StructureFiles.Placed> placed = new ArrayList<StructureFiles.Placed>(at.size());
         for (int[] p : at) {
@@ -867,6 +870,99 @@ public final class StructureExporter {
         o.add("elements", new JsonArray());
         o.add("hints", new JsonObject());
         return new StructureFiles.Entry(s.id, null, o, bundle, s.sha1);
+    }
+
+    /**
+     * The sides an AE2 cable is drawn joined on, as a client gets them: from the cable stream GuideNH stored with the
+     * scene, else (as GuideNH does) every neighbour on the grid whose cable colour doesn't clash.
+     */
+    private static void cableSides(World world, TileEntity te, NBTTagCompound tag) {
+        Object cable = centre(te);
+        if (cable == null || !hasMethod(cable, "getCableColor")) return;
+        int cs = -1, side = 0;
+        try {
+            byte[] raw = (byte[]) Class.forName("com.hfstudio.guidenh.guide.scene.snapshot.ServerPreviewSupplementNbt")
+                .getMethod("readSupplement", NBTTagCompound.class, String.class).invoke(null, tag, "guidenh.ae2.cable_bus");
+            if (raw != null && raw.length > 0) {
+                Object snap = Class.forName("com.hfstudio.guidenh.integration.ae2.Ae2CablePreviewWireCodec").getMethod("decode", byte[].class).invoke(null, (Object) raw);
+                if (Boolean.TRUE.equals(snap.getClass().getMethod("hasCableCore").invoke(snap))) {
+                    cs = ((Number) snap.getClass().getMethod("gridCsUnsigned").invoke(snap)).intValue();
+                    side = ((Number) snap.getClass().getMethod("sideOut").invoke(snap)).intValue();
+                }
+            }
+        } catch (Throwable ignored) {
+            // worked out below
+        }
+        if (cs < 0) {
+            cs = 0;
+            String colour = colourOf(cable);
+            for (ForgeDirection d : ForgeDirection.VALID_DIRECTIONS) {
+                TileEntity adj = world.getTileEntity(te.xCoord + d.offsetX, te.yCoord + d.offsetY, te.zCoord + d.offsetZ);
+                if (adj == null) continue;
+                Object bus = busOf(adj);
+                if (bus != null) {
+                    if (partOn(bus, d.getOpposite()) != null) continue;
+                    Object other = centre(adj);
+                    if (other == null) continue;
+                    String c = colourOf(other);
+                    if (colour != null && c != null && !colour.equals(c) && !"Transparent".equals(colour) && !"Transparent".equals(c)) continue;
+                } else if (!isGridHost(adj)) {
+                    continue;
+                }
+                cs |= 1 << d.ordinal();
+            }
+        }
+        try {
+            io.netty.buffer.ByteBuf buf = io.netty.buffer.Unpooled.buffer(5);
+            buf.writeByte((byte) cs);
+            buf.writeInt(side);
+            cable.getClass().getMethod("readFromStream", io.netty.buffer.ByteBuf.class).invoke(cable, buf);
+        } catch (Throwable ignored) {
+            // drawn as loaded
+        }
+    }
+
+    private static Object busOf(TileEntity te) {
+        try {
+            return te.getClass().getMethod("getCableBus").invoke(te);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static Object partOn(Object bus, ForgeDirection d) {
+        try {
+            return bus.getClass().getMethod("getPart", ForgeDirection.class).invoke(bus, d);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static Object centre(TileEntity te) {
+        Object bus = busOf(te);
+        return bus == null ? null : partOn(bus, ForgeDirection.UNKNOWN);
+    }
+
+    private static String colourOf(Object cable) {
+        try {
+            Object c = cable.getClass().getMethod("getCableColor").invoke(cable);
+            return c == null ? null : ((Enum<?>) c).name();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static boolean hasMethod(Object o, String name) {
+        for (Method m : o.getClass().getMethods()) if (m.getName().equals(name)) return true;
+        return false;
+    }
+
+    private static boolean isGridHost(TileEntity te) {
+        try {
+            return Class.forName("appeng.api.networking.IGridHost").isInstance(te);
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /** AE2's state a client gets with a tile (drive lights, facing), as GuideNH stored it with the scene. */
