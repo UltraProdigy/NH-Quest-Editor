@@ -429,6 +429,7 @@ public final class StructureExporter {
             try {
                 if (mte instanceof INEIPreviewModifier) ((INEIPreviewModifier) mte).onPreviewConstruct(trigger);
                 if (mte instanceof ISurvivalConstructable) {
+                    forgetTaken();
                     int rounds = 0;
                     do {
                         ((ISurvivalConstructable) mte).survivalConstruct(trigger, Integer.MAX_VALUE, ISurvivalBuildEnvironment.create(creative, fakePlayer));
@@ -497,6 +498,7 @@ public final class StructureExporter {
             visited.clear();
             StructureLibAPI.enableInstrument(INSTRUMENT);
             try {
+                forgetTaken();
                 int rounds = 0, result;
                 boolean construct = false;
                 do {
@@ -1403,6 +1405,12 @@ public final class StructureExporter {
         if (s == null || s.getItem() == null) return null;
         Object id = Item.itemRegistry.getNameForObject(s.getItem());
         return id == null ? null : BookFiles.itemKey(String.valueOf(id), s.getItemDamage());
+    }
+
+    /** BR6343's creative source prefers whatever an earlier build took; each build starts from NEI's order instead. */
+    private void forgetTaken() {
+        Object taken = creative == null ? null : field(creative, "tempItemList");
+        if (taken instanceof Map) ((Map<?, ?>) taken).clear();
     }
 
     private static Object field(Object target, String name) {

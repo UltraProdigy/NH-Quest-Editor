@@ -19,6 +19,7 @@ import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.client.resources.data.AnimationMetadataSection;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IIcon;
 import net.minecraft.util.ResourceLocation;
@@ -271,10 +272,30 @@ final class Geometry {
             mc.renderEngine = binding;
             d.field_147553_e = binding;
             RenderManager.instance.renderEngine = binding;
+            // renderers that check where the viewer is (drawer contents) see it at the block
+            EntityLivingBase eye = mc.renderViewEntity;
+            double[] was = eye == null ? null : new double[] { eye.posX, eye.posY, eye.posZ, eye.prevPosX, eye.prevPosY, eye.prevPosZ,
+                eye.lastTickPosX, eye.lastTickPosY, eye.lastTickPosZ };
+            if (eye != null) {
+                eye.posX = eye.prevPosX = eye.lastTickPosX = te.xCoord;
+                eye.posY = eye.prevPosY = eye.lastTickPosY = te.yCoord + 0.5;
+                eye.posZ = eye.prevPosZ = eye.lastTickPosZ = te.zCoord;
+            }
             try {
                 GL11.glPassThrough(-1);
                 r.renderTileEntityAt(te, 0, 0, 0, 0f);
             } finally {
+                if (was != null) {
+                    eye.posX = was[0];
+                    eye.posY = was[1];
+                    eye.posZ = was[2];
+                    eye.prevPosX = was[3];
+                    eye.prevPosY = was[4];
+                    eye.prevPosZ = was[5];
+                    eye.lastTickPosX = was[6];
+                    eye.lastTickPosY = was[7];
+                    eye.lastTickPosZ = was[8];
+                }
                 mc.renderEngine = realManager;
                 d.field_147553_e = dispatcherManager;
                 RenderManager.instance.renderEngine = entityManager;
