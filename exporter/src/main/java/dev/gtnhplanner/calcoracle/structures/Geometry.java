@@ -59,8 +59,8 @@ import javax.imageio.ImageIO;
  * Captures each block as the game tessellates it, in place (neighbours as built, every face drawn, no smooth light),
  * through GTNHLib's capturing tessellator; fluids as still fluid blocks; tile entity renderers through GL feedback with
  * the texture each one binds. Sprites come from the block atlas or the bound picture, frames and timing from the sprite;
- * the art of KEPT_OUT mods and of unknown files only as a mean colour. Runs on the client
- * thread.
+ * the art of KEPT_OUT mods and of unknown files only as a mean colour. Client time held at 0 so runs repeat. Runs on the
+ * client thread.
  */
 final class Geometry {
 
@@ -81,6 +81,7 @@ final class Geometry {
     private FloatBuffer feedback;
     private boolean feedbackBroken;
     private final Map<ResourceLocation, String> pictures = new HashMap<ResourceLocation, String>();
+    private Field[] clock;
 
     final Map<String, Integer> missing = new TreeMap<String, Integer>();
     final Map<String, Integer> failures = new TreeMap<String, Integer>();
@@ -140,6 +141,7 @@ final class Geometry {
     String capture(World world, int x, int y, int z) {
         Block block = world.getBlock(x, y, z);
         int meta = world.getBlockMetadata(x, y, z);
+        holdClock();
         if (block instanceof BlockLiquid || block instanceof IFluidBlock) {
             List<MeshFiles.Quad> f = fluid(world, block, meta, x, y, z);
             if (f != null) {
@@ -447,6 +449,36 @@ final class Geometry {
         @Override
         public void deleteTexture(ResourceLocation at) {
             real.deleteTexture(at);
+        }
+    }
+
+    /** Botania's renderers turn with its client tick count; held at 0 for each capture so two runs draw the same. */
+    private void holdClock() {
+        if (clock == null) {
+            List<Field> got = new ArrayList<Field>();
+            try {
+                Class<?> c = Class.forName("vazkii.botania.client.core.handler.ClientTickHandler");
+                for (String name : new String[] { "ticksInGame", "partialTicks", "total" }) {
+                    try {
+                        Field f = c.getField(name);
+                        if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) got.add(f);
+                    } catch (NoSuchFieldException ignored) {
+                        // not in this version
+                    }
+                }
+            } catch (Throwable ignored) {
+                // no Botania
+            }
+            clock = got.toArray(new Field[0]);
+        }
+        for (Field f : clock) {
+            try {
+                if (f.getType() == int.class) f.setInt(null, 0);
+                else if (f.getType() == float.class) f.setFloat(null, 0f);
+                else if (f.getType() == double.class) f.setDouble(null, 0d);
+            } catch (Throwable ignored) {
+                // final or gone
+            }
         }
     }
 
