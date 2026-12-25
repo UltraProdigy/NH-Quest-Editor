@@ -19,6 +19,8 @@ export interface RouteDef {
   old?: readonly string[];
   /** What follows names a thing with a link preview (worker/meta.ts). */
   preview?: true;
+  /** Only on the dev site and local builds. */
+  dev?: true;
 }
 export type RouteTable = Record<string, RouteDef>;
 
@@ -38,6 +40,7 @@ export const ROUTES = {
   lexica: { book: 'lexica', path: 'lexica' },
   compare: { book: null, path: 'compare' },
   settings: { book: null, path: 'settings' },
+  structure: { book: null, path: 'dev/structure', dev: true },
 } as const satisfies RouteTable;
 
 /** A page's name, as in the site's routes ("#/quest/<id>"). "/" is the questbook's map, '' here. */

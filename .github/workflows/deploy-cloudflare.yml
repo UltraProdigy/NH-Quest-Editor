@@ -60,6 +60,7 @@ jobs:
             site/src/lib/model.ts
             site/src/lib/versionData.ts
             site/src/routes.ts
+            site/src/devHost.ts
           sparse-checkout-cone-mode: false
           persist-credentials: false
 

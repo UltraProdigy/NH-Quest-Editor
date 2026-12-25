@@ -20,7 +20,8 @@ import {
   isLinkPreviewer, previewsIn, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
   type Bucket, type Picture,
 } from './previews.ts';
-import { hostRedirect, matchPath } from '../src/routes.ts';
+import { hostRedirect, matchPath, ROUTES, type RouteTable } from '../src/routes.ts';
+import { isDevHost } from '../src/devHost.ts';
 import { isManifest, remoteUrl, savedPath, type VersionManifest } from '../src/lib/versionData.ts';
 import type { NeiIndexShard, NeiHandlers } from '../src/nei/model.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
@@ -73,7 +74,8 @@ async function respond(request: Request, env: Env, ctx: ExecutionContext): Promi
     if (thaum) return bookPreview(request, url, env, 'thaumonomicon', thaums, THAUM_DIR, (all) => thaumTags(all, thaum));
     const lexica = previewer ? lexicaPageOf(url) : null;
     if (lexica) return bookPreview(request, url, env, 'lexica', lexicas, LEXICA_DIR, (all) => lexicaTags(all, lexica));
-    if (matchPath(url.pathname)?.page) return env.ASSETS.fetch(new URL('/', url.origin));
+    const at = matchPath(url.pathname);
+    if (at?.page && (!(ROUTES as RouteTable)[at.page].dev || isDevHost(url.hostname))) return env.ASSETS.fetch(new URL('/', url.origin));
   }
   return env.ASSETS.fetch(request);
 }

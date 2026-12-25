@@ -255,6 +255,9 @@ jobs:
         run: npm run data:move-versions
 
       - name: Build site
+        env:
+          # The dev site's own pages (routes.ts "dev"), only in its builds.
+          DEV_PAGES: ${{ github.ref == 'refs/heads/dev' && '1' || '' }}
         run: npm run build
 
       - name: Upload Pages artifact
