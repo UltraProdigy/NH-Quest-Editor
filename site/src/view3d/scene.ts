@@ -1,7 +1,7 @@
 // A structure loaded for viewing: its file, meshes, sprites packed into an atlas, and the chosen shape on the GPU.
 
 import {
-  blocksOf, localMeshes, readBundle, shapeChoices, NONE,
+  blocksOf, localMeshes, readBundle, shapeChoices, turnAt, turnMesh, NONE,
   type Block, type Mesh, type ShapeChoice, type SpriteInfo, type SpritesFile, type StructureFile, type StructureIndex,
 } from './data.ts';
 import { build, coverOf, frameAt, frameOrigin, grid, pack, sortBackToFront, type Atlas, type Built, type Cover } from './geometry.ts';
@@ -79,6 +79,9 @@ export class Scene {
   private lastEye: number[] = [];
   /** A composed scene's blocks, which no shape gives. */
   private fixed: Block[] | null = null;
+  /** Quarter turns the shapes are shown at (turnAt); set before the first select. */
+  turns = 0;
+  private turned = new Map<number, number>();
 
   private constructor(
     readonly id: string, readonly item: string, readonly file: StructureFile, readonly meshes: Mesh[],
@@ -125,7 +128,28 @@ export class Scene {
 
   /** Turns a structure into a composed scene, so blocks can be added and taken out. */
   fix() {
-    if (!this.fixed) this.fixed = blocksOf(this.file.shapes, this.shape, this.known).map((b) => ({ ...b, element: NONE }));
+    if (!this.fixed) this.fixed = this.shapeBlocks(this.shape).map((b) => ({ ...b, element: NONE }));
+  }
+
+  private shapeBlocks(i: number): Block[] {
+    const list = blocksOf(this.file.shapes, i, this.known);
+    if (!(this.turns % 4)) return list;
+    return list.map((b) => {
+      const [x, z] = turnAt(b.x, b.z, this.turns);
+      return { ...b, x, z, mesh: b.mesh === NONE ? NONE : this.turnedMesh(b.mesh) };
+    });
+  }
+
+  private turnedMesh(m: number): number {
+    let t = this.turned.get(m);
+    if (t === undefined) {
+      const mesh = turnMesh(this.meshes[m], this.turns);
+      t = this.meshes.length;
+      this.meshes.push(mesh);
+      this.covers.push(coverOf(mesh, this.opaque));
+      this.turned.set(m, t);
+    }
+    return t;
   }
 
   /** Puts items' blocks in (those without a mesh are left out); a composed scene's only. */
@@ -225,7 +249,7 @@ export class Scene {
   /** Picks shape i and builds its geometry (on the GPU too when it is there). */
   select(i: number, gl: Gl | null) {
     this.shape = Math.max(0, Math.min(Math.max(0, this.file.shapes.length - 1), i));
-    this.blocks = (this.fixed ?? blocksOf(this.file.shapes, this.shape, this.known)).map((b) => {
+    this.blocks = (this.fixed ?? this.shapeBlocks(this.shape)).map((b) => {
       const k = this.pins.get(posKey(b)) ?? (b.element !== NONE ? this.swaps.get(b.element) : undefined);
       const m = k === undefined ? undefined : this.itemMesh.get(k);
       return m === undefined ? b : { ...b, mesh: m };

@@ -31,7 +31,8 @@ test('a scene\'s tags become what is placed, the camera, the buttons and the ann
     ['line', [[0, 0, 0], [1, 0, 0], [1, 1, 0]], 'ffffffff', 1, false],
   ]);
   assert.deepEqual(knownBounds(p), [[1, 0, 0], [5, 1, 0]]);
-  assert.deepEqual(planOf(tag('GameScene', {}, [tag('ImportStructureLib', { controller: 'gregtech:gt.blockmachines:1000', tier: '2' })])).lib, { item: 'gregtech:gt.blockmachines@1000', tier: 2 });
+  assert.deepEqual(planOf(tag('GameScene', {}, [tag('ImportStructureLib', { controller: 'gregtech:gt.blockmachines:1000', tier: '2' })])).lib, { item: 'gregtech:gt.blockmachines@1000', tier: 2, locked: false });
+  assert.deepEqual(planOf(tag('GameScene', {}, [tag('ImportStructureLib', { controller: 'gregtech:gt.blockmachines:1000', tier: '4', locked: 'true', facing: 'East' })])).lib, { item: 'gregtech:gt.blockmachines@1000', tier: 4, locked: true, facing: 'east' });
 });
 
 test('tags indented into a code block are read back with the files the export found for them', () => {

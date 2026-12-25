@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blocksOf as buildBlocksOf, writeBundle } from './build-structures.ts';
 import {
-  blocksOf, candidatesOf, controlsOf, findShape, localMeshes, materials, readBundle, shapeChoices, swapsFor, tierOf, NONE,
+  blocksOf, candidatesOf, controlsOf, findShape, localMeshes, materials, readBundle, shapeChoices, swapsFor, tierOf, turnAt, turnMesh, NONE,
   type Block, type Mesh, type StructureFile,
 } from '../src/view3d/data.ts';
 import { build, coverOf, frameAt, frameOrigin, pack, sortBackToFront, type Atlas } from '../src/view3d/geometry.ts';
@@ -247,4 +247,21 @@ test('animated sprite frames run down one column unless the exporter wrapped the
   const s = { x: 32, y: 64, w: 16, h: 16 };
   assert.deepEqual([0, 1, 5].map((f) => frameOrigin(s, f)), [[32, 64], [32, 80], [32, 144]]);
   assert.deepEqual([0, 1, 2, 5].map((f) => frameOrigin({ ...s, cols: 2 }, f)), [[32, 64], [48, 64], [32, 80], [48, 96]]);
+});
+
+test('turning a structure a quarter at a time keeps each face on its new side', () => {
+  assert.deepEqual([1, 2, 3, 4].map((q) => turnAt(2, 5, q)), [[5, -2], [-2, -5], [-5, 2], [2, 5]]);
+  const corner = (m: Mesh, q: number) => { const v = new DataView(m.quads.buffer, m.quads.byteOffset); return [0, 1, 2].map((a) => v.getInt16(q * 60 + 4 + a * 2, true) / 1024); };
+  const m = mesh(cube(S1));
+  for (const q of [1, 2, 3]) {
+    const t = turnMesh(m, q);
+    for (let f = 0; f < 6; f++) {
+      const face = t.quads[f * 60 + 2];
+      const c = [0, 1, 2, 3].map((k) => { const v = new DataView(t.quads.buffer, t.quads.byteOffset); return [0, 1, 2].map((a) => v.getInt16(f * 60 + 4 + k * 14 + a * 2, true) / 1024); });
+      const axis = [1, 1, 2, 2, 0, 0][face - 1], side = (face - 1) % 2;
+      assert.ok(c.every((p) => p[axis] === side), `face ${face} after ${q} turns`);
+    }
+  }
+  assert.deepEqual(corner(turnMesh(m, 2), 2), [1, 0, 1]);
+  assert.equal(turnMesh(m, 0), m);
 });

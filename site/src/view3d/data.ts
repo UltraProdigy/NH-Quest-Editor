@@ -210,3 +210,35 @@ export function tierOf(s: StructureFile, key: string): { ch: string; value: numb
   }
   return null;
 }
+
+/** Quarter turns about y, each taking +z to +x, round the controller's block (at 0,0,0). */
+export function turnAt(x: number, z: number, q: number): [number, number] {
+  switch (((q % 4) + 4) % 4) {
+    case 1: return [z, -x];
+    case 2: return [-x, -z];
+    case 3: return [-z, x];
+    default: return [x, z];
+  }
+}
+
+const TURN_FACE = [[0, 1, 2, 3, 4, 5, 6], [0, 1, 2, 5, 6, 4, 3], [0, 1, 2, 4, 3, 6, 5], [0, 1, 2, 6, 5, 3, 4]];
+
+/** A mesh turned like turnAt, inside its block. */
+export function turnMesh(m: Mesh, q: number): Mesh {
+  q = ((q % 4) + 4) % 4;
+  if (!q) return m;
+  const quads = new Uint8Array(m.quads);
+  const v = new DataView(quads.buffer, quads.byteOffset, quads.byteLength);
+  for (let i = 0; i < m.sprites.length; i++) {
+    const o = i * QUAD;
+    quads[o + 2] = TURN_FACE[q][quads[o + 2]] ?? quads[o + 2];
+    for (let k = 0; k < 4; k++) {
+      const c = o + 4 + k * 14;
+      const x = v.getInt16(c, true), z = v.getInt16(c + 4, true);
+      const [nx, nz] = turnAt(x - UNIT / 2, z - UNIT / 2, q);
+      v.setInt16(c, nx + UNIT / 2, true);
+      v.setInt16(c + 4, nz + UNIT / 2, true);
+    }
+  }
+  return { quads, sprites: m.sprites };
+}

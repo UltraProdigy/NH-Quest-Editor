@@ -12,7 +12,7 @@ import {
   BUTTON, BUTTON_GAP, BUTTONS_OUT, MAX_ZOOM, MIN_ZOOM, SCALE, centreOf, fit, rotation, toView,
   type Bounds, type Camera, type Note, type Plan, type Vec3,
 } from '../guide/scenes.ts';
-import { findShape } from './data.ts';
+import { controlsOf, findShape } from './data.ts';
 import { Gl } from './gl.ts';
 import { loadIndex, Scene } from './scene.ts';
 
@@ -52,6 +52,9 @@ interface State {
   drawnAt: string;
   used: number;
   guiToCss: number;
+  /** A StructureLib scene's tiers when the page lets them change, and the one shown. */
+  tiers: number[];
+  tier: number;
   stopLost?: () => void;
 }
 
@@ -66,12 +69,14 @@ function stateOf(op: SceneOp): State {
     st = {
       scene: null, failed: false, loading: false, tries: 0, retryAt: 0, bounds: null, centre: [0, 0, 0], cam, start: cam, fitFor: '', touched: false,
       layer: null, grid: op.plan.showGrid, cache: document.createElement('canvas'), dirty: true, drawnAt: '', used: 0, guiToCss: 1,
+      tiers: [], tier: op.plan.lib?.tier ?? 1,
     };
     states.set(op.node, st);
   }
   return st;
 }
 
+const TURNS: Record<string, number> = { south: 0, east: 1, north: 2, west: 3 };
 const sameItem = (a: string, b: string) => a.toLowerCase().replace(/@0$/, '') === b.toLowerCase().replace(/@0$/, '');
 const at = (p: readonly number[]) => `${p[0]},${p[1]},${p[2]}`;
 
@@ -83,7 +88,12 @@ async function load(plan: Plan, gl: Gl): Promise<Scene> {
     const entry = index.structures.find((s) => sameItem(s.item, plan.lib!.item));
     if (!entry) throw new Error(`no structure for ${plan.lib.item}`);
     scene = await Scene.load(structureUrl, entry.id, gl.maxTexture);
-    if (scene) scene.shape = findShape(scene.choices, plan.lib.tier, {});
+    if (scene) {
+      // GuideNH builds GregTech's controllers facing north, the export south; others as StructureLib's default (north).
+      const want = TURNS[plan.lib.facing ?? 'north'] ?? 2;
+      scene.turns = (want - (entry.id.startsWith('gt:') ? 0 : 2) + 4) % 4;
+      scene.shape = findShape(scene.choices, plan.lib.tier, {});
+    }
   } else {
     const parts = plan.imports.map((i) => {
       const e = index.scenes?.find((s) => s.sha1 === i.scene);
@@ -253,6 +263,11 @@ export function draw(gfx: Gfx, op: SceneOp, mx: number, my: number, host: Host) 
       st.scene = scene;
       st.loading = false;
       st.bounds = boundsOf(scene);
+      const lib = op.plan.lib;
+      if (lib && !lib.locked && op.plan.interactive && !op.plan.blocks.length && !op.plan.remove.length) {
+        st.tiers = controlsOf(scene.file, scene.choices).find((c) => c.kind === 'tier')?.values ?? [];
+        st.tier = scene.choices.find((c) => c.shape === scene.shape)?.tier ?? lib.tier;
+      }
       host.changed(op.node, st.bounds);
       invalidate();
     }, (e) => {
@@ -303,6 +318,7 @@ export function draw(gfx: Gfx, op: SceneOp, mx: number, my: number, host: Host) 
   gfx.clip(op.x, op.y, op.w, op.h);
   notes(gfx, st, op);
   if (op.plan.label) drawString(gfx, op.plan.label, op.x + 4, op.y + op.h - 12, 0xffffffff, true);
+  drawTiers(gfx, st, op);
   if (st.layer !== null) {
     const layers = st.scene.layers();
     drawString(gfx, `${layers.indexOf(st.layer) + 1}/${layers.length}`, op.x + 4, op.y + 4, 0xffffffff, true);
@@ -315,6 +331,46 @@ export function draw(gfx: Gfx, op: SceneOp, mx: number, my: number, host: Host) 
     border(gfx, { x: bx, y: by, w: BUTTON, h: BUTTON }, 0xff5a5a6a);
     drawString(gfx, b.label, bx + (BUTTON - stringWidth(b.label)) / 2, by + 4, 0xffe0e0e0);
   });
+}
+
+// ---------------------------------------------------------------- tier slider
+
+const SLIDER_H = 12;
+const sliderBox = (op: SceneOp) => ({ x: op.x + 4, y: op.y + op.h - SLIDER_H - 3, w: op.w - 8, h: SLIDER_H });
+const tierLabel = (st: State) => `Tier ${st.tier}`;
+const trackOf = (st: State, op: SceneOp) => {
+  const b = sliderBox(op), lw = stringWidth(`Tier ${Math.max(...st.tiers)}`) + 6;
+  return { x: b.x + lw, y: b.y, w: Math.max(10, b.w - lw), h: b.h };
+};
+const onSlider = (st: State, op: SceneOp, x: number, y: number) => {
+  if (st.tiers.length < 2) return false;
+  const b = sliderBox(op);
+  return x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+};
+
+function drawTiers(gfx: Gfx, st: State, op: SceneOp) {
+  if (st.tiers.length < 2) return;
+  const b = sliderBox(op), t = trackOf(st, op);
+  drawString(gfx, tierLabel(st), b.x, b.y + 2, 0xffffffff, true);
+  gfx.fill(t.x, t.y + 5, t.w, 2, 0xff5a5a6a);
+  const i = Math.max(0, st.tiers.indexOf(st.tier));
+  const kx = t.x + Math.round((i / (st.tiers.length - 1)) * (t.w - 4));
+  gfx.fill(kx, t.y + 1, 4, 10, 0xffe0e0e0);
+  border(gfx, { x: kx, y: t.y + 1, w: 4, h: 10 }, 0xff1c1c26);
+}
+
+function setTierAt(st: State, op: SceneOp, x: number) {
+  const t = trackOf(st, op);
+  const i = Math.max(0, Math.min(st.tiers.length - 1, Math.round(((x - t.x) / Math.max(1, t.w - 4)) * (st.tiers.length - 1))));
+  if (st.tiers[i] === st.tier || !st.scene) return;
+  st.tier = st.tiers[i];
+  st.layer = null;
+  st.scene.layer = null;
+  const gl = Gl.get();
+  st.scene.select(findShape(st.scene.choices, st.tier, {}), gl);
+  if (gl) decorate(st, gl);
+  st.dirty = true;
+  invalidate();
 }
 
 function border(gfx: Gfx, r: { x: number; y: number; w: number; h: number }, c: number) {
@@ -466,6 +522,21 @@ export function mouseDown(op: SceneOp, x: number, y: number, b: number): boolean
     return true;
   }
   if (x < op.x || y < op.y || x >= op.x + op.w || y >= op.y + op.h) return false;
+  if (b === 0 && onSlider(st, op, x, y)) {
+    setTierAt(st, op, x);
+    let from: number | null = null;
+    const move = (e: MouseEvent) => {
+      from ??= e.clientX;
+      setTierAt(st, op, x + (e.clientX - from) / st.guiToCss);
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    return true;
+  }
   let last: [number, number] | null = null, moved = 0;
   const move = (e: MouseEvent) => {
     if (last) {
@@ -499,6 +570,18 @@ export function touchView(op: SceneOp, x: number, y: number): TouchView | undefi
   const st = states.get(op.node);
   if (!st?.scene || st.failed || !op.plan.interactive || x < op.x || y < op.y || x >= op.x + op.w || y >= op.y + op.h) return undefined;
   let finger: [number, number] | null = null, pinchAt: [number, number] | null = null, zoom0 = st.cam.zoom;
+  if (onSlider(st, op, x, y)) {
+    return {
+      zoomable: false,
+      beginDrag(mx) { setTierAt(st, op, mx); },
+      dragTo(mx) { setTierAt(st, op, mx); },
+      endDrag() {},
+      stopFling() {},
+      pointAt: (mx, my) => [mx, my],
+      zoomLevel: () => 1,
+      pinchTo() {},
+    };
+  }
   return {
     zoomable: true,
     beginDrag(mx, my) {

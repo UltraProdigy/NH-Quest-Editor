@@ -29,7 +29,7 @@ export interface PonderStart { label?: string; camera?: Partial<Camera>; notes: 
 export interface Plan {
   /** Structure files by the sha1 of their bytes, with their size when the build knew it. */
   imports: { scene: string; size?: Vec3; at: Vec3 }[];
-  lib?: { item: string; tier: number };
+  lib?: { item: string; tier: number; locked: boolean; facing?: string };
   blocks: { item: string; at: Vec3 }[];
   /** Block ids taken out, in lower case. */
   remove: string[];
@@ -105,7 +105,13 @@ export function planOf(n: GuideNode): Plan {
       }
       case 'ImportStructureLib': {
         const id = attr(c, 'controller');
-        if (id) p.lib = { item: itemKeyOf(id), tier: Math.max(1, int(c, 'tier') || 1) };
+        if (id) {
+          const tag = sceneTags(c).find((k) => k.name === 'Tier');
+          const tier = int(c, 'tier') || (tag ? int(tag, 'value') || int(tag, 'tier') : 0);
+          const ft = sceneTags(c).find((k) => k.name === 'Facing');
+          const facing = (attr(c, 'facing') ?? (ft && attr(ft, 'value')))?.trim().toLowerCase();
+          p.lib = { item: itemKeyOf(id), tier: Math.max(1, tier || 1), locked: tier > 0 && bool(tag ?? c, 'locked', false), ...(facing ? { facing } : {}) };
+        }
         break;
       }
       case 'Block': {
