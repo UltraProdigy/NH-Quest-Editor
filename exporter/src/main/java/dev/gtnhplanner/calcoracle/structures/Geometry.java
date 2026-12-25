@@ -8,13 +8,19 @@ import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.entity.RenderManager;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.ITextureObject;
+import net.minecraft.client.renderer.texture.ITickableTextureObject;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.client.resources.data.AnimationMetadataSection;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IIcon;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraftforge.client.ForgeHooksClient;
 import org.lwjgl.BufferUtils;
@@ -48,9 +54,10 @@ import javax.imageio.ImageIO;
 
 /**
  * Captures each block as the game tessellates it, in place (neighbours as built, every face drawn, no smooth light),
- * through GTNHLib's capturing tessellator; tile entity renderers through GL feedback, shape only. Sprites come from the
- * block atlas, frames and timing from the sprite; the art of KEPT_OUT mods and of unknown files only as a mean colour.
- * Runs on the client thread.
+ * through GTNHLib's capturing tessellator; tile entity renderers through GL feedback with
+ * the texture each one binds. Sprites come from the block atlas or the bound picture, frames and timing from the sprite;
+ * the art of KEPT_OUT mods and of unknown files only as a mean colour. Runs on the client
+ * thread.
  */
 final class Geometry {
 
@@ -70,6 +77,7 @@ final class Geometry {
     private Map<Long, String> keptArt;
     private FloatBuffer feedback;
     private boolean feedbackBroken;
+    private final Map<ResourceLocation, String> pictures = new HashMap<ResourceLocation, String>();
 
     final Map<String, Integer> missing = new TreeMap<String, Integer>();
     final Map<String, Integer> failures = new TreeMap<String, Integer>();
@@ -227,7 +235,9 @@ final class Geometry {
         TileEntityRendererDispatcher d = TileEntityRendererDispatcher.instance;
         TileEntitySpecialRenderer r = d.getSpecialRenderer(te);
         if (r == null) return out;
-        if (d.field_147553_e == null) d.field_147553_e = Minecraft.getMinecraft().getTextureManager();
+        Minecraft mc = Minecraft.getMinecraft();
+        TextureManager realManager = mc.getTextureManager(), dispatcherManager = d.field_147553_e, entityManager = RenderManager.instance.renderEngine;
+        Binding binding = new Binding(realManager);
         if (feedback == null) feedback = BufferUtils.createFloatBuffer(1 << 21);
         feedback.clear();
         IntBuffer viewport = BufferUtils.createIntBuffer(16);
@@ -246,9 +256,16 @@ final class Geometry {
             GL11.glDisable(GL11.GL_CULL_FACE);
             GL11.glFeedbackBuffer(GL11.GL_3D_COLOR_TEXTURE, feedback);
             GL11.glRenderMode(GL11.GL_FEEDBACK);
+            mc.renderEngine = binding;
+            d.field_147553_e = binding;
+            RenderManager.instance.renderEngine = binding;
             try {
+                GL11.glPassThrough(-1);
                 r.renderTileEntityAt(te, 0, 0, 0, 0f);
             } finally {
+                mc.renderEngine = realManager;
+                d.field_147553_e = dispatcherManager;
+                RenderManager.instance.renderEngine = entityManager;
                 n = GL11.glRenderMode(GL11.GL_RENDER);
             }
         } catch (Throwable t) {
@@ -270,6 +287,7 @@ final class Geometry {
         feedback.position(0);
         feedback.get(v, 0, Math.min(n, feedback.remaining()));
         int i = 0;
+        ResourceLocation bound = null;
         while (i < n) {
             int token = (int) v[i++];
             if (token == GL11.GL_POLYGON_TOKEN) {
@@ -279,10 +297,13 @@ final class Geometry {
                 if (corners.length > 0 && corners[count - 1] == null) break;
                 for (int k = 1; k + 1 < count; k += 2) {
                     int last = k + 2 < count ? k + 2 : k + 1;
-                    out.add(fromFeedback(new float[][] { corners[0], corners[k], corners[k + 1], corners[last] }, tint));
+                    MeshFiles.Quad q = fromFeedback(new float[][] { corners[0], corners[k], corners[k + 1], corners[last] }, tint, bound);
+                    out.add(q);
+                    if (q.sprite != null) out.add(q.reversed());
                 }
             } else if (token == GL11.GL_PASS_THROUGH_TOKEN) {
-                i += 1;
+                int k = Math.round(v[i++]);
+                bound = k >= 0 && k < binding.bound.size() ? binding.bound.get(k) : null;
             } else if (token == GL11.GL_POINT_TOKEN || token == GL11.GL_BITMAP_TOKEN || token == GL11.GL_DRAW_PIXEL_TOKEN || token == GL11.GL_COPY_PIXEL_TOKEN) {
                 i += 11;
             } else if (token == GL11.GL_LINE_TOKEN || token == GL11.GL_LINE_RESET_TOKEN) {
@@ -296,22 +317,127 @@ final class Geometry {
         return out;
     }
 
-    private static MeshFiles.Quad fromFeedback(float[][] c, int tint) {
-        float[] xyz = new float[12];
-        int[] rgba = new int[4];
+    private MeshFiles.Quad fromFeedback(float[][] c, int tint, ResourceLocation bound) {
+        float[] xyz = new float[12], uv = new float[8];
         for (int k = 0; k < 4; k++) {
             float[] p = c[k];
             xyz[k * 3] = (p[0] / FEEDBACK_SIZE * 2 - 1) * FEEDBACK_RANGE;
             xyz[k * 3 + 1] = (p[1] / FEEDBACK_SIZE * 2 - 1) * FEEDBACK_RANGE;
             xyz[k * 3 + 2] = -(p[2] * 2 - 1) * FEEDBACK_RANGE;
-            int col = 0;
-            for (int ch = 0; ch < 4; ch++) {
-                int base = (tint >>> (24 - ch * 8)) & 255;
-                col = col << 8 | Math.max(0, Math.min(255, Math.round(base * p[3 + ch])));
+            float q = p[10] == 0 ? 1 : p[10];
+            uv[k * 2] = p[7] / q;
+            uv[k * 2 + 1] = p[8] / q;
+        }
+        String sprite = null;
+        if (bound != null) {
+            if (bound.equals(TextureMap.locationBlocksTexture)) {
+                float cu = 0, cv = 0;
+                for (int k = 0; k < 4; k++) {
+                    cu += uv[k * 2] * atlasW / 4;
+                    cv += uv[k * 2 + 1] * atlasH / 4;
+                }
+                TextureAtlasSprite s = spriteAt(cu, cv);
+                if (s != null) {
+                    sprite = spriteId(s);
+                    for (int k = 0; k < 4; k++) {
+                        uv[k * 2] = (uv[k * 2] * atlasW - s.getOriginX()) / s.getIconWidth();
+                        uv[k * 2 + 1] = (uv[k * 2 + 1] * atlasH - s.getOriginY()) / s.getIconHeight();
+                    }
+                }
+            } else {
+                sprite = picture(bound);
             }
+        }
+        if (sprite == null) java.util.Arrays.fill(uv, 0f);
+        int base = sprite == null ? tint : 0xFFFFFFFF;
+        int[] rgba = new int[4];
+        for (int k = 0; k < 4; k++) {
+            int col = 0;
+            for (int ch = 0; ch < 4; ch++) col = col << 8 | Math.max(0, Math.min(255, Math.round(((base >>> (24 - ch * 8)) & 255) * c[k][3 + ch])));
             rgba[k] = col;
         }
-        return new MeshFiles.Quad(xyz, new float[8], rgba, null, (rgba[0] & 255) < 255 ? 1 : 0);
+        return new MeshFiles.Quad(xyz, uv, rgba, sprite, (rgba[0] & 255) < 255 ? 1 : 0);
+    }
+
+    /** A whole picture a renderer binds (a model's skin) as one sprite; null when it can't be read. */
+    private String picture(ResourceLocation at) {
+        if (pictures.containsKey(at)) return pictures.get(at);
+        String id = null;
+        try (InputStream in = Minecraft.getMinecraft().getResourceManager().getResource(at).getInputStream()) {
+            BufferedImage image = ImageIO.read(in);
+            if (image != null && image.getWidth() <= 1024 && image.getHeight() <= 1024) {
+                int w = image.getWidth(), h = image.getHeight();
+                int[] argb = image.getRGB(0, 0, w, h, null, 0, w);
+                String name = at.getResourceDomain() + ":" + at.getResourcePath();
+                MeshFiles.Sprite sprite = MeshFiles.sprite(name, w, h, new int[][] { argb }, null, MeshFiles.withheld(name, owners(name), like(argb, w, h)));
+                shared.sprite(sprite);
+                MeshFiles.Sprite kept = shared.sprites.get(sprite.id);
+                if (kept.withheld != null && sprite.withheld != null) count(withheld, kept.withheld);
+                id = sprite.id;
+            }
+        } catch (Exception e) {
+            count(failures, "renderer picture: " + StructureExporter.reason(e));
+        }
+        pictures.put(at, id);
+        return id;
+    }
+
+    /** Hands every texture on to the game's own and marks in the feedback which one each shape after it uses. */
+    private static final class Binding extends TextureManager {
+
+        final TextureManager real;
+        final List<ResourceLocation> bound = new ArrayList<ResourceLocation>();
+
+        Binding(TextureManager real) {
+            super(Minecraft.getMinecraft().getResourceManager());
+            this.real = real;
+        }
+
+        @Override
+        public void bindTexture(ResourceLocation at) {
+            real.bindTexture(at);
+            int k = bound.indexOf(at);
+            if (k < 0) {
+                bound.add(at);
+                k = bound.size() - 1;
+            }
+            GL11.glPassThrough(k);
+        }
+
+        @Override
+        public ITextureObject getTexture(ResourceLocation at) {
+            return real.getTexture(at);
+        }
+
+        @Override
+        public boolean loadTexture(ResourceLocation at, ITextureObject texture) {
+            return real.loadTexture(at, texture);
+        }
+
+        @Override
+        public ResourceLocation getResourceLocation(int type) {
+            return real.getResourceLocation(type);
+        }
+
+        @Override
+        public boolean loadTextureMap(ResourceLocation at, TextureMap map) {
+            return real.loadTextureMap(at, map);
+        }
+
+        @Override
+        public boolean loadTickableTexture(ResourceLocation at, ITickableTextureObject texture) {
+            return real.loadTickableTexture(at, texture);
+        }
+
+        @Override
+        public ResourceLocation getDynamicTextureLocation(String name, DynamicTexture texture) {
+            return real.getDynamicTextureLocation(name, texture);
+        }
+
+        @Override
+        public void deleteTexture(ResourceLocation at) {
+            real.deleteTexture(at);
+        }
     }
 
     // ------------------------------------------------------------------------------------- boxes and colours

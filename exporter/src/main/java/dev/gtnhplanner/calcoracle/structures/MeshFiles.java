@@ -88,6 +88,19 @@ public final class MeshFiles {
             this.pass = pass;
             this.face = face(this.xyz);
         }
+
+        /** The same quad seen from behind. */
+        Quad reversed() {
+            float[] p = new float[12], t = new float[8];
+            int[] c = new int[4];
+            for (int k = 0; k < 4; k++) {
+                int r = 3 - k;
+                for (int i = 0; i < 3; i++) p[k * 3 + i] = xyz[r * 3 + i] / (float) UNIT;
+                for (int i = 0; i < 2; i++) t[k * 2 + i] = uv[r * 2 + i] / 65535f;
+                c[k] = rgba[r];
+            }
+            return new Quad(p, t, c, sprite, pass);
+        }
     }
 
     /** The block face a quad lies on and faces out of, 1-6; 0 when it lies on none. */
