@@ -85,14 +85,54 @@ class StructureFilesTest {
         shapes.add(new StructureFiles.Shape(1, ch("height", 3), furnace(0, 3)));
         StructureFiles.Assembled a = StructureFiles.assemble(shapes);
         JsonArray s = a.shapes;
-        assertTrue(s.get(1).getAsJsonObject().has("blocks"));
+        assertTrue(s.get(0).getAsJsonObject().has("blocks"));
         assertEquals(0, s.get(2).getAsJsonObject().get("as").getAsInt());
         assertFalse(s.get(2).getAsJsonObject().has("blocks"));
-        assertTrue(s.get(3).getAsJsonObject().has("blocks"));
         assertFalse(s.get(0).getAsJsonObject().has("ch"));
         // Two coils: meta 0 and 1.
         assertEquals(5, a.palette.size());
         assertEquals(furnace(0, 2).size(), a.shared);
+    }
+
+    @Test
+    void aShapeHoldingAnEarlierOneIsWrittenAsItsChanges() throws Exception {
+        List<StructureFiles.Shape> shapes = new ArrayList<StructureFiles.Shape>();
+        shapes.add(new StructureFiles.Shape(1, Collections.<String, Integer>emptyMap(), furnace(0, 2)));
+        shapes.add(new StructureFiles.Shape(2, Collections.<String, Integer>emptyMap(), furnace(1, 2)));
+        shapes.add(new StructureFiles.Shape(1, ch("height", 3), furnace(0, 3)));
+        shapes.add(new StructureFiles.Shape(1, ch("height", 4), furnace(0, 4)));
+        shapes.add(new StructureFiles.Shape(1, ch("height", 1), furnace(1, 1)));
+        StructureFiles.Assembled a = StructureFiles.assemble(shapes);
+        JsonArray s = a.shapes;
+        // Coil swap: two changed blocks against the first.
+        assertEquals(0, s.get(1).getAsJsonObject().get("from").getAsInt());
+        assertEquals(2, StructureFiles.decode(s.get(1).getAsJsonObject().get("set").getAsString()).length / 5);
+        // One taller: one block added to the nearest.
+        assertEquals(2, s.get(3).getAsJsonObject().get("from").getAsInt());
+        assertEquals(1, StructureFiles.decode(s.get(3).getAsJsonObject().get("set").getAsString()).length / 5);
+        // Smaller than every earlier one: written whole.
+        assertTrue(s.get(4).getAsJsonObject().has("blocks"));
+        assertEquals(furnace(0, 2).size() + 2 + 1 + 1 + furnace(1, 1).size(), a.blocks);
+        for (int i = 0; i < shapes.size(); i++) {
+            StructureFiles.Assembled alone = StructureFiles.assemble(Collections.singletonList(shapes.get(i)));
+            int[] want = StructureFiles.decode(alone.shapes.get(0).getAsJsonObject().get("blocks").getAsString());
+            int[] got = StructureFiles.blocksOf(s, i);
+            assertEquals(want.length, got.length, "shape " + i);
+            for (int j = 0; j < got.length; j += 5) {
+                assertArrayEquals(Arrays.copyOfRange(want, j, j + 3), Arrays.copyOfRange(got, j, j + 3), "shape " + i);
+                assertEquals(alone.palette.get(want[j + 3]), a.palette.get(got[j + 3]), "shape " + i);
+            }
+        }
+    }
+
+    @Test
+    void elementsMappedToAnotherBecomeOne() throws Exception {
+        StructureFiles.Shape s = new StructureFiles.Shape(1, Collections.<String, Integer>emptyMap(), furnace(0, 2));
+        Map<Object, Object> canon = new java.util.IdentityHashMap<Object, Object>();
+        canon.put(HATCH, CASING);
+        StructureFiles.Assembled a = StructureFiles.assemble(Collections.singletonList(StructureFiles.withElements(s, canon)));
+        assertEquals(Arrays.asList(CASING, COIL), a.elements);
+        assertEquals(s.size(), StructureFiles.blocksOf(a.shapes, 0).length / 5);
     }
 
     @Test
@@ -196,7 +236,21 @@ class StructureFilesTest {
         JsonObject o = JsonParser.parseString(text).getAsJsonObject();
         o.add("palette", new JsonArray());
         Files.write(files[0].toPath(), StructureFiles.bytes(o));
+        JsonObject refs = JsonParser.parseString(new String(Files.readAllBytes(files[1].toPath()), StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonObject forward = new JsonObject();
+        forward.addProperty("tier", Integer.valueOf(2));
+        forward.addProperty("from", Integer.valueOf(5));
+        forward.addProperty("set", refs.getAsJsonArray("shapes").get(0).getAsJsonObject().get("blocks").getAsString());
+        refs.getAsJsonArray("shapes").add(forward);
+        JsonObject both = new JsonObject();
+        both.addProperty("tier", Integer.valueOf(3));
+        both.addProperty("as", Integer.valueOf(0));
+        both.addProperty("blocks", "");
+        refs.getAsJsonArray("shapes").add(both);
+        Files.write(files[1].toPath(), StructureFiles.bytes(refs));
         List<String> problems = StructureFiles.problems(dir);
+        assertTrue(problems.stream().anyMatch(p -> p.contains("shape 1 refers to 5")), problems.toString());
+        assertTrue(problems.stream().anyMatch(p -> p.contains("shape 2 is not one of")), problems.toString());
         assertTrue(problems.stream().anyMatch(p -> p.contains("0000000000000000.json is not listed")), problems.toString());
         assertTrue(problems.stream().anyMatch(p -> p.contains("notes.txt doesn't belong")), problems.toString());
         assertTrue(problems.stream().anyMatch(p -> p.contains("doesn't match its bytes")), problems.toString());

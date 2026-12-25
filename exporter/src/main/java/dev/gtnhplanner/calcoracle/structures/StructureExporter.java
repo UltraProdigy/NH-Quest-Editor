@@ -89,6 +89,7 @@ public final class StructureExporter {
     private final Map<Long, Object> visited = new HashMap<Long, Object>();
 
     private final Map<String, Integer> skipped = new TreeMap<String, Integer>();
+    private final Map<String, String> skippedIds = new TreeMap<String, String>();
     private final Map<String, Integer> failures = new TreeMap<String, Integer>();
     private final Map<String, Integer> channelUse = new TreeMap<String, Integer>();
     private final Map<String, Integer> shapeChannels = new TreeMap<String, Integer>();
@@ -130,11 +131,11 @@ public final class StructureExporter {
                 } catch (TimeoutException e) {
                     throw new StructureFiles.Problem("the client thread stopped answering at " + c.id);
                 } catch (Skip s) {
-                    count(skipped, s.getMessage());
+                    skip(s.getMessage(), c.id);
                 } catch (Throwable t) {
                     Throwable cause = t instanceof java.util.concurrent.ExecutionException && t.getCause() != null ? t.getCause() : t;
                     if (cause instanceof Skip) {
-                        count(skipped, cause.getMessage());
+                        skip(cause.getMessage(), c.id);
                     } else {
                         count(failures, reason(cause));
                         GtnhCalcOracleMod.LOG.warn("Structure {} skipped: {}", c.id, reason(cause));
@@ -165,6 +166,7 @@ public final class StructureExporter {
         info.put("infoContainers", Integer.valueOf(other));
         info.put("written", Integer.valueOf(entries.size()));
         info.put("skipped", skipped);
+        info.put("skippedIds", skippedIds);
         info.put("failed", failures);
         info.put("shapes", Integer.valueOf(shapes));
         info.put("shapesStored", Integer.valueOf(stored));
@@ -282,6 +284,11 @@ public final class StructureExporter {
         abstract Built build(ItemStack trigger, boolean describe) throws Exception;
 
         abstract IStructureDefinition<?> definition();
+
+        /** A controller with nothing built round it, for filters that drop what a built one already holds; or null. */
+        Object unbuilt() throws Exception {
+            return null;
+        }
     }
 
     private final class GtBuilder extends Builder {
@@ -304,15 +311,25 @@ public final class StructureExporter {
         }
 
         @Override
-        Built build(ItemStack trigger, boolean describe) throws Exception {
-            World world = newWorld();
+        Object unbuilt() throws Exception {
+            return place(newWorld());
+        }
+
+        private IMetaTileEntity place(World world) throws Exception {
             fakePlayer.setWorld(world);
             ItemStack copy = stack.copy();
             copy.getItem().onItemUse(copy, fakePlayer, world, 0, 64, 0, 0, 0f, 64f, 0f);
             TileEntity te = world.getTileEntity(0, 64, 0);
             if (!(te instanceof IGregTechTileEntity)) throw new Skip("notPlaced");
             ((ITurnable) te).setFrontFacing(ForgeDirection.SOUTH);
-            IMetaTileEntity mte = ((IGregTechTileEntity) te).getMetaTileEntity();
+            return ((IGregTechTileEntity) te).getMetaTileEntity();
+        }
+
+        @Override
+        Built build(ItemStack trigger, boolean describe) throws Exception {
+            World world = newWorld();
+            IMetaTileEntity mte = place(world);
+            TileEntity te = (TileEntity) mte.getBaseMetaTileEntity();
             Boolean updates = gtUpdates(null);
             visited.clear();
             StructureLibAPI.enableInstrument(INSTRUMENT);
@@ -532,8 +549,13 @@ public final class StructureExporter {
         }
 
         StructureFiles.Assembled a = StructureFiles.assemble(list);
-        JsonArray elements = new JsonArray();
         Map<Integer, String> hatchNames = new TreeMap<Integer, String>();
+        // GregTech's hatch filters leave out hatches the built controller already has enough of.
+        Object unbuilt = builder.unbuilt();
+        Object candidates = unbuilt != null ? unbuilt : context;
+        Map<Object, JsonObject> infos = new IdentityHashMap<Object, JsonObject>();
+        Map<String, Object> byInfo = new HashMap<String, Object>();
+        Map<Object, Object> canon = new IdentityHashMap<Object, Object>();
         for (Object element : a.elements) {
             int[] at = firstAt.get(element);
             if (at == null) at = new int[] {0, 64, 0};
@@ -543,8 +565,20 @@ public final class StructureExporter {
                 ch.remove(HATCH_CHANNEL);
                 if (!ch.isEmpty()) elementTiers.put(element, tierList(element, context, at, ch));
             }
-            elements.add(elementInfo(element, context, at, ch, elementTiers.get(element), hatchNames));
+            JsonObject info = elementInfo(element, candidates, at, ch, elementTiers.get(element), hatchNames);
+            infos.put(element, info);
+            Object same = byInfo.get(info.toString());
+            if (same != null) canon.put(element, same);
+            else byInfo.put(info.toString(), element);
         }
+        // Elements that read the same (each casing of a structure is often its own) become one.
+        if (!canon.isEmpty()) {
+            List<StructureFiles.Shape> merged = new ArrayList<StructureFiles.Shape>(list.size());
+            for (StructureFiles.Shape s : list) merged.add(StructureFiles.withElements(s, canon));
+            a = StructureFiles.assemble(merged);
+        }
+        JsonArray elements = new JsonArray();
+        for (Object element : a.elements) elements.add(infos.get(element));
         Map<Integer, String> hints = StructureFiles.hints(first.description);
         for (Map.Entry<Integer, String> e : hatchNames.entrySet()) {
             if (!hints.containsKey(e.getKey()) && e.getValue() != null) hints.put(e.getKey(), e.getValue());
@@ -937,6 +971,13 @@ public final class StructureExporter {
         StackTraceElement[] stack = c.getStackTrace();
         String where = stack.length == 0 ? "" : " at " + stack[0].getClassName().substring(stack[0].getClassName().lastIndexOf('.') + 1) + "." + stack[0].getMethodName();
         return c.getClass().getSimpleName() + where;
+    }
+
+    private void skip(String reason, String id) {
+        count(skipped, reason);
+        String ids = skippedIds.get(reason);
+        if (ids == null) skippedIds.put(reason, id);
+        else if (skipped.get(reason).intValue() <= 10) skippedIds.put(reason, ids + ", " + id);
     }
 
     private static void count(Map<String, Integer> m, String key) {

@@ -15,9 +15,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -109,6 +111,16 @@ public final class StructureFiles {
         }
     }
 
+    /** The shape with each element that canon maps replaced by what it maps to. */
+    public static Shape withElements(Shape s, Map<Object, Object> canon) {
+        List<Placed> out = new ArrayList<Placed>(s.blocks.size());
+        for (Placed p : s.blocks) {
+            Object e = p.element == null ? null : canon.get(p.element);
+            out.add(e == null ? p : new Placed(p.x, p.y, p.z, p.block, p.meta, p.item, e));
+        }
+        return new Shape(s.tier, s.ch, out);
+    }
+
     /** Same positions and the same block at each. */
     public static boolean sameBuild(Shape a, Shape b) {
         if (a.blocks.size() != b.blocks.size()) return false;
@@ -138,14 +150,16 @@ public final class StructureFiles {
     }
 
     /**
-     * Palette and element indices in the order the shapes first use them; a shape equal to an earlier one (same
-     * positions, blocks and elements) is written as {"as": its index}.
+     * Palette and element indices in the order the shapes first use them. A shape equal to an earlier one (same
+     * positions, blocks and elements) is written as {"as": its index}; one that holds every position of an earlier
+     * one as {"from": that index, "set": the blocks added or changed}, when that is shorter.
      */
     public static Assembled assemble(List<Shape> shapes) throws Problem {
         Assembled out = new Assembled();
         Map<String, Integer> palette = new LinkedHashMap<String, Integer>();
         Map<Object, Integer> elements = new IdentityHashMap<Object, Integer>();
         Map<String, Integer> seen = new LinkedHashMap<String, Integer>();
+        List<Map<Long, Integer>> written = new ArrayList<Map<Long, Integer>>();
         for (Shape s : shapes) {
             int[] values = new int[s.blocks.size() * 5];
             int i = 0;
@@ -189,14 +203,92 @@ public final class StructureFiles {
             if (same != null) {
                 o.addProperty("as", same);
                 out.shared += s.blocks.size();
+                written.add(null);
             } else {
                 seen.put(blocks, Integer.valueOf(out.shapes.size()));
-                o.addProperty("blocks", blocks);
-                out.blocks += s.blocks.size();
+                Map<Long, Integer> mine = blockMap(values);
+                int best = -1, bestCount = s.blocks.size();
+                for (int k = 0; k < written.size(); k++) {
+                    Map<Long, Integer> base = written.get(k);
+                    if (base == null || base.size() > mine.size()) continue;
+                    int changed = changes(mine, base, bestCount);
+                    if (changed < bestCount) {
+                        best = k;
+                        bestCount = changed;
+                    }
+                }
+                if (best >= 0) {
+                    int[] set = new int[bestCount * 5];
+                    Map<Long, Integer> base = written.get(best);
+                    int j = 0;
+                    for (int v = 0; v < values.length; v += 5) {
+                        Integer was = base.get(Long.valueOf(position(values[v], values[v + 1], values[v + 2])));
+                        if (was != null && was.intValue() == (values[v + 3] << 16 | values[v + 4])) continue;
+                        System.arraycopy(values, v, set, j, 5);
+                        j += 5;
+                    }
+                    o.addProperty("from", Integer.valueOf(best));
+                    o.addProperty("set", encode(set));
+                    out.blocks += bestCount;
+                } else {
+                    o.addProperty("blocks", blocks);
+                    out.blocks += s.blocks.size();
+                }
+                written.add(mine);
             }
             out.shapes.add(o);
         }
         return out;
+    }
+
+    private static long position(int x, int y, int z) {
+        return ((long) (x & 0xFFFF) << 32) | ((long) (y & 0xFFFF) << 16) | (z & 0xFFFF);
+    }
+
+    private static Map<Long, Integer> blockMap(int[] values) {
+        Map<Long, Integer> m = new HashMap<Long, Integer>(values.length / 5 * 2);
+        for (int v = 0; v < values.length; v += 5) m.put(Long.valueOf(position(values[v], values[v + 1], values[v + 2])), Integer.valueOf(values[v + 3] << 16 | values[v + 4]));
+        return m;
+    }
+
+    /** Blocks of mine that base lacks or holds otherwise; limit if base has a position mine lacks or the count gets there. */
+    private static int changes(Map<Long, Integer> mine, Map<Long, Integer> base, int limit) {
+        int changed = mine.size() - base.size();
+        if (changed >= limit) return limit;
+        for (Map.Entry<Long, Integer> e : base.entrySet()) {
+            Integer m = mine.get(e.getKey());
+            if (m == null) return limit;
+            if (!m.equals(e.getValue()) && ++changed >= limit) return limit;
+        }
+        return changed;
+    }
+
+    /** The blocks of shape i (x, y, z, palette, element each) in y, z, x order, following "as" and "from". */
+    public static int[] blocksOf(JsonArray shapes, int i) {
+        JsonObject s = shapes.get(i).getAsJsonObject();
+        if (s.has("as")) return blocksOf(shapes, checkedEarlier(s.get("as").getAsInt(), i));
+        if (s.has("blocks")) return decode(s.get("blocks").getAsString());
+        int[] base = blocksOf(shapes, checkedEarlier(s.get("from").getAsInt(), i));
+        int[] set = decode(s.get("set").getAsString());
+        Map<Long, int[]> all = new TreeMap<Long, int[]>();
+        for (int[] values : new int[][] {base, set}) {
+            for (int v = 0; v < values.length; v += 5) {
+                long key = ((long) (values[v + 1] + 32768) << 32) | ((long) (values[v + 2] + 32768) << 16) | (values[v] + 32768);
+                all.put(Long.valueOf(key), Arrays.copyOfRange(values, v, v + 5));
+            }
+        }
+        int[] out = new int[all.size() * 5];
+        int j = 0;
+        for (int[] b : all.values()) {
+            System.arraycopy(b, 0, out, j, 5);
+            j += 5;
+        }
+        return out;
+    }
+
+    private static int checkedEarlier(int ref, int i) {
+        if (ref < 0 || ref >= i) throw new IllegalArgumentException("shape " + i + " refers to " + ref);
+        return ref;
     }
 
     /** n x 5 values (x, y, z, palette, element) as base64 of little-endian int16, int16, int16, uint16, uint16. */
@@ -359,12 +451,20 @@ public final class StructureFiles {
         if (shapes.size() == 0) out.add(id + ": no shape");
         for (int i = 0; i < shapes.size(); i++) {
             JsonObject s = shapes.get(i).getAsJsonObject();
-            if (s.has("as")) {
-                int as = s.get("as").getAsInt();
-                if (as < 0 || as >= i || shapes.get(as).getAsJsonObject().has("as")) out.add(id + ": shape " + i + " refers to " + as);
+            int forms = (s.has("as") ? 1 : 0) + (s.has("blocks") ? 1 : 0) + (s.has("from") || s.has("set") ? 1 : 0);
+            if (forms != 1 || s.has("from") != s.has("set")) {
+                out.add(id + ": shape " + i + " is not one of blocks, as or from");
                 continue;
             }
-            int[] v = decode(s.get("blocks").getAsString());
+            int[] v;
+            try {
+                v = blocksOf(shapes, i);
+            } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+                out.add(id + ": " + e.getMessage());
+                continue;
+            }
+            if (s.has("as") && shapes.get(s.get("as").getAsInt()).getAsJsonObject().has("as")) out.add(id + ": shape " + i + " refers to a reference");
+            if (s.has("set") && decode(s.get("set").getAsString()).length == 0) out.add(id + ": shape " + i + " changes nothing");
             if (v.length == 0) out.add(id + ": shape " + i + " is empty");
             for (int j = 0; j < v.length; j += 5) {
                 if (v[j + 3] >= palette || (v[j + 4] != NO_ELEMENT && v[j + 4] >= elements)) {

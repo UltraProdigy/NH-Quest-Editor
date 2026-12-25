@@ -608,7 +608,8 @@ jobs:
         if: always() && steps.outcome.outputs.thaum == 'true'
         run: |
           jq -r '.books.thaum
-            | def table($title; $head): [ "", "**\($title)**", "", "| \($head) | Count |", "|---|---|" ] + (to_entries | map("| \(.key) | \(.value) |")) | .[];
+            | def table($title; $head; $col): [ "", "**\($title)**", "", "| \($head) | \($col) |", "|---|---|" ] + (to_entries | map("| \(.key) | \(.value) |")) | .[];
+              def table($title; $head): table($title; $head; "Count");
             "## Thaumonomicon",
             (to_entries | map(select(.value | type != "object")) | from_entries | table("Totals"; "What")),
             (.entriesPerTab | table("Entries per tab"; "Tab")),
@@ -645,11 +646,13 @@ jobs:
         if: always() && steps.outcome.outputs.structures == 'true'
         run: |
           jq -r '.structures
-            | def table($title; $head): [ "", "**\($title)**", "", "| \($head) | Count |", "|---|---|" ] + (to_entries | map("| \(.key) | \(.value) |")) | .[];
+            | def table($title; $head; $col): [ "", "**\($title)**", "", "| \($head) | \($col) |", "|---|---|" ] + (to_entries | map("| \(.key) | \(.value) |")) | .[];
+              def table($title; $head): table($title; $head; "Count");
             "## Structures",
             (to_entries | map(select(.value | type != "object")) | from_entries | table("Totals"; "What")),
-            (.versions | table("Versions"; "Mod")),
+            (.versions | table("Versions"; "Mod"; "Version")),
             (.skipped | table("Controllers skipped"; "Why")),
+            (.skippedIds | table("Controllers skipped, first ten"; "Why"; "Controllers")),
             (.failed | table("Controllers that failed"; "Where")),
             (.channels | table("Structures per channel"; "Channel")),
             (.shapeChannels | table("Structures whose shape a channel changes"; "Channel")),
