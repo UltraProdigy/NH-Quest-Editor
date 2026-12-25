@@ -106,7 +106,8 @@ const made = () => ({
   start: ['botania.entry.pond', 'botania.entry.gone'],
   stations: { petal: item('stone'), alchemy: item('yeast') },
   entries: [
-    { key: 'addon.entry.zed', cat: 1, name: 'Zed', type: 'relic', hidden: true, from: '[Some Addon]', pages: [{ t: 'multiblock', lang: 'addon.page.zed0', length: 9, size: [3, 1, 3], blocks: [item('stone', { n: 8 })] }] },
+    { key: 'addon.entry.zed', cat: 1, name: 'Zed', type: 'relic', hidden: true, from: '[Some Addon]', pages: [{ t: 'multiblock', lang: 'addon.page.zed0', length: 9, size: [3, 1, 3], blocks: [item('stone', { n: 8 })],
+      components: [{ at: [0, 0, 0], block: 'botania:stone', meta: 0 }, { at: [1, 0, -1], block: 'minecraft:glass', meta: 2 }, { at: [2, 0, 0], block: 'botania:stone', meta: 0 }] }] },
     { key: 'botania.entry.reeds', cat: 0, name: 'Reeds', tagline: { lang: 'botania.tagline.reeds', length: 9 }, type: 'alfheim', items: [item('mud', { page: 1 }), item('cup', { page: 9 })], pages: [
       { t: 'text', lang: 'botania.page.reeds0', length: 60, codes: { '&0': 1 } },
       { t: 'mana', lang: 'botania.page.reeds1', length: 9, recipes: [{ out: item('mud', { n: 2 }), in: [item('reed')], mana: 120, with: 'alchemy' }, { out: item('mud'), in: [item('seeds')], mana: 0 }] },
@@ -184,7 +185,9 @@ test('build: entries in Botania\'s order with the items that lead to them, and t
       { in: 'botania:cup@0', out: `botania:cup@0#${calm}`, mana: 40 }, { in: 'botania:jug@0', out: `botania:jug@0#${calm}`, mana: 80 }] }] },
     { t: 'shedding', entity: 'Duck', item: 'botania:yeast@0' },
   ]);
-  assert.deepEqual(json(out, index.chunks[1]), { entries: { 'addon.entry.zed': [{ t: 'multiblock', size: [3, 1, 3], blocks: [{ item: 'botania:stone@0', n: 8 }] }] } });
+  assert.deepEqual(json(out, index.chunks[1]), { entries: { 'addon.entry.zed': [{
+    t: 'multiblock', size: [3, 1, 3], blocks: [{ item: 'botania:stone@0', n: 8 }], parts: { 'botania:stone@0': [0, 0, 0, 2, 0, 0], 'minecraft:glass@2': [1, 0, -1] },
+  }] } });
   assert.deepEqual(json(out, 'recipes.json'), {
     'botania.petalApothecary': { 0: [['pond', 2, 'The Pond']] }, 'crafting.shaped': { 0: [['pond', 6, 'The Pond']] },
     'botania.manaPool': { 0: [['reeds', 2, 'Reeds']] }, 'botania.brewery': { 0: [['reeds', 3, 'Reeds']], 1: [['reeds', 3, 'Reeds']] },
@@ -193,7 +196,7 @@ test('build: entries in Botania\'s order with the items that lead to them, and t
   });
   assert.deepEqual(json(out, 'previews.json'), { categories: { wet: 'Wet', 'addon.category.dry': 'Dry' }, entries: {
     welcome: ['Welcome', '', 'wet'], algae: ['Algae', '', 'wet'], pond: ['The Pond', '', 'wet'], reeds: ['Reeds', '', 'wet'], 'addon.entry.zed': ['Zed', '', 'addon.category.dry'],
-  } });
+  }, structures: { 'addon.entry.zed': { 1: ['botania:stone@0', 'minecraft:glass@2'] } } });
   assert.deepEqual([stats.pages, stats.texts, stats.untold, stats.empty, stats.explained, all(out).length], [12, 3, 3, 1, [3, 4], 6]);
   assert.deepEqual([json(out, 'research.json'), stats.research], [{}, 0]);
   assert.deepEqual(stats.warnings, ['the tutorial names gone, which isn\'t there']);

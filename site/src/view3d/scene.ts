@@ -27,13 +27,20 @@ async function fetchOk(url: string) {
 }
 const json = <T>(url: string) => cached(url, async () => (await (await fetchOk(url)).json()) as T);
 const bundle = (url: string) => cached(url, async () => readBundle(await (await fetchOk(url)).arrayBuffer()));
-const sheet = (url: string) => cached(url, () => new Promise<HTMLImageElement>((ok, no) => {
-  const img = new Image();
-  img.onload = () => ok(img);
-  img.onerror = () => no(new Error(`${url} did not load`));
-  if (new URL(url, location.href).origin !== location.origin) img.crossOrigin = 'anonymous';
-  img.src = url;
-}));
+// Fetched rather than set as an image's address, so a link preview waits for them as for the rest.
+const sheet = (url: string) => cached(url, async () => {
+  const src = URL.createObjectURL(await (await fetchOk(url)).blob());
+  try {
+    return await new Promise<HTMLImageElement>((ok, no) => {
+      const img = new Image();
+      img.onload = () => ok(img);
+      img.onerror = () => no(new Error(`${url} did not load`));
+      img.src = src;
+    });
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+});
 
 export const loadIndex = (where: Where) => json<StructureIndex>(where('index.json'));
 
@@ -133,6 +140,22 @@ export class Scene {
       this.fixed = this.fixed.filter((b) => b.x !== at[0] || b.y !== at[1] || b.z !== at[2]);
       this.fixed.push({ x: at[0], y: at[1], z: at[2], palette: i < 0 ? this.file.palette.length - 1 : i, element: NONE, mesh: m });
     }
+  }
+
+  /**
+   * Makes it a scene of these items at these places, with the meshes its own shape has for them (a book's structure);
+   * false, leaving it as it was, when the shape lacks one of them.
+   */
+  useBlocks(list: { item: string; at: readonly number[] }[]): boolean {
+    const norm = (k: string) => k.toLowerCase().replace(/@0$/, '');
+    const found = new Map<string, Block>();
+    for (const b of blocksOf(this.file.shapes, this.shape, this.known)) {
+      const k = norm(keyOf(this.file.palette[b.palette]));
+      if (b.mesh !== NONE && !found.has(k)) found.set(k, b);
+    }
+    if (!list.length || list.some((b) => !found.has(norm(b.item)))) return false;
+    this.fixed = list.map(({ item, at }) => ({ ...found.get(norm(item))!, x: at[0], y: at[1], z: at[2], element: NONE }));
+    return true;
   }
 
   /** Takes a composed scene's blocks out where `drop` says. */

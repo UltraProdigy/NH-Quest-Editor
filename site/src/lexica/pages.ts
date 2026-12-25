@@ -39,6 +39,8 @@ export interface Page {
   /** A structure's width, height and depth, and its blocks. */
   size?: number[];
   blocks?: Stack[];
+  /** Its blocks' places by key: x, y, z after one another. */
+  parts?: Record<string, number[]>;
 }
 export interface Body {
   pages: Page[];

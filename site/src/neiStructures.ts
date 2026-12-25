@@ -2,9 +2,10 @@
 // block it accepts. Only the index is read here; the view and its page load with the first page shown (view3d/neiTab.ts).
 // Structures are the latest data only, so saved versions have no tab.
 
-import { fetchJson } from './gui/assets.ts';
+import { fetchJson, holding } from './gui/assets.ts';
 import { invalidate } from './gui/frame.ts';
 import { drawString } from './gui/font.ts';
+import { itemLookup } from './gui/widgets.ts';
 import { dataUrlOf, isSnapshot } from './version.ts';
 import { itemCount, itemIndexOf, itemKeyAt, itemName, loadNei, structureTab, type StructureContext, type StructurePage } from './nei/data.ts';
 import type { NeiHandler } from './nei/model.ts';
@@ -67,12 +68,35 @@ export function blockName(key: string): string {
   return i === undefined ? key : itemName(i);
 }
 
+let read: { list: StructureEntry[]; made: Map<string, number[]> } | null | undefined;
+/** The structure one of these blocks is the controller of; undefined until the index has loaded (then it draws again). */
+export function structureAmong(keys: string[]): StructureEntry | null | undefined {
+  if (isSnapshot()) return null;
+  if (read === undefined) {
+    void load().then((ix) => {
+      read = ix;
+      invalidate();
+    });
+    return undefined;
+  }
+  for (const k of keys) {
+    const n = read?.made.get(lower(k))?.[0];
+    if (n !== undefined) return read!.list[n];
+  }
+  return null;
+}
+
+/** Opens a structure's multiblock tab in NEI. */
+export function openStructure(e: StructureEntry) {
+  const i = neiItem(e.item);
+  itemLookup.open(i === undefined ? e.item : itemKeyAt(i), 'recipe', { handler: (e.id.startsWith('gt:') ? GT : SL).id });
+}
 
 /** A page that shows nothing until the view's code has loaded. */
 class LazyPage implements StructurePage {
   private real: StructurePage | null = null;
   constructor(private entry: StructureEntry, ctx: StructureContext) {
-    import('./view3d/neiTab.ts').then(({ StructureTabPage }) => {
+    holding(import('./view3d/neiTab.ts')).then(({ StructureTabPage }) => {
       this.real = new StructureTabPage(entry, ctx);
       ctx.changed();
       invalidate();

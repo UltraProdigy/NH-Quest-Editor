@@ -87,9 +87,16 @@ export function image(url: string): HTMLImageElement | null {
 
 export const texture = (loc: string) => image(resourceUrl(loc));
 
-/** Images asked for that are still loading. */
+let held = 0;
+/** Counts code still loading as an image, so a link preview waits for it too. */
+export function holding<T>(p: Promise<T>): Promise<T> {
+  held++;
+  return p.finally(() => held--);
+}
+
+/** Images (and code, see holding) asked for that are still loading. */
 export function pendingImages(): number {
-  let n = 0;
+  let n = held;
   for (const e of images.values()) if (!e.ok && !e.failed) n++;
   return n;
 }

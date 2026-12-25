@@ -247,7 +247,7 @@ export const fluidTexture = (f: FluidRef): GuiTexture => ({
  * of the item key. Installed by main.ts.
  */
 export const itemLookup = {
-  open: (_key: string, _mode: 'recipe' | 'usage'): void => {},
+  open: (_key: string, _mode: 'recipe' | 'usage', _start?: { handler: string }): void => {},
   /** Show the items an ore dictionary slot accepts (PopItemList). Installed by main.ts. */
   variants: (_title: string, _stacks: ItemRef[]): void => {},
   /** NEI's A key: add or remove a bookmark. Installed by main.ts. */

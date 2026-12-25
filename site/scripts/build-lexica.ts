@@ -19,6 +19,17 @@ import { questLexica } from './lexica-quests.ts';
 
 export const FORMAT = 'nh-quest-editor.lexica.v1';
 
+/** A structure's blocks by key, each with its places as x, y, z after one another. */
+export function partsOf(list: Page['components']): Record<string, number[]> | undefined {
+  if (!list?.length) return undefined;
+  const out: Record<string, number[]> = {};
+  for (const { at, block, meta = 0 } of list) {
+    if (at?.length !== 3 || !block) continue;
+    (out[`${block}@${meta}`] ??= []).push(...at);
+  }
+  return Object.keys(out).length ? Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : undefined;
+}
+
 /** `by`: the mod whose text it is, unless it is Botania's. */
 interface Text { lang?: string; text?: string; by?: string }
 interface Source { name: string; author: string; license: string; licenseUrl: string; url: string }
@@ -42,6 +53,7 @@ interface Page extends Text {
   size?: number[];
   blocks?: Ingredient[];
   texture?: string;
+  components?: { at: number[]; block: string; meta?: number }[];
 }
 interface Entry {
   key: string;
@@ -225,7 +237,7 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
         return filled({ t: p.t, text, pic });
       }
       case 'entity': case 'shedding': return filled({ t: p.t, text, entity: p.entity, item: stackOf(p.item ?? null) });
-      case 'multiblock': return filled({ t: p.t, text, size: p.size, blocks: stacks(p.blocks) });
+      case 'multiblock': return filled({ t: p.t, text, size: p.size, blocks: stacks(p.blocks), parts: partsOf(p.components) });
     }
     stats.warnings.push(`${key}: page ${page} is of an unknown kind`);
     return filled({ t: 'unknown', text });
@@ -323,6 +335,13 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
     entries: Object.fromEntries(sorted.map((e) => {
       const tagline = bare(textOf(e.tagline) ?? ''), by = tagline && book.sources?.[e.by ?? 'Botania']?.author;
       return [shortKey(e.key), [plain(e.name), tagline, shortKey(book.categories[e.cat].key), ...(by ? [by] : [])]];
+    })),
+    structures: Object.fromEntries(sorted.flatMap((e) => {
+      const pages = e.pages.flatMap((p, i) => {
+        const parts = p.t === 'multiblock' ? partsOf(p.components) : undefined;
+        return parts ? [[String(i + 1), Object.keys(parts)]] : [];
+      });
+      return pages.length ? [[shortKey(e.key), Object.fromEntries(pages)]] : [];
     })),
   });
   stats.warnings = [...new Set(stats.warnings)];

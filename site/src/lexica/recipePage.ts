@@ -9,7 +9,10 @@ import { handlerList } from '../nei/data.ts';
 import { drawFitted, partOf } from '../book/art.ts';
 import { button, column, gap, heading, saying, text, type Block, type Room } from '../book/leaf.ts';
 import { trim } from '../book/parts.ts';
-import { BIG, drawBox, faint, gridPlan, planBlock, ringPlan, takeTurns, withResult, type Cell, type Plan } from '../book/recipe.ts';
+import { BIG, drawBox, faint, gridPlan, planBlock, ringPlan, sizeOn, takeTurns, withResult, type Cell, type Plan } from '../book/recipe.ts';
+import { drawSpin } from '../book/spin.ts';
+import { pointer } from '../gui/core.ts';
+import { blockName, openStructure, structureAmong } from '../neiStructures.ts';
 import { SLOT } from '../book/ring.ts';
 import { drawWhat, hitOf, itemsOf, namesOf, stackRow, titleOf, whatOf, type Stack, type What } from '../book/stacks.ts';
 import { entityName } from '../screens/taskPanels.ts';
@@ -187,10 +190,34 @@ function recipes(page: Page, list: Recipe[], env: PageEnv): Block[] {
   return [takeTurns(page, parts.map((p) => p.block), env, itemsOf(parts.flatMap((p) => p.shown)))];
 }
 
-function structure({ size, blocks }: Page, env: PageEnv): Block[] {
-  const [w, h, d] = size ?? [], img = own(env.book, STRUCTURE.name), says = d ? `${w} x ${d} blocks, ${h} high` : '';
+/** The structure turning in the game's frame, its size under it; a click opens its multiblock tab in NEI. */
+function turning(page: Page, img: HTMLImageElement, says: string, env: PageEnv): Block {
+  const keys = Object.keys(page.parts ?? {}), [x0, y0, x1, y1] = STRUCTURE.cut, IN = 5;
+  const box = { x: IN, y: IN, w: x1 - x0 - IN * 2, h: y1 - y0 - IN * 2 - (says ? 10 : 0) };
+  const plan = onPicture(STRUCTURE, img);
+  const base = plan.under!;
+  plan.under = (gfx) => {
+    base(gfx);
+    const entry = structureAmong(keys);
+    const shown = !!entry && drawSpin(gfx, { key: page, entry, parts: page.parts, ...box });
+    const y = shown ? box.y + box.h : Math.floor((y1 - y0) / 2) - 5;
+    if (says) drawString(gfx, says, Math.floor((x1 - x0 - stringWidth(says)) / 2), y, INK.text);
+  };
+  const block = planBlock(plan, env), k = sizeOn(plan.w, env, plan.picture, true), left = Math.floor((env.width - plan.w * k) / 2);
+  return {
+    ...block,
+    at(mx, my) {
+      const entry = structureAmong(keys), px = (mx - left) / k, py = my / k;
+      if (!entry || px < box.x || py < box.y || px >= box.x + box.w || py >= box.y + box.h) return block.at?.(mx, my) ?? null;
+      return { press: () => openStructure(entry), tip: [blockName(entry.item), `§8${pointer.touch ? 'Tap' : 'Click'}: Multiblock Structure in NEI`] };
+    },
+  };
+}
+
+function structure(page: Page, env: PageEnv): Block[] {
+  const { size, blocks } = page, [w, h, d] = size ?? [], img = own(env.book, STRUCTURE.name), says = d ? `${w} x ${d} blocks, ${h} high` : '';
   return [
-    ...(img ? [planBlock(onPicture(STRUCTURE, img, says, 75), env), gap(6)] : says ? [text(says, env, INK.text, true), gap(6)] : []),
+    ...(img ? [page.parts ? turning(page, img, says, env) : planBlock(onPicture(STRUCTURE, img, says, 75), env), gap(6)] : says ? [text(says, env, INK.text, true), gap(6)] : []),
     ...(blocks?.length ? [heading('Blocks', env), gap(2), ...blockRows(blocks, env)] : []),
   ];
 }

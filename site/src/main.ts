@@ -164,8 +164,8 @@ async function start() {
   // NEI: left click on an item shows its recipes, right click its uses.
   nbtFluidOf.get = questNbtFluid;
   nbtSpeciesOf.get = questNbtSpecies;
-  itemLookup.open = (key, mode) => {
-    if (host.screen) void openLookup(host.screen, key, mode);
+  itemLookup.open = (key, mode, start) => {
+    if (host.screen) void openLookup(host.screen, key, mode, start);
   };
   // NEI's A key over quest items: bookmarks show in NEI's panel (E, or any recipe window).
   itemLookup.bookmark = (key, withCount) => {

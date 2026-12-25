@@ -127,7 +127,7 @@ function fitCamera(st: State, op: SceneOp) {
 }
 
 /** Clip space from world space, column-major, for a w x h box in GUI pixels. */
-function matrix(c: Cam, centre: Vec3, w: number, h: number): Float32Array {
+export function matrix(c: Cam, centre: Vec3, w: number, h: number): Float32Array {
   const r = rotation(c), s = SCALE * c.zoom, ax = (2 * s) / w, ay = (2 * s) / h;
   const rc = [0, 1, 2].map((i) => r[i * 3] * centre[0] + r[i * 3 + 1] * centre[1] + r[i * 3 + 2] * centre[2]);
   const m = new Float32Array(16);
