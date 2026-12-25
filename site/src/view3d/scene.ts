@@ -4,7 +4,7 @@ import {
   blocksOf, localMeshes, readBundle, shapeChoices, NONE,
   type Block, type Mesh, type ShapeChoice, type SpriteInfo, type SpritesFile, type StructureFile, type StructureIndex,
 } from './data.ts';
-import { build, coverOf, frameAt, grid, pack, sortBackToFront, type Atlas, type Built, type Cover } from './geometry.ts';
+import { build, coverOf, frameAt, frameOrigin, grid, pack, sortBackToFront, type Atlas, type Built, type Cover } from './geometry.ts';
 import { Gl, type GpuScene } from './gl.ts';
 
 /** Where the structures' files are: path in data/latest/structures -> address. */
@@ -319,15 +319,19 @@ function paintAtlas(atlas: Atlas, sprites: SpritesFile, sheets: Map<number, HTML
   return c;
 }
 
-/** An animated sprite's frames, left to right and wrapped at "cols" on its sheet. */
+/** An animated sprite's frames, as the exporter lays them out on its sheet. */
 function framesOf(img: HTMLImageElement, s: SpriteInfo): ImageData[] {
-  const n = s.frames ?? 1, cols = s.cols ?? n;
+  const n = s.frames ?? 1;
   const c = document.createElement('canvas');
-  c.width = s.w * Math.min(n, cols);
-  c.height = s.h * Math.ceil(n / cols);
+  c.width = s.w;
+  c.height = s.h;
   const g = c.getContext('2d', { willReadFrequently: true })!;
-  g.drawImage(img, s.x!, s.y!, c.width, c.height, 0, 0, c.width, c.height);
-  return Array.from({ length: n }, (_, f) => g.getImageData((f % cols) * s.w, Math.floor(f / cols) * s.h, s.w, s.h));
+  return Array.from({ length: n }, (_, f) => {
+    const [x, y] = frameOrigin(s, f);
+    g.clearRect(0, 0, s.w, s.h);
+    g.drawImage(img, x, y, s.w, s.h, 0, 0, s.w, s.h);
+    return g.getImageData(0, 0, s.w, s.h);
+  });
 }
 
 function cubeEdges(list: { x: number; y: number; z: number }[], e = 0.004): Float32Array {

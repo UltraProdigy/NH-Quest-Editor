@@ -262,6 +262,12 @@ export function pack(rects: { id: string; w: number; h: number }[], max: number)
   return null;
 }
 
+/** Where frame f of an animated sprite sits on its sheet: down one column, wrapped at "cols" (the exporter's MeshFiles layout). */
+export function frameOrigin(s: { x?: number; y?: number; w: number; h: number; cols?: number }, f: number): [number, number] {
+  const cols = s.cols ?? 1;
+  return [(s.x ?? 0) + (f % cols) * s.w, (s.y ?? 0) + Math.floor(f / cols) * s.h];
+}
+
 /** The frame an animated sprite shows `ticks` game ticks in (20 a second). */
 export function frameAt(s: { frames?: number; ticks?: number; anim?: [number, number][] }, ticks: number): number {
   if (s.anim?.length) {

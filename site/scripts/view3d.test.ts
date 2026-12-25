@@ -6,7 +6,7 @@ import {
   blocksOf, candidatesOf, controlsOf, findShape, localMeshes, materials, readBundle, shapeChoices, swapsFor, tierOf, NONE,
   type Block, type Mesh, type StructureFile,
 } from '../src/view3d/data.ts';
-import { build, coverOf, frameAt, pack, sortBackToFront, type Atlas } from '../src/view3d/geometry.ts';
+import { build, coverOf, frameAt, frameOrigin, pack, sortBackToFront, type Atlas } from '../src/view3d/geometry.ts';
 import { invert, multiply, Orbit, pick } from '../src/view3d/camera.ts';
 import { grid } from '../src/view3d/geometry.ts';
 
@@ -241,4 +241,10 @@ test('animated sprites show the frame for the time', () => {
   const anim: [number, number][] = [[0, 1], [3, 2], [1, 1]];
   assert.deepEqual([0, 1, 2, 3, 4].map((t) => frameAt({ frames: 4, anim }, t)), [0, 3, 3, 1, 0]);
   assert.equal(frameAt({}, 100), 0);
+});
+
+test('animated sprite frames run down one column unless the exporter wrapped them at "cols"', () => {
+  const s = { x: 32, y: 64, w: 16, h: 16 };
+  assert.deepEqual([0, 1, 5].map((f) => frameOrigin(s, f)), [[32, 64], [32, 80], [32, 144]]);
+  assert.deepEqual([0, 1, 2, 5].map((f) => frameOrigin({ ...s, cols: 2 }, f)), [[32, 64], [48, 64], [32, 80], [48, 96]]);
 });
