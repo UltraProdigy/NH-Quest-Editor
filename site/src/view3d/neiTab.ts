@@ -10,7 +10,7 @@ import { Btn, guiButton, inside, LINESPACE, type Rect as Box } from '../nei/draw
 import { drawNeiItem, itemTooltipLines, type StructureContext, type StructurePage } from '../nei/data.ts';
 import { acceptsFollowing } from '../nei/recipeScreen.ts';
 import { blockName, neiItem, structureUrl, type StructureEntry } from '../neiStructures.ts';
-import { candidatesOf, controlsOf, findShape, materials, swapsFor, tierOf, NONE, type Block, type Control } from './data.ts';
+import { candidatesOf, controlsOf, findShape, firstShapeWith, materials, swapsFor, tierOf, NONE, type Block, type Control } from './data.ts';
 import { Gl } from './gl.ts';
 import { Scene } from './scene.ts';
 import { StructureView } from './view.ts';
@@ -73,6 +73,13 @@ export class StructureTabPage implements StructurePage {
         const c = t && this.controls.find((x) => x.name === t.ch && x.kind === 'swap');
         if (t && c) this.set[t.ch] = Math.min(t.value, c.values[c.values.length - 1]);
         else if (t && this.controls.some((x) => x.kind === 'tier' && x.values.includes(t.value))) this.tier = t.value;
+        else {
+          const at = firstShapeWith(s.file, s.choices, ctx.key);
+          if (at) {
+            this.tier = at.tier;
+            for (const [k, v] of Object.entries(at.ch)) if (this.controls.some((x) => x.name === k && x.kind === 'shape')) this.set[k] = v;
+          }
+        }
       }
       return this.apply();
     }).catch((e) => {

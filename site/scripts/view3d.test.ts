@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blocksOf as buildBlocksOf, writeBundle } from './build-structures.ts';
 import {
-  blocksOf, candidatesOf, controlsOf, findShape, localMeshes, materials, readBundle, shapeChoices, swapsFor, tierOf, turnAt, turnMesh, NONE,
+  blocksOf, candidatesOf, controlsOf, findShape, firstShapeWith, localMeshes, materials, readBundle, shapeChoices, swapsFor, tierOf, turnAt, turnMesh, NONE,
   type Block, type Mesh, type StructureFile,
 } from '../src/view3d/data.ts';
 import { build, coverOf, frameAt, frameOrigin, pack, sortBackToFront, type Atlas } from '../src/view3d/geometry.ts';
@@ -219,6 +219,20 @@ test('sliders: tier, shape channels and block channels, as BlockRenderer6343 has
   assert.deepEqual(tierOf(file, 'm:coil@0'), { ch: 'coil', value: 1 });
   assert.deepEqual(tierOf(file, 'M:Coil@2'), { ch: 'coil', value: 3 });
   assert.equal(tierOf(file, 'm:hatch@0'), null);
+});
+
+test('a usage opens at the lowest tier whose shape holds the block, master tiers before shape channels', () => {
+  const file = {
+    palette: [{ block: 'm:casing', meta: 0 }, { block: 'm:beacon', meta: 0 }, { block: 'm:pillar', meta: 0 }],
+    shapes: [{ tier: 1 }, { tier: 2 }, { tier: 3 }, { tier: 1, ch: { height: 3 } }],
+    elements: [],
+  } as unknown as StructureFile;
+  const shapes: Block[][] = [[at(0, 0, 0, 0)], [at(0, 0, 0, 0)], [at(0, 0, 0, 0), at(0, 1, 0, 0, 1)], [at(0, 0, 0, 0), at(0, 1, 0, 0, 2)]];
+  const c = shapeChoices(file), get = (i: number) => shapes[i];
+  assert.equal(firstShapeWith(file, c, 'm:beacon@0', get)?.tier, 3);
+  assert.equal(firstShapeWith(file, c, 'M:Casing', get)?.shape, 0);
+  assert.deepEqual(firstShapeWith(file, c, 'm:pillar@0', get)?.ch, { height: 3 });
+  assert.equal(firstShapeWith(file, c, 'm:other@0', get), null);
 });
 
 test('packs sprites into the smallest square that holds them', () => {

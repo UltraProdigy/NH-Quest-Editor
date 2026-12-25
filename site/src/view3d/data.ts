@@ -211,6 +211,15 @@ export function tierOf(s: StructureFile, key: string): { ch: string; value: numb
   return null;
 }
 
+/** The first shape holding a block key, master tiers lowest first, then shape channels; null if none. */
+export function firstShapeWith(s: StructureFile, choices: ShapeChoice[], key: string, blocks = (i: number) => blocksOf(s.shapes, i)): ShapeChoice | null {
+  const norm = (k: string) => k.toLowerCase().replace(/@0$/, '');
+  const k = norm(key);
+  const has = (c: ShapeChoice) => blocks(c.shape).some((b) => candidatesOf(s, b).some((x) => norm(x) === k));
+  const order = [...choices].sort((a, b) => Object.keys(a.ch).length - Object.keys(b.ch).length || a.tier - b.tier || a.shape - b.shape);
+  return order.find(has) ?? null;
+}
+
 /** Quarter turns about y, each taking +z to +x, round the controller's block (at 0,0,0). */
 export function turnAt(x: number, z: number, q: number): [number, number] {
   switch (((q % 4) + 4) % 4) {
