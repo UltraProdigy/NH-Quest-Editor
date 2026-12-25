@@ -46,6 +46,7 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -1171,10 +1172,13 @@ public final class StructureExporter {
             if (btp != null) {
                 Iterable<ItemStack> stacks = btp.getStacks();
                 if (stacks != null) {
+                    // some elements list blocks out of a HashMap keyed by identity
+                    Set<String> listed = new TreeSet<String>(KEY_ORDER);
                     for (ItemStack s : stacks) {
                         String k = itemKey(s);
-                        if (k != null) cand.add(k);
+                        if (k != null) listed.add(k);
                     }
+                    cand.addAll(listed);
                 }
                 if (stacks == null || hatch != null) {
                     Predicate<ItemStack> p = btp.getPredicate();
@@ -1373,6 +1377,27 @@ public final class StructureExporter {
         long m = (1L << 21) - 1;
         return ((x + (1L << 20)) & m) << 42 | ((y + (1L << 20)) & m) << 21 | ((z + (1L << 20)) & m);
     }
+
+    private static final Comparator<String> KEY_ORDER = new Comparator<String>() {
+
+        @Override
+        public int compare(String a, String b) {
+            int i = a.lastIndexOf('@'), j = b.lastIndexOf('@');
+            String na = i < 0 ? a : a.substring(0, i), nb = j < 0 ? b : b.substring(0, j);
+            int c = na.compareTo(nb);
+            if (c != 0) return c;
+            c = Long.compare(meta(a, i), meta(b, j));
+            return c != 0 ? c : a.compareTo(b);
+        }
+
+        private long meta(String k, int at) {
+            try {
+                return at < 0 ? 0 : Long.parseLong(k.substring(at + 1));
+            } catch (NumberFormatException e) {
+                return Long.MAX_VALUE;
+            }
+        }
+    };
 
     private static String itemKey(ItemStack s) {
         if (s == null || s.getItem() == null) return null;

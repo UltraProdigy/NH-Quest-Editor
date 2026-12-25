@@ -141,7 +141,7 @@ final class Geometry {
     String capture(World world, int x, int y, int z) {
         Block block = world.getBlock(x, y, z);
         int meta = world.getBlockMetadata(x, y, z);
-        holdClock();
+        holdClock(world);
         if (block instanceof BlockLiquid || block instanceof IFluidBlock) {
             List<MeshFiles.Quad> f = fluid(world, block, meta, x, y, z);
             if (f != null) {
@@ -452,8 +452,16 @@ final class Geometry {
         }
     }
 
-    /** Botania's renderers turn with its client tick count; held at 0 for each capture so two runs draw the same. */
-    private void holdClock() {
+    /** Renderers turn with world time, the viewer's age or Botania's tick count; all held at 0 so two runs draw the same. */
+    private void holdClock(World world) {
+        Minecraft mc = Minecraft.getMinecraft();
+        for (World w : new World[] { world, mc.theWorld }) {
+            if (w == null) continue;
+            w.getWorldInfo().incrementTotalWorldTime(0L);
+            w.getWorldInfo().setWorldTime(0L);
+        }
+        if (mc.renderViewEntity != null) mc.renderViewEntity.ticksExisted = 0;
+        if (mc.thePlayer != null) mc.thePlayer.ticksExisted = 0;
         if (clock == null) {
             List<Field> got = new ArrayList<Field>();
             try {
