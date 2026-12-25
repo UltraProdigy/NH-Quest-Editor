@@ -561,6 +561,50 @@ test('layout: any mix of the three books', () => {
   }
 });
 
+const structures = (min: number) => [asset('structures.tar.gz', min), asset('structures.stages.json', min + 1)];
+
+test('structures come from their own publish, and a release without them is as before', () => {
+  const m = { books: marker(['books']), structures: marker(['structures'], 'daily-2026-12-19+901') };
+  const f = full(0), g = guide(10), st = structures(20);
+  const without = selectStages([...f, ...g], DAILY, m), withIt = selectStages([...f, ...g, ...st], DAILY, m);
+  assert.equal(without.stages.structures, undefined);
+  assert.deepEqual(Object.keys(without.stages), ['data', 'items', 'quests', 'books']);
+  assert.equal(withIt.stages.structures.build, 'daily-2026-12-19+901');
+  assert.deepEqual(withIt.stages.books, without.stages.books);
+  assert.equal(withIt.recipesKey, without.recipesKey);
+  assert.notEqual(withIt.key, without.key);
+  // An older build than the full export is fine (not in the full export); a stopped upload or another stage's marker isn't.
+  assert.ok(selectStages([...f, ...st], DAILY, { structures: marker(['structures'], 'daily-2026-12-01+800') }).stages.structures);
+  assert.equal(selectStages([...f, { ...st[0], digest: 'sha256:other' }, st[1]], DAILY, m).stages.structures, undefined);
+  assert.equal(selectStages([...f, ...st], DAILY, { structures: marker(['books']) }).stages.structures, undefined);
+  const dev = selectWithDev(prodOf([...f, ...g], DAILY, { books: m.books }), devOf(st, { structures: m.structures }))!;
+  assert.deepEqual([where(dev).books, where(dev).structures], ['prod partial', 'dev-game-data partial']);
+});
+
+test('layout: structures replace an old folder, and are left alone without a publish', () => {
+  for (const withStructures of [true, false]) {
+    const root = mkdtempSync(join(tmpdir(), 'game-data-'));
+    const assets = release(root);
+    tarOf(root, 'structures.tar.gz', { 'structures/index.json': 'index', 'structures/s/0123456789abcdef.json': 'shape' }, ['structures']);
+    const out = join(root, 'out'), dl = join(root, 'dl');
+    mkdirSync(join(out, 'structures', 's'), { recursive: true });
+    writeFileSync(join(out, 'structures', 's', 'stale.json'), 'old');
+    mkdirSync(dl);
+    const sel = selectStages([...full(0), ...(withStructures ? structures(10) : [])], DAILY, { structures: marker(['structures']) });
+    const got: string[] = [];
+    layOut('game-data', sel, out, dl, (name) => {
+      got.push(name);
+      cpSync(join(assets, name), join(dl, name));
+      return join(dl, name);
+    });
+    assert.equal(got.includes('structures.tar.gz'), withStructures);
+    assert.equal(existsSync(join(out, 'structures/index.json')), withStructures);
+    assert.equal(existsSync(join(out, 'structures/s/0123456789abcdef.json')), withStructures);
+    assert.equal(existsSync(join(out, 'structures/s/stale.json')), !withStructures);
+    rmSync(root, { recursive: true });
+  }
+});
+
 // ---------------------------------------------------------------- the script, against a stand-in for gh
 
 /** Runs game-data.ts on master with gh reading `states` (one release per read, the last one repeated; null = 404) and no waiting. */

@@ -21,6 +21,8 @@ export const STAGE_ASSETS: Record<string, string[]> = {
   // The books stage's other books, with a marker each: any can be missing, or from another run.
   'books.thaum': ['books.thaum.tar.gz'],
   'books.lexica': ['books.lexica.tar.gz'],
+  // StructureLib shapes, latest only; laid out for the build, nothing reads them yet.
+  structures: ['structures.tar.gz'],
 };
 /** Stages dev takes from dev-game-data even when production's are newer, as only dev's exporter names the aspects. Empty this at the port to master. */
 const DEV_KEEPS = ['data', 'items'];
@@ -314,6 +316,12 @@ export function layOut(release: string, sel: Selection, outDir: string, dl: stri
     extract(tar, outDir);
     rmSync(tar);
   }
+  if (s.structures) {
+    rmSync(join(outDir, 'structures'), { recursive: true, force: true });
+    const tar = get(STAGE_ASSETS.structures[0])!;
+    extract(tar, outDir);
+    rmSync(tar);
+  }
   writeFileSync(join(outDir, 'daily-tag.txt'), sel.tag + '\n');
   writeFileSync(join(outDir, 'sources.json'), JSON.stringify({ release, stages: describe(release, sel), notes: sel.notes }, null, 2) + '\n');
 }
@@ -436,7 +444,7 @@ function listReleases(repo: string) {
   return out.split('\n').filter(Boolean).map((l) => JSON.parse(l) as { id: number; tag_name: string; draft: boolean });
 }
 
-const LAID_OUT = ['icons', 'nei-layouts', 'books', 'export.json.gz', 'gui-textures.tar.gz', 'daily-tag.txt', 'sources.json'];
+const LAID_OUT = ['icons', 'nei-layouts', 'books', 'structures', 'export.json.gz', 'gui-textures.tar.gz', 'daily-tag.txt', 'sources.json'];
 
 function main(argv: string[]) {
   const flag = (name: string) => {

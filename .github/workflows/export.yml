@@ -15,17 +15,19 @@ name: Export game data
 # "stages" picks what the exporter does: data (recipes and NEI), items (item and fluid icons; needs
 # data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships, and the
 # Thaumonomicon without its pictures or Thaumcraft's own text and the Lexica Botania; dropped for a saved
-# version) and structures (no exporter yet). The run writes stages.json to the results saying what it holds. A partial
+# version) and structures (StructureLib multiblocks built per tier and channel, shapes only; latest only, so
+# dropped for a saved version too). The run writes stages.json to the results saying what it holds. A partial
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
 # a marker each: books.stages.json for the guide, books.thaum.stages.json for the Thaumonomicon and
-# books.lexica.stages.json for the Lexica Botania.
+# books.lexica.stages.json for the Lexica Botania. Structures publish "structures.tar.gz" with structures.stages.json
+# the same way, from full and partial runs.
 #
 # A stage that fails doesn't stop the others: they are published, the failed one isn't (so its last
 # publish stays in use), and the run fails at the end. A full run with a failed data, items or quests
 # stage publishes its other stages as a partial run would. Failures are listed in stages.json "failed",
 # as error annotations and in the job summary; pieces that failed without failing their stage (single
-# icons, guide pages) are warnings. The three books count as failures by themselves: the others are published.
+# icons, guide pages, single structures) are warnings. The three books count as failures by themselves: the others are published.
 
 on:
   workflow_call:
@@ -159,8 +161,9 @@ jobs:
           if grep -q '^data_added=true' "$GITHUB_OUTPUT"; then
             echo "::notice title=Data stage added::Item icons are found by walking the recipes, so the data stage runs too."
           fi
-          if grep -q '^dropped=books' "$GITHUB_OUTPUT"; then
-            echo "::notice title=Books stage skipped::Saved version $VERSION ships no guide pack, so the books stage doesn't run."
+          dropped=$(sed -n 's/^dropped=//p' "$GITHUB_OUTPUT" | tail -n1)
+          if [ -n "$dropped" ]; then
+            echo "::notice title=Stages skipped::Saved version $VERSION runs no ${dropped//,/ or } stage (no guide pack; structures are latest only)."
           fi
 
       - name: Set up JDKs
@@ -347,6 +350,7 @@ jobs:
           ITEMS: ${{ steps.stages.outputs.items }}
           QUESTS: ${{ steps.stages.outputs.quests }}
           BOOKS: ${{ steps.stages.outputs.books }}
+          STRUCTURES: ${{ steps.stages.outputs.structures }}
           VERSION: ${{ inputs.version }}
           ICON_SIZE: ${{ inputs.icon_size }}
           ICON_RENDERER: ${{ inputs.icon_renderer }}
@@ -392,6 +396,9 @@ jobs:
           fi
           if [ "$BOOKS" = "true" ]; then
             args+=(--jvm-arg "-Dgtnh.oracle.booksDir=$WORK/oracle/books")
+          fi
+          if [ "$STRUCTURES" = "true" ]; then
+            args+=(--jvm-arg "-Dgtnh.oracle.structuresDir=$WORK/oracle/structures")
           fi
           prism-bootstrap . \
             --platform linux \
@@ -553,6 +560,7 @@ jobs:
             milestone quest_icons_started 'GTNH quest stack icons started'
             milestone icons_finished 'GTNH calculation oracle icon export finished'
             milestone books_written 'GTNH books stage wrote'
+            milestone structures_written 'GTNH structures stage wrote'
           fi
           start=$(awk '$1=="game_launch"{print $2}' "$out/timings.txt")
           {
@@ -584,6 +592,7 @@ jobs:
             echo "| Guide files | $(find "$WORK/oracle/books/guide" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/guide" 2>/dev/null | cut -f1)) |"
             echo "| Thaumonomicon files | $(find "$WORK/oracle/books/thaum" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/thaum" 2>/dev/null | cut -f1)) |"
             echo "| Lexica Botania files | $(find "$WORK/oracle/books/lexica" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/lexica" 2>/dev/null | cut -f1)) |"
+            echo "| Structure files | $(find "$WORK/oracle/structures" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/structures" 2>/dev/null | cut -f1)) |"
             echo "| Crash reports | $(ls "$WORK/client/.minecraft/crash-reports" 2>/dev/null | wc -l) |"
             echo "| Peak disk used | $(df -h / | awk 'NR==2{print $3}') |"
             if [ -f "$out/stages.json" ]; then
@@ -630,6 +639,21 @@ jobs:
             (.textsPerMod // {} | table("Texts written per mod"; "Mod")),
             (.picturesLeftOut // {} | table("Pictures named but not exported"; "Picture")),
             (.entryClasses + .pageClasses + .unknownRecipes | table("Classes of entries, and of pages and recipes that aren'"'"'t Botania'"'"'s own"; "Class"))' \
+            "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize the structures
+        if: always() && steps.outcome.outputs.structures == 'true'
+        run: |
+          jq -r '.structures
+            | def table($title; $head): [ "", "**\($title)**", "", "| \($head) | Count |", "|---|---|" ] + (to_entries | map("| \(.key) | \(.value) |")) | .[];
+            "## Structures",
+            (to_entries | map(select(.value | type != "object")) | from_entries | table("Totals"; "What")),
+            (.versions | table("Versions"; "Mod")),
+            (.skipped | table("Controllers skipped"; "Why")),
+            (.failed | table("Controllers that failed"; "Where")),
+            (.channels | table("Structures per channel"; "Channel")),
+            (.shapeChannels | table("Structures whose shape a channel changes"; "Channel")),
+            (.slowestSeconds | table("Slowest controllers (seconds)"; "Controller"))' \
             "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report diagnostics as annotations
@@ -737,6 +761,7 @@ jobs:
           GUIDE_DONE: ${{ steps.outcome.outputs.guide }}
           THAUM_DONE: ${{ steps.outcome.outputs.thaum }}
           LEXICA_DONE: ${{ steps.outcome.outputs.lexica }}
+          STRUCTURES_DONE: ${{ steps.outcome.outputs.structures }}
         run: |
           out="$WORK/out"
           mkdir -p "$out"
@@ -773,6 +798,9 @@ jobs:
             done
             tar -C "$WORK/oracle" -czf "$WORK/books.lexica.tar.gz" "${files[@]}"
           fi
+          if [ "$STRUCTURES_DONE" = true ] && [ -f "$WORK/oracle/structures/index.json" ]; then
+            tar -C "$WORK/oracle" -czf "$WORK/structures.tar.gz" structures/index.json structures/s
+          fi
           rm -f "$out/client.log"
           ls -la "$out"
 
@@ -802,6 +830,15 @@ jobs:
             ${{ env.WORK }}/books.guide.tar.gz
             ${{ env.WORK }}/books.thaum.tar.gz
             ${{ env.WORK }}/books.lexica.tar.gz
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload structures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: export-structures
+          path: ${{ env.WORK }}/structures.tar.gz
           if-no-files-found: ignore
           retention-days: 7
 
@@ -868,12 +905,12 @@ jobs:
           done
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
           echo "published=true" >> "$GITHUB_OUTPUT"
-          for s in books books.thaum books.lexica; do
+          for s in books books.thaum books.lexica structures; do
             pack=books.guide.tar.gz
             if [ "$s" != books ]; then pack=$s.tar.gz; fi
-            # Packed only when that book is done.
+            # Packed only when that book or the structures are done.
             [ -f "$WORK/$pack" ] || continue
-            # Books aren't in the full export's own assets: "books.*" as a partial run publishes them, marker last.
+            # Books and structures aren't in the full export's own assets: as a partial run publishes them, marker last.
             dir="$WORK/stage-assets"
             mkdir -p "$dir"
             cp "$WORK/$pack" "$dir/"
@@ -886,7 +923,8 @@ jobs:
                 break
               fi
               if [ "$wait" = 0 ]; then
-                echo "::error title=Books publish failed::Could not publish $pack to $release."
+                if [ "$s" = structures ]; then title="Structures publish failed"; else title="Books publish failed"; fi
+                echo "::error title=$title::Could not publish $pack to $release."
                 echo "$s: could not upload to $release" >> "$WORK/out/publish-failures.txt"
                 break
               fi
@@ -911,6 +949,7 @@ jobs:
           BOOKS: ${{ steps.outcome.outputs.guide }}
           THAUM: ${{ steps.outcome.outputs.thaum }}
           LEXICA: ${{ steps.outcome.outputs.lexica }}
+          STRUCTURES: ${{ steps.outcome.outputs.structures }}
         run: |
           tag=$(cat "$WORK/out/daily-tag.txt")
           release=${RELEASE:?}
@@ -971,6 +1010,14 @@ jobs:
               skip books.lexica "the books stage wrote no Lexica Botania."
             fi
           fi
+          if [ "${STRUCTURES:-}" = true ]; then
+            if [ -f "$WORK/structures.tar.gz" ]; then
+              cp "$WORK/structures.tar.gz" "$dir/structures.tar.gz"
+              stages+=(structures)
+            else
+              skip structures "the structures stage wrote nothing."
+            fi
+          fi
           if [ ${#stages[@]} -eq 0 ]; then
             echo "::error title=Nothing to publish::No done stage has its files."
             exit 1
@@ -986,7 +1033,7 @@ jobs:
               files=(data.export.json.gz data.nei-layouts.tar.gz data.gui-textures.tar.gz)
             elif [ "$s" = books ]; then
               files=(books.guide.tar.gz)
-            elif [[ "$s" == books.* ]]; then
+            elif [[ "$s" == books.* ]] || [ "$s" = structures ]; then
               files=("$s.tar.gz")
             else
               files=("$s.icons.tar.gz")

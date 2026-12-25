@@ -443,6 +443,22 @@ test('the Lexica Botania is published apart from the other two books', () => {
   assert.deepEqual([missing.writes, missing.failures], [two, 'books.lexica: the books stage wrote no Lexica Botania.\n']);
 });
 
+test('the structures are published apart, and a failed upload leaves the rest published', () => {
+  const pack = (work: string) => writeFileSync(join(work, 'structures.tar.gz'), 's');
+  const two = ['upload game-data', 'upload game-data'];
+  const full = publish(FULL, MASTER, [PROD], {}, pack);
+  assert.deepEqual([full.status, full.writes], [0, ['upload game-data', 'edit game-data', ...two]], full.out);
+  const fullFailed = publish(FULL, MASTER, [PROD], { FAIL_UPLOAD: 'structures' }, pack);
+  assert.deepEqual([fullFailed.status, fullFailed.writes, fullFailed.failures], [0, ['upload game-data', 'edit game-data'], 'structures: could not upload to game-data\n']);
+  assert.match(fullFailed.out, /::error title=Structures publish failed::/);
+  const alone = publish(STAGES, MASTER, [PROD], { DATA: 'false', STRUCTURES: 'true' }, pack);
+  assert.deepEqual([alone.status, alone.writes], [0, two], alone.out);
+  const failed = publish(STAGES, MASTER, [PROD], { STRUCTURES: 'true', FAIL_UPLOAD: 'structures' }, pack);
+  assert.deepEqual([failed.status, failed.writes, failed.failures], [0, two, 'structures: could not upload to game-data.\n']);
+  const missing = publish(STAGES, MASTER, [PROD], { STRUCTURES: 'true' });
+  assert.deepEqual([missing.writes, missing.failures], [two, 'structures: the structures stage wrote nothing.\n']);
+});
+
 test('only the checked files of the Thaumonomicon and the Lexica Botania are packed, and only when they are done', () => {
   const root = mkdtempSync(join(tmpdir(), 'pack-'));
   try {
@@ -570,7 +586,7 @@ test('the Lexica Botania\'s counts are in the job summary', () => {
   }
 });
 
-test('a saved version\'s export drops the books stage with a notice', () => {
+test('a saved version\'s export drops the books and structures stages with a notice', () => {
   const resolve = (STAGES: string, VERSION: string) => {
     const root = mkdtempSync(join(tmpdir(), 'stages-'));
     try {
@@ -586,13 +602,14 @@ test('a saved version\'s export drops the books stage with a notice', () => {
   assert.equal(key(step('export.yml', 'Resolve stages'), 'VERSION'), '${{ inputs.version }}');
   const daily = resolve('all', '');
   assert.equal(daily.status, 0, daily.log);
-  assert.match(daily.output, /^run=data,items,quests,books$/m);
-  assert.doesNotMatch(daily.log, /Books stage skipped/);
+  assert.match(daily.output, /^run=data,items,quests,books,structures$/m);
+  assert.doesNotMatch(daily.log, /Stages skipped/);
   const saved = resolve('all', '2.9.1');
   assert.equal(saved.status, 0, saved.log);
   assert.match(saved.output, /^run=data,items,quests$/m);
-  assert.match(saved.output, /^requested=data,items,quests,structures$/m);
+  assert.match(saved.output, /^requested=data,items,quests$/m);
   assert.match(saved.output, /^complete=true$/m);
-  assert.match(saved.log, /::notice title=Books stage skipped::Saved version 2\.9\.1 /);
+  assert.match(saved.log, /::notice title=Stages skipped::Saved version 2\.9\.1 runs no books or structures stage/);
   assert.notEqual(resolve('books', '2.9.1').status, 0);
+  assert.notEqual(resolve('structures', '2.9.1').status, 0);
 });

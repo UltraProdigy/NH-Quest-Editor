@@ -2,12 +2,12 @@
 # Usage: resolve-stages.sh <stages> [version]
 # Checks an export.yml stage list the way the exporter reads it (Stages.java) and prints
 # key=value lines for $GITHUB_OUTPUT. Fails on an unknown stage or a list with nothing to run.
-# With a saved version, books is dropped: those clients ship no guide pack.
+# With a saved version, books and structures are dropped: those clients ship no guide pack, and structures are latest only.
 set -euo pipefail
 set -f
 
 all="data items quests books structures"
-implemented="data items quests books"
+implemented="data items quests books structures"
 spec=$(printf '%s' "${1:-}" | tr '[:upper:],' '[:lower:] ')
 [ -n "${spec// /}" ] || spec=all
 
@@ -28,10 +28,12 @@ version=${2:-}
 dropped=
 if [ -n "$version" ]; then
   implemented=" $implemented "
-  implemented="${implemented/ books / }"
-  case "$asked" in *" books "*) asked="${asked/ books / }"; dropped=books ;; esac
+  for s in books structures; do
+    implemented="${implemented/ $s / }"
+    case "$asked" in *" $s "*) asked="${asked/ $s / }"; dropped="${dropped:+$dropped,}$s" ;; esac
+  done
   if [ -n "$dropped" ] && [ -z "${asked// /}" ]; then
-    echo "Saved version $version has no guide pack, so the books stage can't run." >&2
+    echo "Saved version $version runs no books or structures stage." >&2
     exit 1
   fi
 fi
@@ -68,6 +70,7 @@ echo "data=$(on data)"
 echo "items=$(on items)"
 echo "quests=$(on quests)"
 echo "books=$(on books)"
+echo "structures=$(on structures)"
 echo "data_added=$added"
 echo "dropped=$dropped"
 echo "complete=$complete"

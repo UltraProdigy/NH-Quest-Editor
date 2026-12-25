@@ -15,9 +15,9 @@ class StagesTest {
     @Test
     void allRunsEveryStageWithAnExporter() {
         Stages s = Stages.parse("all", false);
-        assertEquals(Arrays.asList("data", "items", "quests", "books"), s.run());
+        assertEquals(Arrays.asList("data", "items", "quests", "books", "structures"), s.run());
         assertEquals(Arrays.asList("data", "items", "quests", "books", "structures"), s.requested());
-        assertEquals(Collections.singletonList("structures"), s.notExported());
+        assertTrue(s.notExported().isEmpty());
         assertTrue(s.complete());
         assertTrue(s.namesIcons());
         assertFalse(s.dataAdded());
@@ -80,21 +80,20 @@ class StagesTest {
     }
 
     @Test
-    void completeNeedsBooks() {
+    void completeNeedsBooksAndStructures() {
         assertFalse(Stages.parse("data,items,quests", false).complete());
-        assertTrue(Stages.parse("items quests books", false).complete());
+        assertFalse(Stages.parse("items quests books", false).complete());
+        assertTrue(Stages.parse("items quests books structures", false).complete());
     }
 
     @Test
-    void placeholderStagesRunNothing() {
-        Stages s = Stages.parse("books,structures", false);
-        assertEquals(Collections.singletonList("books"), s.run());
-        assertEquals(Collections.singletonList("structures"), s.notExported());
-
-        Stages none = Stages.parse("structures", false);
-        assertTrue(none.run().isEmpty());
-        assertEquals(Collections.singletonList("structures"), none.notExported());
-        assertFalse(none.complete());
+    void structuresRunAlone() {
+        Stages s = Stages.parse("structures", false);
+        assertEquals(Collections.singletonList("structures"), s.run());
+        assertTrue(s.has(Stages.Stage.STRUCTURES));
+        assertFalse(s.has(Stages.Stage.DATA));
+        assertTrue(s.notExported().isEmpty());
+        assertFalse(s.complete());
     }
 
     @Test

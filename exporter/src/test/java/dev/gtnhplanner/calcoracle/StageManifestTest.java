@@ -24,18 +24,19 @@ class StageManifestTest {
         Map<String, Object> m = StageManifest.build(
             Stages.parse("all", false), "nightly-2026-12-17", "", "gtnh-oracle-x.json", true, true, marks, T + 1000);
         assertEquals(StageManifest.FORMAT, m.get("format"));
-        assertEquals(Arrays.asList("data", "items", "quests", "books"), m.get("stages"));
+        assertEquals(Arrays.asList("data", "items", "quests", "books", "structures"), m.get("stages"));
         assertEquals(Boolean.TRUE, m.get("complete"));
         assertNull(m.get("pending"));
         assertNull(m.get("failed"));
-        assertEquals(Collections.singletonList("structures"), m.get("notExported"));
+        assertEquals(Collections.emptyList(), m.get("notExported"));
         assertEquals("nightly-2026-12-17", m.get("build"));
         assertEquals("daily", m.get("kind"));
         assertNull(m.get("packVersion"));
         assertEquals("2025-12-18T00:00:01Z", m.get("finishedAt"));
         Map<?, ?> outputs = (Map<?, ?>) m.get("outputs");
-        assertEquals(Arrays.asList("data", "items", "quests", "books"), Arrays.asList(outputs.keySet().toArray()));
+        assertEquals(Arrays.asList("data", "items", "quests", "books", "structures"), Arrays.asList(outputs.keySet().toArray()));
         assertEquals(Collections.singletonList("books/guide/"), outputs.get("books"));
+        assertEquals(Collections.singletonList("structures/"), outputs.get("structures"));
         assertEquals("records/gtnh-oracle-x.json", ((List<?>) outputs.get("data")).get(0));
         assertEquals(2, ((List<?>) outputs.get("items")).size());
         assertEquals("2025-12-18T00:00:00Z", ((Map<?, ?>) m.get("marks")).get("dataStarted"));
@@ -77,7 +78,7 @@ class StageManifestTest {
     void stagesStillRunningArePendingWithoutOutputs() {
         Map<String, Object> m = run("all", Collections.<String, String>emptyMap(), Arrays.asList("data", "books"));
         assertEquals(Arrays.asList("data", "books"), m.get("stages"));
-        assertEquals(Arrays.asList("items", "quests"), m.get("pending"));
+        assertEquals(Arrays.asList("items", "quests", "structures"), m.get("pending"));
         assertEquals(Boolean.FALSE, m.get("complete"));
         Map<?, ?> outputs = (Map<?, ?>) m.get("outputs");
         assertEquals(Arrays.asList("data", "books"), Arrays.asList(outputs.keySet().toArray()));
@@ -88,7 +89,7 @@ class StageManifestTest {
         Map<String, String> failed = new LinkedHashMap<String, String>();
         failed.put("books", "no guide pack");
         Map<String, Object> m = run("all", failed, null);
-        assertEquals(Arrays.asList("data", "items", "quests"), m.get("stages"));
+        assertEquals(Arrays.asList("data", "items", "quests", "structures"), m.get("stages"));
         assertEquals(Boolean.FALSE, m.get("complete"));
         assertNull(m.get("pending"));
         assertEquals(failed, m.get("failed"));
@@ -96,7 +97,7 @@ class StageManifestTest {
 
         // A failed stage is never pending, even before the others finish.
         Map<String, Object> early = run("all", failed, Collections.singletonList("data"));
-        assertEquals(Arrays.asList("items", "quests"), early.get("pending"));
+        assertEquals(Arrays.asList("items", "quests", "structures"), early.get("pending"));
     }
 
     @Test
@@ -104,8 +105,9 @@ class StageManifestTest {
         Map<String, String> failed = new LinkedHashMap<String, String>();
         failed.put("items/item-icons", "3 failures, first: x");
         failed.put("books/pages", "1 failure, first: y");
+        failed.put("structures/controllers", "2 controller(s) could not be built");
         Map<String, Object> m = run("all", failed, null);
-        assertEquals(Arrays.asList("data", "items", "quests", "books"), m.get("stages"));
+        assertEquals(Arrays.asList("data", "items", "quests", "books", "structures"), m.get("stages"));
         assertEquals(Boolean.TRUE, m.get("complete"));
         assertEquals(failed, m.get("failed"));
     }
@@ -139,6 +141,15 @@ class StageManifestTest {
             Stages.parse("books", false), "t", "", null, false, false, Collections.<String, Long>emptyMap(), T, books,
             Collections.<String, String>emptyMap(), null);
         assertEquals(Arrays.asList("books/guide/", "books/thaum/", "books/lexica/"), ((Map<?, ?>) m.get("outputs")).get("books"));
+    }
+
+    @Test
+    void aFailedStructuresStageLeavesTheOthers() {
+        Map<String, String> failed = Collections.singletonMap("structures", "no structure could be built");
+        Map<String, Object> m = run("all", failed, null);
+        assertEquals(Arrays.asList("data", "items", "quests", "books"), m.get("stages"));
+        assertEquals(Boolean.FALSE, m.get("complete"));
+        assertFalse(((Map<?, ?>) m.get("outputs")).containsKey("structures"));
     }
 
     @Test

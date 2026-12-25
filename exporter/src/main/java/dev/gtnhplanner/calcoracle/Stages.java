@@ -21,7 +21,8 @@ public final class Stages {
         QUESTS("quests", true),
         /** GuideNH pages, pictures, LaTeX and Mermaid from the guide pack the client ships. */
         BOOKS("books", true),
-        STRUCTURES("structures", false);
+        /** StructureLib multiblocks built in a dummy world: shapes per tier and channel, no textures. */
+        STRUCTURES("structures", true);
 
         public final String id;
         /** False for stages that are accepted but have no exporter yet. */

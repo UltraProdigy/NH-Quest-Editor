@@ -1,0 +1,215 @@
+package dev.gtnhplanner.calcoracle.structures;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Every block, item and structure here is made up. */
+class StructureFilesTest {
+
+    private static final Object CASING = new Object(), HATCH = new Object(), COIL = new Object();
+
+    private static StructureFiles.Placed at(int x, int y, int z, String block, int meta, Object element) {
+        return new StructureFiles.Placed(x, y, z, block, meta, block + (meta == 0 ? "" : "@" + meta), element);
+    }
+
+    /** A 3-wide ring of casings round the controller, one hatch, and a coil layer of the given meta above. */
+    private static List<StructureFiles.Placed> furnace(int coilMeta, int height) {
+        List<StructureFiles.Placed> out = new ArrayList<StructureFiles.Placed>();
+        out.add(new StructureFiles.Placed(0, 0, 0, "mod:machine", 0, "mod:machine@1000", null));
+        for (int x = -1; x <= 1; x++) {
+            for (int z = 0; z <= 2; z++) {
+                if (x == 0 && z == 0) continue;
+                out.add(at(x, 0, z, x == 1 && z == 2 ? "mod:hatch" : "mod:casing", 0, x == 1 && z == 2 ? HATCH : CASING));
+            }
+        }
+        for (int y = 1; y <= height; y++) out.add(at(0, y, 1, "mod:coil", coilMeta, COIL));
+        return out;
+    }
+
+    private static Map<String, Integer> ch(String name, int v) {
+        return Collections.singletonMap(name, Integer.valueOf(v));
+    }
+
+    @Test
+    void blocksRoundTripWithNegativeCoordinatesAndNoElement() throws Exception {
+        int[] values = {-1, 0, 2, 0, StructureFiles.NO_ELEMENT, 300, -200, 32767, 65535, 0};
+        String b64 = StructureFiles.encode(values);
+        assertArrayEquals(values, StructureFiles.decode(b64));
+        assertEquals(values.length / 5 * StructureFiles.BLOCK_BYTES, java.util.Base64.getDecoder().decode(b64).length);
+        assertThrows(StructureFiles.Problem.class, () -> StructureFiles.encode(new int[] {40000, 0, 0, 0, 0}));
+        assertThrows(StructureFiles.Problem.class, () -> StructureFiles.encode(new int[] {0, 0, 0, -1, 0}));
+    }
+
+    @Test
+    void shapesAreSortedAndIndexedInFirstUseOrder() throws Exception {
+        List<StructureFiles.Placed> blocks = furnace(0, 2);
+        Collections.reverse(blocks);
+        StructureFiles.Assembled a = StructureFiles.assemble(Collections.singletonList(new StructureFiles.Shape(1, ch("x", 1), blocks)));
+        int[] v = StructureFiles.decode(a.shapes.get(0).getAsJsonObject().get("blocks").getAsString());
+        // y, then z, then x: the first block is the lowest, frontmost, leftmost one.
+        assertArrayEquals(new int[] {-1, 0, 0}, Arrays.copyOfRange(v, 0, 3));
+        assertEquals("mod:casing", a.palette.get(0).getAsJsonObject().get("block").getAsString());
+        assertEquals("mod:machine@1000", a.palette.get(1).getAsJsonObject().get("item").getAsString());
+        assertEquals(StructureFiles.NO_ELEMENT, v[5 + 4]);
+        assertEquals(Arrays.asList(CASING, HATCH, COIL), a.elements);
+        assertEquals(1, a.shapes.get(0).getAsJsonObject().getAsJsonObject("ch").get("x").getAsInt());
+        assertEquals(blocks.size(), a.blocks);
+    }
+
+    @Test
+    void anEqualShapeIsWrittenAsAReference() throws Exception {
+        List<StructureFiles.Shape> shapes = new ArrayList<StructureFiles.Shape>();
+        shapes.add(new StructureFiles.Shape(1, Collections.<String, Integer>emptyMap(), furnace(0, 2)));
+        shapes.add(new StructureFiles.Shape(2, Collections.<String, Integer>emptyMap(), furnace(1, 2)));
+        shapes.add(new StructureFiles.Shape(1, ch("height", 2), furnace(0, 2)));
+        shapes.add(new StructureFiles.Shape(1, ch("height", 3), furnace(0, 3)));
+        StructureFiles.Assembled a = StructureFiles.assemble(shapes);
+        JsonArray s = a.shapes;
+        assertTrue(s.get(1).getAsJsonObject().has("blocks"));
+        assertEquals(0, s.get(2).getAsJsonObject().get("as").getAsInt());
+        assertFalse(s.get(2).getAsJsonObject().has("blocks"));
+        assertTrue(s.get(3).getAsJsonObject().has("blocks"));
+        assertFalse(s.get(0).getAsJsonObject().has("ch"));
+        // Two coils: meta 0 and 1.
+        assertEquals(5, a.palette.size());
+        assertEquals(furnace(0, 2).size(), a.shared);
+    }
+
+    @Test
+    void buildsAreComparedByPositionsAndBlocks() {
+        StructureFiles.Shape a = new StructureFiles.Shape(1, Collections.<String, Integer>emptyMap(), furnace(0, 2));
+        StructureFiles.Shape coil = new StructureFiles.Shape(2, Collections.<String, Integer>emptyMap(), furnace(1, 2));
+        StructureFiles.Shape taller = new StructureFiles.Shape(1, ch("height", 3), furnace(0, 3));
+        assertTrue(StructureFiles.sameBuild(a, new StructureFiles.Shape(5, ch("c", 9), furnace(0, 2))));
+        assertFalse(StructureFiles.sameBuild(a, coil));
+        assertTrue(StructureFiles.samePositions(a, coil));
+        assertFalse(StructureFiles.samePositions(a, taller));
+    }
+
+    @Test
+    void hintsAreReadWithoutFormattingCodes() {
+        Map<Integer, String> hints = StructureFiles.hints(new String[] {
+            "\u00a76Hint 1 dot:\u00a7r Input Bus, Energy Hatch", "Some other line", "Hint 2 dot: ", "Hint 12 dot: Muffler Hatch", null});
+        Map<Integer, String> want = new TreeMap<Integer, String>();
+        want.put(Integer.valueOf(1), "Input Bus, Energy Hatch");
+        want.put(Integer.valueOf(12), "Muffler Hatch");
+        assertEquals(want, hints);
+        assertTrue(StructureFiles.hints(null).isEmpty());
+    }
+
+    private static List<StructureFiles.Entry> entries() throws Exception {
+        List<StructureFiles.Entry> out = new ArrayList<StructureFiles.Entry>();
+        String[] ids = {"sl:mod.TileAltar", "gt:10", "gt:2", "gt:1000"};
+        for (int i = 0; i < ids.length; i++) {
+            StructureFiles.Assembled a = StructureFiles.assemble(
+                Collections.singletonList(new StructureFiles.Shape(1, Collections.<String, Integer>emptyMap(), furnace(i % 2, 1 + i))));
+            JsonObject o = new JsonObject();
+            o.addProperty("tiers", Integer.valueOf(1));
+            o.add("channels", new JsonObject());
+            o.add("palette", a.palette);
+            o.add("shapes", a.shapes);
+            JsonArray elements = new JsonArray();
+            for (int e = 0; e < a.elements.size(); e++) elements.add(new JsonObject());
+            o.add("elements", elements);
+            o.add("hints", new JsonObject());
+            out.add(new StructureFiles.Entry(ids[i], "mod:machine@" + i, o));
+        }
+        return out;
+    }
+
+    private static Map<String, String> versions() {
+        return Collections.singletonMap("structurelib", "9.9.9");
+    }
+
+    @Test
+    void theSamePackGivesTheSameBytes(@TempDir File tmp) throws Exception {
+        File one = new File(tmp, "one"), two = new File(tmp, "two");
+        List<StructureFiles.Entry> e = entries();
+        int[] written = StructureFiles.write(one, e, versions());
+        Collections.reverse(e);
+        StructureFiles.write(two, e, versions());
+        assertEquals(5, written[0]);
+        byte[] index = Files.readAllBytes(new File(one, "index.json").toPath());
+        assertArrayEquals(index, Files.readAllBytes(new File(two, "index.json").toPath()));
+        JsonObject o = JsonParser.parseString(new String(index, StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(StructureFiles.FORMAT, o.get("format").getAsString());
+        assertEquals("9.9.9", o.getAsJsonObject("versions").get("structurelib").getAsString());
+        List<String> order = new ArrayList<String>();
+        for (com.google.gson.JsonElement x : o.getAsJsonArray("structures")) {
+            JsonObject s = x.getAsJsonObject();
+            order.add(s.get("id").getAsString());
+            byte[] b = Files.readAllBytes(new File(one, s.get("file").getAsString()).toPath());
+            assertEquals(StructureFiles.fileName(b), s.get("file").getAsString());
+            assertArrayEquals(b, Files.readAllBytes(new File(two, s.get("file").getAsString()).toPath()));
+        }
+        assertEquals(Arrays.asList("gt:2", "gt:10", "gt:1000", "sl:mod.TileAltar"), order);
+        assertEquals(Collections.<String>emptyList(), StructureFiles.problems(one));
+    }
+
+    @Test
+    void writingEmptiesTheFolderFirst(@TempDir File tmp) throws Exception {
+        File dir = new File(tmp, "structures");
+        new File(dir, "s").mkdirs();
+        Files.write(new File(dir, "s/old.json").toPath(), "{}".getBytes(StandardCharsets.UTF_8));
+        StructureFiles.write(dir, entries(), versions());
+        assertFalse(new File(dir, "s/old.json").exists());
+        assertEquals(Collections.<String>emptyList(), StructureFiles.problems(dir));
+    }
+
+    @Test
+    void twoStructuresWithOneNameAreRefused(@TempDir File tmp) throws Exception {
+        List<StructureFiles.Entry> e = entries();
+        e.add(e.get(0));
+        assertThrows(StructureFiles.Problem.class, () -> StructureFiles.write(new File(tmp, "s"), e, versions()));
+    }
+
+    @Test
+    void theCheckFindsBrokenOutput(@TempDir File tmp) throws Exception {
+        File dir = new File(tmp, "structures");
+        StructureFiles.write(dir, entries(), versions());
+        File[] files = new File(dir, "s").listFiles();
+        Arrays.sort(files);
+
+        Files.write(new File(dir, "s/0000000000000000.json").toPath(), "{}".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(dir, "notes.txt").toPath(), "x".getBytes(StandardCharsets.UTF_8));
+        String text = new String(Files.readAllBytes(files[0].toPath()), StandardCharsets.UTF_8);
+        JsonObject o = JsonParser.parseString(text).getAsJsonObject();
+        o.add("palette", new JsonArray());
+        Files.write(files[0].toPath(), StructureFiles.bytes(o));
+        List<String> problems = StructureFiles.problems(dir);
+        assertTrue(problems.stream().anyMatch(p -> p.contains("0000000000000000.json is not listed")), problems.toString());
+        assertTrue(problems.stream().anyMatch(p -> p.contains("notes.txt doesn't belong")), problems.toString());
+        assertTrue(problems.stream().anyMatch(p -> p.contains("doesn't match its bytes")), problems.toString());
+        assertTrue(problems.stream().anyMatch(p -> p.contains("outside the palette")), problems.toString());
+
+        Files.delete(new File(dir, "index.json").toPath());
+        assertEquals(Collections.singletonList("index.json is missing or not JSON"), StructureFiles.problems(dir));
+    }
+
+    @Test
+    void idsSortGregTechByNumberFirst() {
+        List<String> ids = new ArrayList<String>(Arrays.asList("sl:b", "gt:31", "sl:a", "gt:4", "gt:1000"));
+        Collections.sort(ids, StructureFiles.IDS);
+        assertEquals(Arrays.asList("gt:4", "gt:31", "gt:1000", "sl:a", "sl:b"), ids);
+    }
+}

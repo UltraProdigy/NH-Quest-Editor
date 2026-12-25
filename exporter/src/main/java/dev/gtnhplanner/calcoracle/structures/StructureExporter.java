@@ -1,0 +1,965 @@
+package dev.gtnhplanner.calcoracle.structures;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.gtnewhorizon.structurelib.StructureEvent;
+import com.gtnewhorizon.structurelib.StructureLibAPI;
+import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
+import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
+import com.gtnewhorizon.structurelib.alignment.constructable.IConstructableProvider;
+import com.gtnewhorizon.structurelib.alignment.constructable.IMultiblockInfoContainer;
+import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
+import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.gtnewhorizon.structurelib.structure.AutoPlaceEnvironment;
+import com.gtnewhorizon.structurelib.structure.IItemSource;
+import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
+import com.gtnewhorizon.structurelib.structure.IStructureElement;
+import com.gtnewhorizon.structurelib.structure.IStructureElementChain;
+import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import dev.gtnhplanner.calcoracle.ClientThread;
+import dev.gtnhplanner.calcoracle.GtnhCalcOracleMod;
+import dev.gtnhplanner.calcoracle.books.BookFiles;
+import gregtech.api.GregTechAPI;
+import gregtech.api.interfaces.INEIPreviewModifier;
+import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
+import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
+import gregtech.api.interfaces.tileentity.ITurnable;
+import net.minecraft.block.Block;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Blocks;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.World;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.ForgeDirection;
+
+import java.io.File;
+import java.lang.reflect.Array;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.concurrent.Callable;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
+
+/**
+ * The structures stage: every StructureLib controller (GregTech's machines, and the tile entities registered with
+ * IMultiblockInfoContainer such as Botania's) built in BlockRenderer6343's dummy world the way its NEI tab builds
+ * them, per master tier and per channel that changes the shape. Shapes only: no textures, no meshes.
+ */
+public final class StructureExporter {
+
+    private static final String INSTRUMENT = "nh-quest-editor";
+    private static final String HATCH_CHANNEL = "gt_hatch";
+    /** Most values tried per master tier or shape channel. */
+    static final int CAP = Integer.getInteger("gtnh.oracle.structureCap", 16);
+    private static final int MAX_ROUNDS = 500;
+    private static final int MAX_TIER_SCAN = 100;
+    private static final int MAX_CANDIDATES = 512;
+    private static final int MAX_BLOCKS = 300000;
+    private static final Pattern CODES = Pattern.compile("\u00a7.");
+
+    private final File dir;
+    private final long controllerMillis = Long.getLong("gtnh.oracle.structureSeconds", 120L) * 1000L;
+    private final long stageDeadline = System.currentTimeMillis() + Long.getLong("gtnh.oracle.structureMinutes", 45L) * 60000L;
+
+    private Class<?> worldClass;
+    private Method hasChanged, updateEntities, unpackX, unpackY, unpackZ;
+    private Field blockMap;
+    private EntityPlayer fakePlayer;
+    private IItemSource creative;
+    private World emptyWorld;
+    private AutoPlaceEnvironment env;
+    private List<ItemStack> neiItems;
+    private final Map<Long, Object> visited = new HashMap<Long, Object>();
+
+    private final Map<String, Integer> skipped = new TreeMap<String, Integer>();
+    private final Map<String, Integer> failures = new TreeMap<String, Integer>();
+    private final Map<String, Integer> channelUse = new TreeMap<String, Integer>();
+    private final Map<String, Integer> shapeChannels = new TreeMap<String, Integer>();
+    private int candidateFailures, cut, cappedTiers, cappedChannels, shapes, stored, blocks, largest;
+    private String largestId;
+    private final Map<String, Long> slowest = new LinkedHashMap<String, Long>();
+
+    public StructureExporter(File dir) {
+        this.dir = dir;
+    }
+
+    /** Called on the export thread: each controller runs on the client thread by itself. Returns the counts for stages.json. */
+    public Map<String, Object> export() throws Exception {
+        long started = System.currentTimeMillis();
+        setUp();
+        List<Controller> controllers = controllers();
+        Listener listener = new Listener();
+        MinecraftForge.EVENT_BUS.register(listener);
+        List<StructureFiles.Entry> entries = new ArrayList<StructureFiles.Entry>();
+        int gt = 0, other = 0;
+        try {
+            for (final Controller c : controllers) {
+                if (c.mte != null) gt++;
+                else other++;
+                if (System.currentTimeMillis() > stageDeadline) {
+                    count(skipped, "outOfTime");
+                    continue;
+                }
+                long t0 = System.currentTimeMillis();
+                try {
+                    StructureFiles.Entry e = ClientThread.call(new Callable<StructureFiles.Entry>() {
+
+                        @Override
+                        public StructureFiles.Entry call() throws Exception {
+                            return exportOne(c);
+                        }
+                    }, 10);
+                    if (e != null) entries.add(e);
+                } catch (TimeoutException e) {
+                    throw new StructureFiles.Problem("the client thread stopped answering at " + c.id);
+                } catch (Skip s) {
+                    count(skipped, s.getMessage());
+                } catch (Throwable t) {
+                    Throwable cause = t instanceof java.util.concurrent.ExecutionException && t.getCause() != null ? t.getCause() : t;
+                    if (cause instanceof Skip) {
+                        count(skipped, cause.getMessage());
+                    } else {
+                        count(failures, reason(cause));
+                        GtnhCalcOracleMod.LOG.warn("Structure {} skipped: {}", c.id, reason(cause));
+                    }
+                }
+                noteTime(c.id, System.currentTimeMillis() - t0);
+            }
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+        }
+        if (entries.isEmpty()) throw new StructureFiles.Problem("no structure could be built");
+        Map<String, String> versions = new TreeMap<String, String>();
+        for (String mod : new String[] {"structurelib", "blockrenderer6343", "gregtech", "Botania"}) {
+            String v = modVersion(mod);
+            if (v != null) versions.put(mod.toLowerCase(java.util.Locale.ROOT), v);
+        }
+        int[] written = StructureFiles.write(dir, entries, versions);
+        List<String> problems = StructureFiles.problems(dir);
+        if (!problems.isEmpty()) {
+            StructureFiles.deleteTree(dir);
+            throw new StructureFiles.Problem(problems.size() + " problem(s) in the output, first: " + problems.get(0));
+        }
+
+        Map<String, Object> info = new LinkedHashMap<String, Object>();
+        info.put("versions", versions);
+        info.put("controllers", Integer.valueOf(controllers.size()));
+        info.put("gregtech", Integer.valueOf(gt));
+        info.put("infoContainers", Integer.valueOf(other));
+        info.put("written", Integer.valueOf(entries.size()));
+        info.put("skipped", skipped);
+        info.put("failed", failures);
+        info.put("shapes", Integer.valueOf(shapes));
+        info.put("shapesStored", Integer.valueOf(stored));
+        info.put("blocksStored", Integer.valueOf(blocks));
+        info.put("largestShape", largestId + " (" + largest + " blocks)");
+        info.put("cappedTiers", Integer.valueOf(cappedTiers));
+        info.put("cappedChannels", Integer.valueOf(cappedChannels));
+        info.put("cutForTime", Integer.valueOf(cut));
+        info.put("candidateFailures", Integer.valueOf(candidateFailures));
+        info.put("channels", channelUse);
+        info.put("shapeChannels", shapeChannels);
+        info.put("files", Integer.valueOf(written[0]));
+        info.put("bytes", Integer.valueOf(written[1]));
+        info.put("slowestSeconds", slowestSeconds());
+        info.put("seconds", Long.valueOf((System.currentTimeMillis() - started) / 1000L));
+        return info;
+    }
+
+    // ------------------------------------------------------------ set-up
+
+    private void setUp() throws Exception {
+        try {
+            worldClass = Class.forName("blockrenderer6343.client.world.TrackedDummyWorld");
+            hasChanged = worldClass.getMethod("hasChanged");
+            updateEntities = worldClass.getMethod("updateEntitiesForNEI");
+            blockMap = worldClass.getField("blockMap");
+            Class<?> util = Class.forName("blockrenderer6343.client.utils.BRUtil");
+            fakePlayer = (EntityPlayer) util.getField("FAKE_PLAYER").get(null);
+            creative = (IItemSource) Class.forName("blockrenderer6343.api.utils.CreativeItemSource").getField("instance").get(null);
+            emptyWorld = (World) Class.forName("blockrenderer6343.client.world.DummyWorld").getField("INSTANCE").get(null);
+            Class<?> packer = Class.forName("com.gtnewhorizon.gtnhlib.util.CoordinatePacker");
+            unpackX = packer.getMethod("unpackX", long.class);
+            unpackY = packer.getMethod("unpackY", long.class);
+            unpackZ = packer.getMethod("unpackZ", long.class);
+        } catch (ClassNotFoundException | NoSuchMethodException | NoSuchFieldException e) {
+            throw new StructureFiles.Problem("BlockRenderer6343 or GTNHLib isn't what the exporter knows: " + e.getClass().getSimpleName() + " " + e.getMessage());
+        }
+        env = AutoPlaceEnvironment.fromLegacy(creative, fakePlayer, chat -> {});
+        long until = System.currentTimeMillis() + 5L * 60L * 1000L;
+        Class<?> itemList = Class.forName("codechicken.nei.ItemList");
+        while (!Boolean.TRUE.equals(itemList.getField("loadFinished").get(null))) {
+            if (System.currentTimeMillis() > until) throw new StructureFiles.Problem("NEI's item list didn't load");
+            Thread.sleep(1000);
+        }
+        @SuppressWarnings("unchecked")
+        List<ItemStack> items = new ArrayList<ItemStack>((Collection<ItemStack>) itemList.getField("items").get(null));
+        neiItems = items;
+    }
+
+    private static final class Controller {
+
+        final String id;
+        final IMetaTileEntity mte;
+        final String tileClass;
+        final IMultiblockInfoContainer<TileEntity> container;
+
+        Controller(String id, IMetaTileEntity mte, String tileClass, IMultiblockInfoContainer<TileEntity> container) {
+            this.id = id;
+            this.mte = mte;
+            this.tileClass = tileClass;
+            this.container = container;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Controller> controllers() {
+        List<Controller> out = new ArrayList<Controller>();
+        IMetaTileEntity[] all = GregTechAPI.METATILEENTITIES;
+        for (int i = 0; i < all.length; i++) {
+            if (all[i] instanceof IConstructable) out.add(new Controller("gt:" + i, all[i], null, null));
+        }
+        for (Map.Entry<String, IMultiblockInfoContainer<?>> e : new TreeMap<String, IMultiblockInfoContainer<?>>(IMultiblockInfoContainer.MULTIBLOCK_MAP).entrySet()) {
+            out.add(new Controller("sl:" + e.getKey(), null, e.getKey(), (IMultiblockInfoContainer<TileEntity>) e.getValue()));
+        }
+        return out;
+    }
+
+    public static final class Listener {
+
+        @SubscribeEvent
+        public void onVisit(StructureEvent.StructureElementVisitedEvent e) {
+            if (!INSTRUMENT.equals(e.getInstrumentIdentifier()) || CURRENT == null) return;
+            CURRENT.visited.put(Long.valueOf(pack(e.getX(), e.getY(), e.getZ())), e.getElement());
+        }
+    }
+
+    private static volatile StructureExporter CURRENT;
+
+    private static final class Skip extends Exception {
+
+        private static final long serialVersionUID = 1L;
+
+        Skip(String why) {
+            super(why);
+        }
+    }
+
+    // ------------------------------------------------------------ one controller
+
+    /** What a build left: its shape, the context object its elements read, and the description lines (first build only). */
+    private static final class Built {
+
+        StructureFiles.Shape shape;
+        Object context;
+        String[] description;
+        final Map<Object, int[]> firstAt = new IdentityHashMap<Object, int[]>();
+    }
+
+    private abstract class Builder {
+
+        ItemStack stack;
+
+        abstract void prepare() throws Exception;
+
+        abstract Built build(ItemStack trigger, boolean describe) throws Exception;
+
+        abstract IStructureDefinition<?> definition();
+    }
+
+    private final class GtBuilder extends Builder {
+
+        final IMetaTileEntity base;
+
+        GtBuilder(IMetaTileEntity base) {
+            this.base = base;
+        }
+
+        @Override
+        void prepare() throws Skip {
+            stack = base.getStackForm(1);
+            if (stack == null || stack.getItem() == null) throw new Skip("noItem");
+        }
+
+        @Override
+        IStructureDefinition<?> definition() {
+            return ((IConstructable) base).getStructureDefinition();
+        }
+
+        @Override
+        Built build(ItemStack trigger, boolean describe) throws Exception {
+            World world = newWorld();
+            fakePlayer.setWorld(world);
+            ItemStack copy = stack.copy();
+            copy.getItem().onItemUse(copy, fakePlayer, world, 0, 64, 0, 0, 0f, 64f, 0f);
+            TileEntity te = world.getTileEntity(0, 64, 0);
+            if (!(te instanceof IGregTechTileEntity)) throw new Skip("notPlaced");
+            ((ITurnable) te).setFrontFacing(ForgeDirection.SOUTH);
+            IMetaTileEntity mte = ((IGregTechTileEntity) te).getMetaTileEntity();
+            Boolean updates = gtUpdates(null);
+            visited.clear();
+            StructureLibAPI.enableInstrument(INSTRUMENT);
+            try {
+                if (mte instanceof INEIPreviewModifier) ((INEIPreviewModifier) mte).onPreviewConstruct(trigger);
+                if (mte instanceof ISurvivalConstructable) {
+                    int rounds = 0;
+                    do {
+                        ((ISurvivalConstructable) mte).survivalConstruct(trigger, Integer.MAX_VALUE, ISurvivalBuildEnvironment.create(creative, fakePlayer));
+                    } while (changed(world) && ++rounds < MAX_ROUNDS);
+                } else {
+                    IConstructable c = mte instanceof IConstructable ? (IConstructable) mte
+                        : te instanceof IConstructableProvider ? ((IConstructableProvider) te).getConstructable() : null;
+                    if (c != null) c.construct(trigger, false);
+                }
+                if (mte instanceof INEIPreviewModifier) ((INEIPreviewModifier) mte).onPreviewStructureComplete(trigger);
+            } finally {
+                StructureLibAPI.disableInstrument();
+                if (updates != null) gtUpdates(updates);
+            }
+            Built b = read(world, trigger);
+            b.context = mte;
+            if (describe && mte instanceof IConstructable) b.description = ((IConstructable) mte).getStructureDescription(trigger);
+            return b;
+        }
+    }
+
+    private final class InfoBuilder extends Builder {
+
+        final String tileClass;
+        final IMultiblockInfoContainer<TileEntity> container;
+        Block block;
+        int meta;
+
+        InfoBuilder(String tileClass, IMultiblockInfoContainer<TileEntity> container) {
+            this.tileClass = tileClass;
+            this.container = container;
+        }
+
+        @Override
+        IStructureDefinition<?> definition() {
+            return null;
+        }
+
+        @Override
+        void prepare() throws Exception {
+            TileEntity te;
+            try {
+                te = (TileEntity) Class.forName(tileClass).getDeclaredConstructor().newInstance();
+            } catch (ReflectiveOperationException e) {
+                throw new Skip("noTile");
+            }
+            World world = newWorld();
+            world.setTileEntity(0, 64, 0, te);
+            ItemStack holo = trigger(1, Collections.<String, Integer>emptyMap(), false);
+            container.toConstructable(te, ExtendedFacing.DEFAULT).construct(holo, false);
+            block = world.getBlock(0, 64, 0);
+            meta = world.getBlockMetadata(0, 64, 0);
+            if (block == null || block == Blocks.air) throw new Skip("noControllerBlock");
+            stack = new ItemStack(block, 1, block.getDamageValue(world, 0, 64, 0));
+        }
+
+        @Override
+        Built build(ItemStack trigger, boolean describe) throws Exception {
+            World world = newWorld();
+            fakePlayer.setWorld(world);
+            world.setBlock(0, 64, 0, block, meta, 3);
+            TileEntity te = world.getTileEntity(0, 64, 0);
+            if (te == null) throw new Skip("notPlaced");
+            IMultiblockInfoContainer<TileEntity> own = IMultiblockInfoContainer.get(te.getClass());
+            ISurvivalConstructable multi = (own != null ? own : container).toConstructable(te, ExtendedFacing.DEFAULT);
+            visited.clear();
+            StructureLibAPI.enableInstrument(INSTRUMENT);
+            try {
+                int rounds = 0, result;
+                boolean construct = false;
+                do {
+                    result = multi.survivalConstruct(trigger, Integer.MAX_VALUE, ISurvivalBuildEnvironment.create(creative, fakePlayer));
+                    if (result == -2) {
+                        construct = true;
+                        break;
+                    }
+                } while (changed(world) && ++rounds < MAX_ROUNDS);
+                if (construct) multi.construct(trigger, false);
+                try {
+                    updateEntities.invoke(world);
+                } catch (Throwable ignored) {
+                    // as BlockRenderer6343: a tick some structures need, nothing more
+                }
+            } finally {
+                StructureLibAPI.disableInstrument();
+            }
+            Built b = read(world, trigger);
+            b.context = te;
+            if (describe) {
+                try {
+                    b.description = multi.getStructureDescription(trigger);
+                } catch (Throwable ignored) {
+                    b.description = null;
+                }
+            }
+            return b;
+        }
+    }
+
+    private StructureFiles.Entry exportOne(Controller c) throws Exception {
+        CURRENT = this;
+        long until = System.currentTimeMillis() + controllerMillis;
+        Builder builder = c.mte != null ? new GtBuilder(c.mte) : new InfoBuilder(c.tileClass, c.container);
+        builder.prepare();
+        String item = itemKey(builder.stack);
+
+        Built first = builder.build(trigger(1, Collections.<String, Integer>emptyMap(), true), true);
+        if (first.shape.size() <= 1) throw new Skip("noBlocks");
+        Object context = first.context;
+        Map<Object, int[]> firstAt = new IdentityHashMap<Object, int[]>(first.firstAt);
+        List<StructureFiles.Shape> list = new ArrayList<StructureFiles.Shape>();
+        list.add(first.shape);
+        boolean timeUp = false;
+
+        // Master tiers, until one builds the same as the one before.
+        int tiers = 1;
+        boolean tiersCapped = false;
+        StructureFiles.Shape prev = first.shape;
+        for (int t = 2; t <= CAP + 1; t++) {
+            if (System.currentTimeMillis() > until) {
+                timeUp = true;
+                break;
+            }
+            Built b = builder.build(trigger(t, Collections.<String, Integer>emptyMap(), true), false);
+            if (StructureFiles.sameBuild(b.shape, prev)) break;
+            if (t == CAP + 1) {
+                tiersCapped = true;
+                break;
+            }
+            merge(firstAt, b.firstAt);
+            list.add(b.shape);
+            prev = b.shape;
+            tiers = t;
+        }
+
+        // Channels: declared by the structure, or read by one of its elements.
+        Map<String, int[]> declared = declaredChannels(builder.definition());
+        Set<String> names = new TreeSet<String>(declared.keySet());
+        Map<Object, Set<String>> elementChannels = new IdentityHashMap<Object, Set<String>>();
+        Map<Object, List<String>> elementTiers = new IdentityHashMap<Object, List<String>>();
+        for (Map.Entry<Object, int[]> e : firstAt.entrySet()) {
+            Set<String> ch = channelsOf(e.getKey(), context);
+            ch.remove(HATCH_CHANNEL);
+            elementChannels.put(e.getKey(), ch);
+            names.addAll(ch);
+            if (!ch.isEmpty()) elementTiers.put(e.getKey(), tierList(e.getKey(), context, e.getValue(), ch));
+        }
+        names.remove(HATCH_CHANNEL);
+        JsonObject channels = new JsonObject();
+        for (String name : names) {
+            count(channelUse, name);
+            int[] bounds = declared.get(name);
+            boolean bounded = bounds != null && bounds[1] != Integer.MAX_VALUE;
+            int min = bounds == null ? 1 : Math.max(1, bounds[0]);
+            // Bounded: the declared maximum; otherwise the most tiers one of its elements has (0: unknown).
+            int known = bounded ? bounds[1] : 0;
+            if (!bounded) {
+                for (Map.Entry<Object, Set<String>> e : elementChannels.entrySet()) {
+                    if (e.getValue().contains(name)) known = Math.max(known, elementTiers.get(e.getKey()).size());
+                }
+            }
+            int top = known > 0 ? Math.min(known, CAP) : CAP;
+            boolean shape = false, capped = false;
+            List<Integer> probes = new ArrayList<Integer>();
+            if (min + 1 <= top) probes.add(Integer.valueOf(min + 1));
+            if (top > min + 1) probes.add(Integer.valueOf(top));
+            for (Integer v : probes) {
+                if (System.currentTimeMillis() > until) {
+                    timeUp = true;
+                    break;
+                }
+                Built b = builder.build(trigger(1, Collections.singletonMap(name, v), true), false);
+                if (!StructureFiles.samePositions(b.shape, first.shape)) {
+                    shape = true;
+                    break;
+                }
+            }
+            int max = known;
+            if (shape) {
+                count(shapeChannels, name);
+                StructureFiles.Shape last = null;
+                int reached = 0;
+                for (int v = min; v <= (known > 0 ? top : CAP + 1); v++) {
+                    if (System.currentTimeMillis() > until) {
+                        timeUp = true;
+                        break;
+                    }
+                    Built b = builder.build(trigger(1, Collections.singletonMap(name, Integer.valueOf(v)), true), false);
+                    if (known == 0 && last != null && StructureFiles.sameBuild(b.shape, last)) break;
+                    if (v > CAP) {
+                        capped = true;
+                        break;
+                    }
+                    merge(firstAt, b.firstAt);
+                    list.add(b.shape);
+                    last = b.shape;
+                    reached = v;
+                }
+                if (known > top) capped = true;
+                max = capped ? top : known > 0 ? known : reached;
+            }
+            JsonObject o = new JsonObject();
+            if (min > 1) o.addProperty("min", Integer.valueOf(min));
+            if (max > 0) o.addProperty("max", Integer.valueOf(max));
+            o.addProperty("shape", Boolean.valueOf(shape));
+            if (capped) {
+                o.addProperty("capped", Boolean.TRUE);
+                cappedChannels++;
+            }
+            channels.add(name, o);
+        }
+
+        StructureFiles.Assembled a = StructureFiles.assemble(list);
+        JsonArray elements = new JsonArray();
+        Map<Integer, String> hatchNames = new TreeMap<Integer, String>();
+        for (Object element : a.elements) {
+            int[] at = firstAt.get(element);
+            if (at == null) at = new int[] {0, 64, 0};
+            Set<String> ch = elementChannels.get(element);
+            if (ch == null) {
+                ch = channelsOf(element, context);
+                ch.remove(HATCH_CHANNEL);
+                if (!ch.isEmpty()) elementTiers.put(element, tierList(element, context, at, ch));
+            }
+            elements.add(elementInfo(element, context, at, ch, elementTiers.get(element), hatchNames));
+        }
+        Map<Integer, String> hints = StructureFiles.hints(first.description);
+        for (Map.Entry<Integer, String> e : hatchNames.entrySet()) {
+            if (!hints.containsKey(e.getKey()) && e.getValue() != null) hints.put(e.getKey(), e.getValue());
+        }
+
+        JsonObject o = new JsonObject();
+        o.addProperty("tiers", Integer.valueOf(tiers));
+        if (tiersCapped) {
+            o.addProperty("tiersCapped", Boolean.TRUE);
+            cappedTiers++;
+        }
+        o.add("channels", channels);
+        o.add("palette", a.palette);
+        o.add("shapes", a.shapes);
+        o.add("elements", elements);
+        JsonObject h = new JsonObject();
+        for (Map.Entry<Integer, String> e : hints.entrySet()) h.addProperty(String.valueOf(e.getKey()), e.getValue());
+        o.add("hints", h);
+        if (timeUp) {
+            o.addProperty("cut", Boolean.TRUE);
+            cut++;
+        }
+        shapes += list.size();
+        stored += a.shapes.size() - countRefs(a.shapes);
+        blocks += a.blocks;
+        for (StructureFiles.Shape s : list) {
+            if (s.size() > largest) {
+                largest = s.size();
+                largestId = c.id;
+            }
+        }
+        return new StructureFiles.Entry(c.id, item, o);
+    }
+
+    private static int countRefs(JsonArray shapes) {
+        int n = 0;
+        for (int i = 0; i < shapes.size(); i++) {
+            if (shapes.get(i).getAsJsonObject().has("as")) n++;
+        }
+        return n;
+    }
+
+    private static void merge(Map<Object, int[]> into, Map<Object, int[]> from) {
+        for (Map.Entry<Object, int[]> e : from.entrySet()) {
+            if (!into.containsKey(e.getKey())) into.put(e.getKey(), e.getValue());
+        }
+    }
+
+    /** The hologram trigger: master tier as its size, channels set apart from it, GregTech's hatches placed. */
+    static ItemStack trigger(int tier, Map<String, Integer> channels, boolean hatches) {
+        ItemStack t = new ItemStack(StructureLibAPI.getDefaultHologramItem(), tier);
+        for (Map.Entry<String, Integer> e : channels.entrySet()) ChannelDataAccessor.setChannelData(t, e.getKey(), e.getValue().intValue());
+        if (hatches) ChannelDataAccessor.setChannelData(t, HATCH_CHANNEL, 1);
+        return t;
+    }
+
+    private World newWorld() throws Exception {
+        return (World) worldClass.getConstructor().newInstance();
+    }
+
+    private boolean changed(World world) throws Exception {
+        return Boolean.TRUE.equals(hasChanged.invoke(world));
+    }
+
+    /** The world's blocks relative to the controller, each with the element that visited it last. */
+    private Built read(World world, ItemStack trigger) throws Exception {
+        Built b = new Built();
+        Map<?, ?> map = (Map<?, ?>) blockMap.get(world);
+        if (map.size() > MAX_BLOCKS) throw new Skip("tooLarge");
+        List<StructureFiles.Placed> placed = new ArrayList<StructureFiles.Placed>(map.size());
+        for (Object key : map.keySet()) {
+            long p = ((Long) key).longValue();
+            int x = ((Integer) unpackX.invoke(null, Long.valueOf(p))).intValue();
+            int y = ((Integer) unpackY.invoke(null, Long.valueOf(p))).intValue();
+            int z = ((Integer) unpackZ.invoke(null, Long.valueOf(p))).intValue();
+            Block block = world.getBlock(x, y, z);
+            if (block == null || block == Blocks.air) continue;
+            int meta = world.getBlockMetadata(x, y, z);
+            Object name = Block.blockRegistry.getNameForObject(block);
+            Item item = Item.getItemFromBlock(block);
+            String itemKey = null;
+            if (item != null) {
+                int damage;
+                try {
+                    damage = block.getDamageValue(world, x, y, z);
+                } catch (Throwable t) {
+                    damage = meta;
+                }
+                itemKey = itemKey(new ItemStack(item, 1, damage));
+            }
+            Object element = visited.get(Long.valueOf(pack(x, y, z)));
+            if (element != null && !b.firstAt.containsKey(element)) b.firstAt.put(element, new int[] {x, y, z});
+            placed.add(new StructureFiles.Placed(x, y - 64, z, BookFiles.itemKey(String.valueOf(name), 0), meta, itemKey, element));
+        }
+        Map<String, Integer> ch = new TreeMap<String, Integer>();
+        if (trigger.hasTagCompound() && trigger.getTagCompound().hasKey("channels")) {
+            for (Object k : trigger.getTagCompound().getCompoundTag("channels").func_150296_c()) {
+                String n = String.valueOf(k);
+                if (!HATCH_CHANNEL.equals(n)) ch.put(n, Integer.valueOf(ChannelDataAccessor.getChannelData(trigger, n)));
+            }
+        }
+        b.shape = new StructureFiles.Shape(trigger.stackSize, ch, placed);
+        return b;
+    }
+
+    // ------------------------------------------------------------ elements
+
+    private JsonObject elementInfo(Object element, Object context, int[] at, Set<String> ch, List<String> tiers, Map<Integer, String> hatchNames) {
+        JsonObject o = new JsonObject();
+        if (ch != null && !ch.isEmpty()) {
+            JsonArray a = new JsonArray();
+            for (String c : ch) a.add(c);
+            o.add("ch", a);
+        }
+        Object hatch = hatchBuilder(element, context);
+        if (hatch != null) {
+            Object dot = field(hatch, "mHint");
+            if (dot instanceof Integer && ((Integer) dot).intValue() > 0) {
+                o.addProperty("hatch", (Integer) dot);
+                if (!hatchNames.containsKey(dot)) hatchNames.put((Integer) dot, hatchTypeName(hatch));
+            }
+        }
+        if (tiers != null && !tiers.isEmpty()) {
+            JsonArray a = new JsonArray();
+            for (String t : tiers) a.add(t);
+            o.add("tiers", a);
+        }
+        Set<String> cand = new LinkedHashSet<String>();
+        if (tiers != null) cand.addAll(tiers);
+        int more = 0;
+        try {
+            @SuppressWarnings("unchecked")
+            IStructureElement<Object> e = (IStructureElement<Object>) element;
+            IStructureElement.BlocksToPlace btp = e.getBlocksToPlace(context, emptyWorld, at[0], at[1], at[2], trigger(1, Collections.<String, Integer>emptyMap(), true), env);
+            if (btp != null) {
+                Iterable<ItemStack> stacks = btp.getStacks();
+                if (stacks != null) {
+                    for (ItemStack s : stacks) {
+                        String k = itemKey(s);
+                        if (k != null) cand.add(k);
+                    }
+                }
+                if (stacks == null || hatch != null) {
+                    Predicate<ItemStack> p = btp.getPredicate();
+                    Set<String> found = new TreeSet<String>();
+                    for (ItemStack s : neiItems) {
+                        boolean ok;
+                        try {
+                            ok = p != null && s != null && p.test(s);
+                        } catch (Throwable t) {
+                            ok = false;
+                        }
+                        if (ok) {
+                            String k = itemKey(s);
+                            if (k != null) found.add(k);
+                        }
+                    }
+                    cand.addAll(found);
+                }
+            }
+        } catch (Throwable t) {
+            candidateFailures++;
+        }
+        JsonArray a = new JsonArray();
+        for (String k : cand) {
+            if (a.size() >= MAX_CANDIDATES) {
+                more++;
+                continue;
+            }
+            a.add(k);
+        }
+        o.add("cand", a);
+        if (more > 0) o.addProperty("more", Integer.valueOf(more));
+        return o;
+    }
+
+    /** The first block per value of the element's channels, from 1 until it repeats: as BlockRenderer6343 finds tiers. */
+    private List<String> tierList(Object element, Object context, int[] at, Set<String> channels) {
+        List<String> out = new ArrayList<String>();
+        try {
+            @SuppressWarnings("unchecked")
+            IStructureElement<Object> e = (IStructureElement<Object>) element;
+            for (int v = 1; v <= MAX_TIER_SCAN; v++) {
+                Map<String, Integer> ch = new TreeMap<String, Integer>();
+                for (String c : channels) ch.put(c, Integer.valueOf(v));
+                IStructureElement.BlocksToPlace btp = e.getBlocksToPlace(context, emptyWorld, at[0], at[1], at[2], trigger(v, ch, true), env);
+                if (btp == null || btp.getStacks() == null) break;
+                java.util.Iterator<ItemStack> it = btp.getStacks().iterator();
+                if (!it.hasNext()) break;
+                String k = itemKey(it.next());
+                if (k == null || out.contains(k)) break;
+                out.add(k);
+            }
+        } catch (Throwable t) {
+            candidateFailures++;
+        }
+        return out;
+    }
+
+    /** Channels of the element and of every element inside it (chains, wrappers, lazy ones). */
+    private static Set<String> channelsOf(Object element, Object context) {
+        final Set<String> out = new TreeSet<String>();
+        walk(element, context, new Visitor() {
+
+            @Override
+            public boolean visit(Object e) {
+                try {
+                    Method m = e.getClass().getMethod("getChannels");
+                    m.setAccessible(true);
+                    Object r = m.invoke(e);
+                    if (r instanceof Collection) {
+                        for (Object c : (Collection<?>) r) out.add(String.valueOf(c));
+                    }
+                } catch (Throwable ignored) {
+                    // a StructureLib without channels on elements
+                }
+                return false;
+            }
+        });
+        return out;
+    }
+
+    private static Object hatchBuilder(Object element, Object context) {
+        final Object[] found = new Object[1];
+        walk(element, context, new Visitor() {
+
+            @Override
+            public boolean visit(Object e) {
+                for (Field f : e.getClass().getDeclaredFields()) {
+                    if (Modifier.isStatic(f.getModifiers())) continue;
+                    try {
+                        f.setAccessible(true);
+                        Object v = f.get(e);
+                        if (v != null && "gregtech.api.util.HatchElementBuilder".equals(v.getClass().getName())) {
+                            found[0] = v;
+                            return true;
+                        }
+                    } catch (Throwable ignored) {
+                        // not readable
+                    }
+                }
+                return false;
+            }
+        });
+        return found[0];
+    }
+
+    private static String hatchTypeName(Object builder) {
+        Object supplier = field(builder, "mHatchItemType");
+        if (!(supplier instanceof java.util.function.Supplier)) return null;
+        try {
+            Object name = ((java.util.function.Supplier<?>) supplier).get();
+            return name == null ? null : CODES.matcher(String.valueOf(name)).replaceAll("").trim();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private interface Visitor {
+
+        /** True to stop. */
+        boolean visit(Object element);
+    }
+
+    private static void walk(Object element, Object context, Visitor visitor) {
+        walk(element, context, visitor, Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>()), 0);
+    }
+
+    private static boolean walk(Object element, Object context, Visitor visitor, Set<Object> seen, int depth) {
+        if (element == null || depth > 8 || !seen.add(element)) return false;
+        if (visitor.visit(element)) return true;
+        List<Object> children = new ArrayList<Object>();
+        if (element instanceof IStructureElementChain) {
+            Object[] f = ((IStructureElementChain<?>) element).fallbacks();
+            if (f != null) Collections.addAll(children, f);
+        }
+        if ("com.gtnewhorizon.structurelib.structure.LazyStructureElement".equals(element.getClass().getName())) {
+            try {
+                Method get = element.getClass().getDeclaredMethod("get", Object.class);
+                get.setAccessible(true);
+                children.add(get.invoke(element, context));
+            } catch (Throwable ignored) {
+                // left out
+            }
+        }
+        for (Class<?> k = element.getClass(); k != null && k != Object.class; k = k.getSuperclass()) {
+            for (Field f : k.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(element);
+                    if (v instanceof IStructureElement) {
+                        children.add(v);
+                    } else if (v instanceof IStructureElement[]) {
+                        for (int i = 0; i < Array.getLength(v); i++) children.add(Array.get(v, i));
+                    } else if (v instanceof Collection) {
+                        for (Object x : (Collection<?>) v) {
+                            if (x instanceof IStructureElement) children.add(x);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                    // not readable
+                }
+            }
+        }
+        for (Object child : children) {
+            if (walk(child, context, visitor, seen, depth + 1)) return true;
+        }
+        return false;
+    }
+
+    /** name -> {min, max} of the structure's declared channels. */
+    private static Map<String, int[]> declaredChannels(IStructureDefinition<?> definition) {
+        Map<String, int[]> out = new TreeMap<String, int[]>();
+        if (definition == null) return out;
+        try {
+            Method m = definition.getClass().getMethod("getChannelDefinitions");
+            Object defs = m.invoke(definition);
+            if (!(defs instanceof Collection)) return out;
+            for (Object d : (Collection<?>) defs) {
+                Method name = d.getClass().getMethod("getChannel"), min = d.getClass().getMethod("getMinimumValue"),
+                    max = d.getClass().getMethod("getMaximumValue");
+                name.setAccessible(true);
+                min.setAccessible(true);
+                max.setAccessible(true);
+                out.put(String.valueOf(name.invoke(d)), new int[] {((Integer) min.invoke(d)).intValue(), ((Integer) max.invoke(d)).intValue()});
+            }
+        } catch (Throwable ignored) {
+            // a StructureLib without channel definitions
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------ small things
+
+    static long pack(int x, int y, int z) {
+        long m = (1L << 21) - 1;
+        return ((x + (1L << 20)) & m) << 42 | ((y + (1L << 20)) & m) << 21 | ((z + (1L << 20)) & m);
+    }
+
+    private static String itemKey(ItemStack s) {
+        if (s == null || s.getItem() == null) return null;
+        Object id = Item.itemRegistry.getNameForObject(s.getItem());
+        return id == null ? null : BookFiles.itemKey(String.valueOf(id), s.getItemDamage());
+    }
+
+    private static Object field(Object target, String name) {
+        for (Class<?> c = target.getClass(); c != null; c = c.getSuperclass()) {
+            try {
+                Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(target);
+            } catch (NoSuchFieldException e) {
+                // the parent may have it
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /** GregTech's machine update thread, off while building as BlockRenderer6343 does; returns what it was, null if unknown. */
+    private static Boolean gtUpdates(Boolean set) {
+        try {
+            Object proxy = Class.forName("gregtech.GTMod").getField("proxy").get(null);
+            Object manager = proxy.getClass().getMethod("getRunnableUpdateManager").invoke(proxy);
+            if (set != null) {
+                manager.getClass().getMethod("setCurrentThreadEnabled", boolean.class).invoke(manager, set);
+                return set;
+            }
+            Boolean was = (Boolean) manager.getClass().getMethod("isCurrentThreadEnabled").invoke(manager);
+            if (Boolean.TRUE.equals(was)) manager.getClass().getMethod("setCurrentThreadEnabled", boolean.class).invoke(manager, Boolean.FALSE);
+            return was;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static String modVersion(String modId) {
+        for (cpw.mods.fml.common.ModContainer mod : cpw.mods.fml.common.Loader.instance().getModList()) {
+            if (modId.equalsIgnoreCase(mod.getModId())) return mod.getVersion();
+        }
+        return null;
+    }
+
+    static String reason(Throwable t) {
+        Throwable c = t;
+        while (c instanceof java.lang.reflect.InvocationTargetException && c.getCause() != null) c = c.getCause();
+        if (c instanceof StructureFiles.Problem) return c.getMessage();
+        StackTraceElement[] stack = c.getStackTrace();
+        String where = stack.length == 0 ? "" : " at " + stack[0].getClassName().substring(stack[0].getClassName().lastIndexOf('.') + 1) + "." + stack[0].getMethodName();
+        return c.getClass().getSimpleName() + where;
+    }
+
+    private static void count(Map<String, Integer> m, String key) {
+        Integer n = m.get(key);
+        m.put(key, Integer.valueOf(n == null ? 1 : n.intValue() + 1));
+    }
+
+    private void noteTime(String id, long millis) {
+        slowest.put(id, Long.valueOf(millis));
+        if (slowest.size() > 5) {
+            String least = null;
+            for (Map.Entry<String, Long> e : slowest.entrySet()) {
+                if (least == null || e.getValue().longValue() < slowest.get(least).longValue()) least = e.getKey();
+            }
+            slowest.remove(least);
+        }
+    }
+
+    private Map<String, Object> slowestSeconds() {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        List<Map.Entry<String, Long>> list = new ArrayList<Map.Entry<String, Long>>(slowest.entrySet());
+        Collections.sort(list, (a, b) -> Long.compare(b.getValue().longValue(), a.getValue().longValue()));
+        for (Map.Entry<String, Long> e : list) out.put(e.getKey(), Double.valueOf(Math.round(e.getValue().longValue() / 100.0) / 10.0));
+        return out;
+    }
+}

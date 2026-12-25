@@ -33,6 +33,7 @@ public final class StageManifest {
     private static volatile String dataFile;
     private static volatile boolean questList, movingStacks;
     private static volatile Map<String, Object> books;
+    private static volatile Map<String, Object> structures;
     private static final Map<String, String> FAILED = new LinkedHashMap<String, String>();
     private static final Set<String> FINISHED = new LinkedHashSet<String>();
     /** Pieces of a stage that failed without failing it (e.g. single icons): count and first reason. */
@@ -61,6 +62,11 @@ public final class StageManifest {
     /** What the books stage wrote: the guide's versions and counts, the other books' under "thaum" and "lexica", and which are "done". */
     public static void books(Map<String, Object> info) {
         books = info;
+    }
+
+    /** What the structures stage wrote: counts, skips and failures. */
+    public static void structures(Map<String, Object> info) {
+        structures = info;
     }
 
     /**
@@ -154,6 +160,7 @@ public final class StageManifest {
             failed,
             finished
         );
+        if (structures != null) root.put("structures", structures);
         File file = new File(path);
         File parent = file.getAbsoluteFile().getParentFile();
         if (parent != null) parent.mkdirs();
@@ -241,7 +248,7 @@ public final class StageManifest {
         root.put("exporterVersion", Tags.VERSION);
         root.put("finishedAt", iso(finishedAt));
 
-        // Paths are relative to the exporter's output folders: records/, icons/, nei-layouts/ and books/.
+        // Paths are relative to the exporter's output folders: records/, icons/, nei-layouts/, books/ and structures/.
         Map<String, Object> outputs = new LinkedHashMap<String, Object>();
         if (done.contains("data")) {
             List<String> files = new ArrayList<String>();
@@ -271,6 +278,7 @@ public final class StageManifest {
             }
             outputs.put("books", files);
         }
+        if (done.contains("structures")) outputs.put("structures", java.util.Collections.singletonList("structures/"));
         root.put("outputs", outputs);
         if (!failed.isEmpty()) root.put("failed", failed);
         if (books != null) root.put("books", books);

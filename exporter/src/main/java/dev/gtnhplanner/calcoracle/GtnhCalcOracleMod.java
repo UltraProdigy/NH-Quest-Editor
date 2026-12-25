@@ -138,6 +138,8 @@ public final class GtnhCalcOracleMod {
      * least one is done, 2 when none is.
      */
     static void exitWithManifest(Stages stages) {
+        // Last, so a structure that hangs the game costs only this stage.
+        if (stages.has(Stages.Stage.STRUCTURES)) exportStructures();
         int done = 0, failed = 0;
         for (String stage : stages.run()) {
             if (StageManifest.hasFailed(stage)) failed++;
@@ -187,6 +189,35 @@ public final class GtnhCalcOracleMod {
                 if (stages.has(stage)) StageManifest.failed(stage.id, "the icon pass could not start: " + t);
             }
             exitWithManifest(stages);
+        }
+    }
+
+    private static final AtomicBoolean STRUCTURES_RAN = new AtomicBoolean(false);
+
+    /** The structures stage: a controller that can't be built is counted and skipped; the stage fails only when none can. */
+    private static void exportStructures() {
+        if (!STRUCTURES_RAN.compareAndSet(false, true)) return;
+        StageManifest.mark("structuresStarted");
+        if (!FMLCommonHandler.instance().getSide().isClient()) {
+            StageManifest.failed(Stages.Stage.STRUCTURES.id, "the structures stage needs the client");
+            return;
+        }
+        java.io.File dir = new java.io.File(System.getProperty("gtnh.oracle.structuresDir", "structures"));
+        try {
+            java.util.Map<String, Object> info = new dev.gtnhplanner.calcoracle.structures.StructureExporter(dir).export();
+            StageManifest.structures(info);
+            StageManifest.mark("structuresFinished");
+            LOG.info("GTNH structures stage wrote {}: {}.", dir, info);
+            Object failed = info.get("failed");
+            if (failed instanceof java.util.Map && !((java.util.Map<?, ?>) failed).isEmpty()) {
+                int n = 0;
+                for (Object v : ((java.util.Map<?, ?>) failed).values()) n += ((Number) v).intValue();
+                StageManifest.partFailed("structures/controllers", n + " controller(s) could not be built; left out, first: " + ((java.util.Map<?, ?>) failed).keySet().iterator().next());
+            }
+            StageManifest.finished(Stages.Stage.STRUCTURES.id);
+        } catch (Throwable t) {
+            StageManifest.mark("structuresFinished");
+            StageManifest.failed(Stages.Stage.STRUCTURES.id, t instanceof dev.gtnhplanner.calcoracle.structures.StructureFiles.Problem ? t.getMessage() : String.valueOf(t));
         }
     }
 
