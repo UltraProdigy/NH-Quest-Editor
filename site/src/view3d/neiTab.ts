@@ -199,13 +199,14 @@ export class StructureTabPage implements StructurePage {
 
   // ---------------------------------------------------------------- layout
 
-  private rows(): { label: string; values: number[]; at: number; set(i: number): void }[] {
+  private rows(): { name: string; value: string | number; values: number[]; at: number; set(i: number): void }[] {
     const s = this.scene;
     if (!s) return [];
     const out = this.controls.map((c) => {
       const v = c.kind === 'tier' ? this.tier : this.set[c.name] ?? 0;
       return {
-        label: `${cap(c.name)}: ${c.kind === 'tier' || v ? v : 'Not set'}`,
+        name: cap(c.name),
+        value: c.kind === 'tier' || v ? v : 'Not set',
         values: c.values,
         at: Math.max(0, c.values.indexOf(v)),
         set: (i: number) => {
@@ -217,7 +218,8 @@ export class StructureTabPage implements StructurePage {
     });
     const layers = s.layers().length;
     out.splice(this.controls.some((c) => c.kind === 'tier') ? 1 : 0, 0, {
-      label: `Layer: ${this.layer || 'All'}`,
+      name: 'Layer',
+      value: this.layer || 'All',
       values: Array.from({ length: layers + 1 }, (_, i) => i),
       at: this.layer,
       set: (i: number) => {
@@ -281,7 +283,9 @@ export class StructureTabPage implements StructurePage {
       guiButton(gfx, row.r, '', Btn.DISABLED);
       const kx = row.r.x + (n > 1 ? Math.round((row.at / (n - 1)) * (row.r.w - 8)) : 0);
       guiButton(gfx, { x: kx, y: row.r.y, w: 8, h: ROW }, '', Btn.NORMAL);
-      const t = row.label;
+      // A long channel name gives way to its value.
+      const tail = `: ${row.value}`;
+      const t = trim(row.name, row.r.w - 4 - stringWidth(tail)) + tail;
       drawString(gfx, t, row.r.x + Math.trunc(row.r.w / 2) - Math.trunc(stringWidth(t) / 2), row.r.y + 2, hover ? 0xffffffa0 : 0xffe0e0e0, true);
     });
     if (l.hatch) guiButton(gfx, l.hatch, 'H', this.hatches || inside(l.hatch, mx, my) ? Btn.HOVER : Btn.NORMAL);
