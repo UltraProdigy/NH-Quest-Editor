@@ -5,6 +5,7 @@ import type { Host } from '../gui/screen.ts';
 import type { BookEdit } from '../edit/bookStore.ts';
 import { bookSession } from '../edit/mode.ts';
 import { loadRaw } from '../edit/raw.ts';
+import { fieldStart } from '../edit/drift.ts';
 import { diffRows, findIn, forField, fromField, lineOf } from '../edit/source.ts';
 
 type At = Pick<BookEdit, 'repo' | 'ref' | 'path'>;
@@ -139,7 +140,7 @@ export class SourceEditor {
     try {
       const base = await loadRaw(this.at.repo, this.at.ref, this.at.path);
       this.base = base;
-      this.area.value = forField(this.edit()?.text ?? base);
+      this.area.value = this.start(base);
       this.wasChanged = this.changed;
     } catch (e) {
       this.error = (e as Error).message;
@@ -150,7 +151,7 @@ export class SourceEditor {
   /** Back from the Edits list, where this page's edit may have been reverted. */
   sync() {
     if (this.base === null || this.timer) return;
-    const want = forField(this.edit()?.text ?? this.base);
+    const want = this.start(this.base);
     if (want === this.area.value) return;
     this.area.value = want;
     this.wasChanged = this.changed;
@@ -163,6 +164,11 @@ export class SourceEditor {
 
   private edit() {
     return bookSession('guide').find({ ...this.at, key: undefined });
+  }
+  private start(base: string) {
+    const e = this.edit(), s = fieldStart(e, e && bookSession('guide').drift.get(e) || null, base);
+    this.area.readOnly = s.locked;
+    return forField(s.text);
   }
   get text() {
     return this.base === null ? null : fromField(this.area.value, this.base);
@@ -196,6 +202,7 @@ export class SourceEditor {
     if (this.base === null) return;
     clearTimeout(this.timer);
     this.area.value = forField(this.base);
+    this.area.readOnly = false;
     void bookSession('guide').revert({ ...this.at, key: undefined });
     this.wasChanged = false;
     this.numbers();

@@ -14,7 +14,7 @@ import { editAt, placeId, placesOf, slotName, whereOf } from '../src/lexica/edit
 import type { GuideEdit, LexicaEdit, ThaumEdit } from '../src/edit/editData.ts';
 import { diffRows, findIn, forField, fromField, guideExportable, lineOf, pageFile } from '../src/edit/source.ts';
 import * as thaum from '../src/thaum/editing.ts';
-import { guideLocate, keepMine, lexicaLocate, rebase, thaumLocate } from '../src/edit/drift.ts';
+import { fieldStart, guideLocate, keepMine, lexicaLocate, rebase, thaumLocate } from '../src/edit/drift.ts';
 import { bookExports, exportsOf } from '../src/edit/exports.ts';
 import { EDIT_BOOKS } from '../src/edit/bookStore.ts';
 import * as lexicaEditing from '../src/lexica/editing.ts';
@@ -520,4 +520,28 @@ test('kept-out texts never export: a forged edit in any book, with or without ed
   assert.deepEqual(await off.exportable(), []);
   const on = new BookSession('lexica', bookStore(mem), async () => lexicaLocate(lexica), async () => 'x.name=Flower\n');
   assert.deepEqual(exportsOf('lexica', lexica, await on.exportable()), [ok]);
+});
+
+test('drift: a guide page changed upstream and edited again keeps upstream\'s other changes', async () => {
+  const { load, files } = drifted();
+  const data: GuideEdit = { v: 1, repo: 'Ex/Guide', ref: '0.2', pages: { 'g:p.md': 'p.md' } };
+  const base = files['Ex/Guide@0.1 p.md'], theirs = files['Ex/Guide@0.2 p.md'];
+  const mem = memoryStore();
+  await bookStore(mem).save('guide', [{ repo: 'Ex/Guide', ref: '0.1', path: 'p.md', base, text: base.replace('one', 'ONE') }]);
+  const s = new BookSession('guide', bookStore(mem), async () => guideLocate(data), load);
+  await s.load();
+  const at = { repo: 'Ex/Guide', ref: '0.2', path: 'p.md' };
+  const e = s.find({ ...at, key: undefined })!, d = s.drift.get(e)!;
+  assert.equal(d.kind, 'changed');
+  const start = fieldStart(e, d, theirs);
+  assert.deepEqual(start, { text: 'ONE\ntwo\nthree\nfour\nfive\nsix\nseven\neight changed\n', locked: false });
+  await s.set({ ...at, base: theirs, text: start.text.replace('two', 'TWO') });
+  assert.equal(s.drift.size, 0);
+  const [only] = exportsOf('guide', data, await s.exportable());
+  assert.equal(only.text, 'ONE\nTWO\nthree\nfour\nfive\nsix\nseven\neight changed\n');
+
+  const clash: BookEdit = { ...e, text: base.replace('eight', 'EIGHT') };
+  assert.deepEqual(fieldStart(clash, d, theirs), { text: clash.text, locked: true });
+  assert.deepEqual(fieldStart(null, null, theirs), { text: theirs, locked: false });
+  assert.deepEqual(fieldStart(only, null, theirs), { text: only.text, locked: false });
 });

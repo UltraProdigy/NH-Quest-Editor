@@ -59,6 +59,13 @@ export function keepMine(e: BookEdit, d: Extract<Drift, { kind: 'changed' }>): B
   return text === false ? null : { ...e, ...d.at, base: d.theirs, text };
 }
 
+/** Where a file's field starts: mine made again on theirs when upstream changed it, mine read-only when that doesn't fit. */
+export function fieldStart(e: BookEdit | null, d: Drift | null, base: string): { text: string; locked: boolean } {
+  if (!e || d?.kind !== 'changed') return { text: e?.text ?? base, locked: false };
+  const merged = keepMine(e, d);
+  return merged ? { text: merged.text, locked: false } : { text: e.text, locked: true };
+}
+
 const langIndex = (files: LangFile[], texts: Iterable<[string, number | undefined]>, skip: (f: LangFile) => boolean) => {
   const out = new Map<string, LangFile[]>();
   for (const [key, i] of texts) {
