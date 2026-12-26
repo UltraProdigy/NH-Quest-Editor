@@ -635,12 +635,13 @@ export class GuideScreen extends Screen {
   }
 
   /** The words above the page: Edit source and Edits, or what can be done with the source open. */
+  /** On narrow screens with the source open, the words to its left go on a second line. */
   private buildStrip(r: Rect, narrow: boolean, z: number) {
-    const s = this.source;
+    const s = this.source, h = narrow && s ? r.rh / 2 : r.rh;
     let left = r.rx, right = r.rx + r.rw;
     /** A word at the left, or with `end` at the right, of what is there. */
     const word = (text: string, press: () => void, end = false, here = false) => {
-      const w = Math.round((stringWidth(text) + 6) * z), at = new Rect(end ? right - w : left, r.ry, w, r.rh);
+      const w = Math.round((stringWidth(text) + 6) * z), at = new Rect(end ? right - w : left, end ? r.ry : r.ry + r.rh - h, w, h);
       if (end) right -= w + 4;
       else left += w + 4;
       this.root.add(new Press(at, (gfx, mx, my) => {
@@ -704,7 +705,7 @@ export class GuideScreen extends Screen {
     let box = new Rect(x0 + margin + Math.floor((W - x0 - margin - right - w) / 2), wide ? 6 : 2, w, H - (wide ? 12 : 4));
     let src: Place | null = null;
     if (this.canEdit && (this.file || this.source)) {
-      const narrow = box.rw < SPLIT, sh = Math.round(EDIT_H * z);
+      const narrow = box.rw < SPLIT, sh = Math.round(EDIT_H * z) * (narrow && this.source ? 2 : 1);
       this.buildStrip(new Rect(box.rx, box.ry, box.rw, sh), narrow, z);
       box = new Rect(box.rx, box.ry + sh + 1, box.rw, box.rh - sh - 1);
       if (this.source && !narrow) {
