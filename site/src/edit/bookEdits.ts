@@ -84,3 +84,5 @@ export async function bookZip(edits: BookEdit[], load = loadRaw) {
 
 /** How the Edits screen names a book's edits: set by the book's reader when it loads. */
 export const describers = new Map<EditBook, () => Promise<(e: BookEdit) => { group: string; part: string }>>();
+/** The edits a book lets into its patches, where it checks them. */
+export const exportFilters = new Map<EditBook, (edits: BookEdit[]) => Promise<BookEdit[]>>();

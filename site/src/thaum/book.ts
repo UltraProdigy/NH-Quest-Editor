@@ -26,6 +26,23 @@ import { tipOf } from './parts.ts';
 import { knownOf, recipePage } from './recipePage.ts';
 import type { ThaumScreen } from './screen.ts';
 import { textPage } from './textPage.ts';
+import { TextEditor } from '../book/textEdit.ts';
+import { addEditsLink, editsRow } from '../screens/bookEdits.ts';
+import { describers, exportFilters } from '../edit/bookEdits.ts';
+import { bookSession, canEditBook } from '../edit/mode.ts';
+import { loadEditData, type ThaumEdit } from '../edit/editData.ts';
+import { exportable, placeId, placesOf, shownOf, slotName, stepsOf, whereOf } from './editing.ts';
+import { loadThaum } from './data.ts';
+
+describers.set('thaumonomicon', async () => {
+  const [data, book] = await Promise.all([loadEditData('thaumonomicon'), loadThaum()]);
+  const places = data ? placesOf(data) : new Map<string, { research: string; slot: string }[]>();
+  return (e) => {
+    const p = places.get(placeId(e))?.[0], entry = p && book.byKey.get(p.research);
+    return entry ? { group: entry.plain, part: slotName(p.slot) } : { group: e.key ?? e.path, part: '' };
+  };
+});
+exportFilters.set('thaumonomicon', async (edits) => exportable(await loadEditData('thaumonomicon'), edits));
 
 /** Text for reading is larger on phones. */
 const PHONE_ZOOM = 1.6;
@@ -34,7 +51,7 @@ const PHONE_ZOOM = 1.6;
 function blocksOf(leaf: Leaf, env: PageEnv): Block[] {
   try {
     if (!leaf.page) return openingPage(env);
-    return leaf.page.t === 'text' ? textPage(leaf.page, env) : recipePage(leaf.page, env);
+    return leaf.page.t === 'text' ? textPage(leaf.page, leaf.number, env) : recipePage(leaf.page, env);
   } catch (e) {
     console.error('Thaumonomicon page:', env.entry.key, leaf.number, e);
     return [text('This page can\'t be shown.', env)];
@@ -63,6 +80,8 @@ export class BookScreen extends Screen {
   /** Whether the tooltip is one of NEI's. */
   private nei = false;
   private turns = new Map<Page, Turn>();
+  private editData: ThaumEdit | null = null;
+  private editor = new TextEditor(this, 'thaumonomicon', INK, '<BR>', () => this.host?.screen === this && this.host.refresh());
 
   constructor(parent: Screen, map: ThaumScreen, book: Book, entry: Entry, page = 0) {
     super(parent);
@@ -72,6 +91,12 @@ export class BookScreen extends Screen {
     this.page = page;
     void Promise.all([loadItemKeys(), loadAspects(book)]).then(invalidate);
     void this.load();
+    if (canEditBook('thaumonomicon')) {
+      void Promise.all([loadEditData('thaumonomicon'), bookSession('thaumonomicon').load()]).then(([d]) => {
+        this.editData = d;
+        if (this.host?.screen === this) this.host.refresh();
+      });
+    }
   }
 
   private async load() {
@@ -106,6 +131,7 @@ export class BookScreen extends Screen {
   private turnTo(i: number | null) {
     if (i === null || !this.leaves[i] || this.leaves[i].number === this.page) return;
     this.page = this.leaves[i].number;
+    this.editor.close();
     this.views = [];
     this.tops.clear();
     this.host.refresh();
@@ -144,7 +170,7 @@ export class BookScreen extends Screen {
         this.close();
         r.pick();
       },
-    })), creditsRow(this, this.credits)];
+    })), ...(this.canEdit ? [editsRow(this, 'thaumonomicon')] : []), creditsRow(this, this.credits)];
   }
   private credits = () => this.map.credits(this.entry);
 
@@ -163,6 +189,30 @@ export class BookScreen extends Screen {
       },
       tip: (e) => tipOf(book, e, entry.tab),
       refresh: () => this.host.refresh(),
+      edit: this.pageEdit(),
+    };
+  }
+
+  // ---------------------------------------------------------------- editing (dev only)
+
+  private get canEdit() {
+    return canEditBook('thaumonomicon') && !!this.editData;
+  }
+  private pageEdit() {
+    if (!this.canEdit) return null;
+    const where = (slot: string) => whereOf(this.editData, this.entry, slot);
+    return {
+      can: (slot: string) => !!where(slot),
+      changed: (slot: string) => !!this.editor.find(where(slot)),
+      say: (slot: string, shown: string | undefined) => {
+        const e = this.editor.find(where(slot));
+        return e && shown !== undefined && e.base !== null ? shownOf(e.text, stepsOf(e.base, shown)) : e?.text ?? shown;
+      },
+      open: (slot: string) => {
+        const w = where(slot);
+        if (w) this.editor.open(slot, slot === 'name' || slot === 'about' ? 0 : Number(slot), w);
+      },
+      editing: this.editor.editing?.slot,
     };
   }
 
@@ -206,10 +256,16 @@ export class BookScreen extends Screen {
         }));
         return;
       }
-      const view = this.root.add(new LeafView(rect(page), leaf, (d) => this.turn(d)));
+      let paint = () => {};
+      const box = this.editor.editing?.leaf === leaf.number ? this.editor.build(page, () => paint()) : page;
+      const view = this.root.add(new LeafView(rect(box), leaf, (d) => this.turn(d)));
       view.setZoom(zoom);
       view.bar = BAR;
-      view.add(new LeafPanel(blocksOf(leaf, this.env(leafWidth(view, pad))), view, useHit, (hit) => this.hover(hit), { pad }));
+      paint = () => {
+        view.children = [];
+        view.add(new LeafPanel(blocksOf(leaf, this.env(leafWidth(view, pad))), view, useHit, (hit) => this.hover(hit), { pad }));
+      };
+      paint();
       view.setScrollY(this.tops.get(leaf) ?? 0);
       this.views.push(view);
       const says = this.pageText(leaf);
@@ -226,6 +282,7 @@ export class BookScreen extends Screen {
       const r = rect(d < 0 ? at.back : at.on);
       this.root.add(new Press(r, (gfx, mx, my) => drawTurn(gfx, r.rx, r.ry, r.rw, r.rh, d > 0, contains(r, mx, my), d > 0 || this.paired), () => this.turn(d)));
     }
+    if (this.canEdit) addEditsLink(this, 'thaumonomicon');
     addMark(this, this.credits);
   }
 
@@ -268,6 +325,11 @@ export class BookScreen extends Screen {
   key(e: KeyboardEvent) {
     if (this.popup || e.ctrlKey || e.metaKey || e.altKey) return super.key(e);
     const k = e.key.toLowerCase();
+    if (this.editor.editing && k === 'escape') {
+      this.editor.close();
+      this.host.refresh();
+      return true;
+    }
     if (this.item && itemKey(this.item, e)) return true;
     if (this.item && k === 'g') {
       if (isThaumonomicon(this.item)) this.close();

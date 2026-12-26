@@ -237,9 +237,9 @@ test('the open book: addresses, history steps, links, a missing chunk and closin
 test('a page of text: the text, or one message, after the research it waits for', async () => {
   const { textPage } = await import('../src/thaum/textPage.ts');
   const env = { width: 150, book, entry: get('ROOT') } as never;
-  assert.equal(textPage({ t: 'text', text: 'One<LINE>Two' }, env).length, 5);
-  assert.equal(textPage({ t: 'text', out: 'unknown' }, env).length, 1);
-  assert.equal(textPage({ t: 'text', out: 'unknown', needs: 'CHILD' }, env).length, 3);
+  assert.equal(textPage({ t: 'text', text: 'One<LINE>Two' }, 1, env).length, 5);
+  assert.equal(textPage({ t: 'text', out: 'unknown' }, 1, env).length, 1);
+  assert.equal(textPage({ t: 'text', out: 'unknown', needs: 'CHILD' }, 1, env).length, 3);
 });
 
 test('opened from NEI or a quest: Back and Escape return there, the cross leads to the map', async () => {

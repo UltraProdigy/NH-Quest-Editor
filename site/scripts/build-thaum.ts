@@ -17,6 +17,7 @@ import { readQuests, show, type ShownIn } from './book-quests.ts';
 import { chunkPages } from './build-guide.ts';
 import { checkWithheld, editName, editText, langFiles, type NameWhere, type Where } from './book-edit-data.ts';
 import type { LangTexts, ThaumEdit } from '../src/edit/editData.ts';
+import { KEPT_OUT, stepsOf } from '../src/thaum/editing.ts';
 import { NeiRecipes, wanted, type BookRecipe } from './thaum-match.ts';
 import { questResearch } from './thaum-quests.ts';
 
@@ -88,8 +89,7 @@ export interface Stats {
   edit: { texts: Record<string, number>; code: Record<string, number>; names: Record<string, number> };
 }
 
-/** Never shown, whatever an export says. */
-export const KEPT_OUT = ['Thaumcraft', 'Automagy', 'TaintedMagic', 'Railcraft', 'ExtraUtilities', 'unknown'];
+export { KEPT_OUT };
 
 /** NEI's recipes from its built data, for the tabs the book's recipes can be in. */
 function neiRecipes(dir: string, book: ThaumJson): NeiRecipes {
@@ -251,6 +251,8 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   const editOf = (t: Text | undefined, at: string) => {
     const e = editText(t, !!textOf(t), files, at);
     if (e) count(e.length === 1 ? stats.edit.code : stats.edit.texts, e.length === 1 ? t!.by! : files[e[1]!].mod);
+    // The editor's preview makes the shown text from an edited value the same way.
+    if (e?.[2] !== undefined && !stepsOf(e[2], t!.text!)) stats.warnings.push(`${at}: shown text isn't its lang value with a tag or blanks filled`);
     return e;
   };
   const research: Record<string, LangTexts> = {};

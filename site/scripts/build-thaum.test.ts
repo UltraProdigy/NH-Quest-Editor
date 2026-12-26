@@ -325,7 +325,11 @@ test('build: edit data only with --edit and only for shown texts; a withheld tex
     name: ['tc.research_name.A', 0], about: ['tc.research_text.A', 0], pages: { 1: ['open.page.A.1', 0, 'Open text.<IMG>x</IMG>'], 2: ['gt.research.page.A'] },
   } } });
   assert.deepEqual(stats.edit, { texts: { Open: 2 }, code: { Open: 1 }, names: { Open: 1 } });
+  assert.deepEqual(stats.warnings, []);
   assert.match(report(stats), /edit\.json .+: 2 texts and 1 names in lang files, 1 texts made in code/);
+  const odd = fixture(join(root, 'odd'), (b) => (setup(b), void Object.assign(b.research[2].pages![0], { raw: 'Other words.' })));
+  writeFileSync(join(odd.src, 'NOTICE.txt'), 'Whose they are.');
+  assert.deepEqual(buildThaum(odd.src, odd.out, odd.neiDir, {}, undefined, true).warnings, ['A#1: shown text isn\'t its lang value with a tag or blanks filled']);
   for (const f of all(out)) if (f !== 'edit.json') assert.doesNotMatch(readFileSync(join(out, f), 'utf8'), /open\.page|tc\.research|gt\.research|src\/main|<IMG>/, f);
   const bad: ((b: ReturnType<typeof made>) => void)[] = [
     (b) => void (b.research[2].pages![3] = { t: 'text', withheld: 'Shut', lang: 'shut.page' } as never),

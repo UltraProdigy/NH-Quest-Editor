@@ -5,6 +5,7 @@ import { drawString, stringWidth } from '../gui/font.ts';
 import { gap, heading, type Block, type Room } from '../book/leaf.ts';
 import { trim } from '../book/parts.ts';
 import type { Turn } from '../book/recipe.ts';
+import type { PageEdit } from '../book/textEdit.ts';
 import { drawIcon, INK } from './art.ts';
 import type { Book, Entry } from './model.ts';
 import type { Body, Page } from './pages.ts';
@@ -28,7 +29,11 @@ export interface PageEnv extends Room {
   refresh: () => void;
   /** The way to the other book's entry on the same item. */
   other?: { title: string; press: () => void } | null;
+  /** In edit mode: the texts that can be changed, by slot ("name", "about", page numbers). */
+  edit?: PageEdit | null;
 }
+
+export const say = (env: PageEnv, slot: string, shown: string | undefined) => (env.edit ? env.edit.say(slot, shown) : shown);
 
 /** An entry to go to, after `before`; one without pages only has its box. */
 export function link(e: Entry, env: PageEnv, before = ''): Block {

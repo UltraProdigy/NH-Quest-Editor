@@ -27,15 +27,12 @@ import { argsOf, entryOf, placeOf, searchBook, type Book, type Category, type En
 import { blocksOf, lieOf, picturesFor, type PageEnv } from './page.ts';
 import { leafAt, leavesOf, type Body, type Leaf, type Page } from './pages.ts';
 import { categoryColumn, foundRows, indexRows, START, type Row } from './rows.ts';
-import { PanelButton } from '../gui/widgets.ts';
-import { highlight } from '../screens/editor/textEditor.ts';
+import { TextEditor } from '../book/textEdit.ts';
 import { addEditsLink, editsRow } from '../screens/bookEdits.ts';
 import { describers } from '../edit/bookEdits.ts';
 import { bookSession, canEditBook } from '../edit/mode.ts';
 import { loadEditData, type LexicaEdit } from '../edit/editData.ts';
-import { loadRaw } from '../edit/raw.ts';
-import { langValue } from '../edit/lang.ts';
-import { editAt, placeId, placesOf, slotName, whereOf, type Where } from './editing.ts';
+import { placeId, placesOf, slotName, whereOf } from './editing.ts';
 
 describers.set('lexica', async () => {
   const [data, book] = await Promise.all([loadEditData('lexica'), loadIndex()]);
@@ -45,17 +42,6 @@ describers.set('lexica', async () => {
     return entry ? { group: entry.plain, part: slotName(p.slot) } : { group: e.key ?? e.path, part: '' };
   };
 });
-
-/** The text being changed on the open page. */
-interface Editing {
-  slot: string;
-  leaf: number;
-  where: Where;
-  /** The value in the lang file at its ref; null until loaded. */
-  base: string | null;
-  error: string;
-  field: PanelTextField;
-}
 
 const NAME = 'Lexica Botania';
 /** Text for reading and rows are larger on phones. */
@@ -109,7 +95,7 @@ export class LexicaScreen extends Screen {
   private held: string | null = null;
   private nei = false;
   private editData: LexicaEdit | null = null;
-  private editing: Editing | null = null;
+  private editor = new TextEditor(this, 'lexica', INK, '<br>', () => this.update());
 
   constructor(parent: Screen | null, args: readonly string[] = [], kept: Kept = { start: false, search: '' }) {
     super(parent);
@@ -382,8 +368,8 @@ export class LexicaScreen extends Screen {
 
   private buildPage(book: Book, entry: Entry, page: Box, bar: Box, phone: boolean) {
     const leaf = this.leaves[this.leaf], top = this.view?.leaf === leaf ? this.view.getScrollY() : 0;
-    const editing = this.editing?.leaf === leaf.number ? this.editing : null;
-    const at = editing ? this.buildEditor(editing, page) : page;
+    let paint = () => {};
+    const at = this.editing?.leaf === leaf.number ? this.editor.build(page, () => paint()) : page;
     const view = this.root.add(new LeafView(rect(at), leaf, (d) => this.turn(d))), zoom = phone ? PAGE_ZOOM : 1;
     view.setZoom(zoom);
     view.bar = BAR;
@@ -402,17 +388,13 @@ export class LexicaScreen extends Screen {
       other: other && { title: other.title, press: () => other.open(this) },
       edit: this.pageEdit(entry),
     };
-    const paint = () => {
+    paint = () => {
       view.children = [];
       view.add(new LeafPanel(ready ? blocksOf(leaf, env) : [], view, (hit, b) => this.use(hit, b), (hit) => this.hover(hit), ready ? lie : {}));
     };
     paint();
     view.setScrollY(top);
     this.view = view;
-    if (editing) editing.field.onChange = (s) => {
-      this.store(editing, s);
-      paint();
-    };
 
     const says = !this.body ? '' : leaf.number ? `Page ${leaf.number} of ${this.body.pages.length}` : `${this.body.pages.length} page${this.body.pages.length === 1 ? '' : 's'}`;
     this.root.add(new Paint(rect(bar), (gfx) => drawString(gfx, says, bar.x + Math.floor((bar.w - stringWidth(says)) / 2), bar.y + Math.floor((bar.h - 8) / 2) + 1, INK.dim)));
@@ -446,56 +428,13 @@ export class LexicaScreen extends Screen {
   }
   private openEdit(slot: string) {
     const where = this.place.entry && whereOf(this.editData, this.place.entry.key, slot);
-    if (!where) return;
-    const field = new PanelTextField(new Rect(0, 0, 0, 0));
-    field.wrap = true;
-    field.displayFormatter = highlight;
-    field.background = false;
-    field.colors = { text: INK.text, watermark: INK.dim };
-    const e: Editing = (this.editing = { slot, leaf: this.leaves[this.leaf].number, where, base: null, error: '', field });
-    this.host.refresh();
-    loadRaw(where.file.repo, where.file.ref, where.file.path).then((text) => {
-      const base = langValue(text, where.key);
-      if (base === null) throw new Error(`${where.key} is not in ${where.file.path} at ${where.file.ref}`);
-      e.base = base;
-      field.setText(bookSession('lexica').find({ repo: where.file.repo, path: where.file.path, key: where.key })?.text ?? base);
-      if (this.editing === e) queueMicrotask(() => {
-        field.focus();
-        field.setSelection(field.text.length, field.text.length);
-      });
-    }, (err: Error) => (e.error = err.message)).finally(() => this.editing === e && this.update());
+    if (where) this.editor.open(slot, this.leaves[this.leaf].number, where);
   }
-  private store(e: Editing, text: string) {
-    if (e.base === null) return;
-    void bookSession('lexica').set(editAt(e.where, e.base, text.replace(/\r?\n/g, '<br>')));
+  private get editing() {
+    return this.editor.editing;
   }
   private closeEdit() {
-    this.editing?.field.unfocus();
-    this.editing = null;
-  }
-  /** The field over the page, and what is left of the page under it. */
-  private buildEditor(e: Editing, page: Box): Box {
-    const h = Math.max(70, Math.floor(page.h * 0.4)), y = page.y + h - 18;
-    if (e.base === null) {
-      addMessage(this.root, new Rect(page.x, page.y, page.w, h - 20), e.error || 'Loading...', e.error ? () => this.openEdit(e.slot) : undefined, INK);
-    } else {
-      const r = (e.field.transform = new Rect(page.x, page.y + 2, page.w - 4, h - 24));
-      this.root.add(new Paint(r, (gfx) => {
-        gfx.fill(r.rx, r.ry, r.rw, r.rh, INK.line);
-        gfx.fill(r.rx + 1, r.ry + 1, r.rw - 2, r.rh - 2, e.field.focused ? 0xc0ffffff : 0x80ffffff);
-      }));
-      this.root.add(e.field);
-    }
-    this.root.add(new PanelButton(new Rect(page.x, y, 60, 16), { text: 'Done', onClick: () => {
-      this.closeEdit();
-      this.host.refresh();
-    } }));
-    this.root.add(new PanelButton(new Rect(page.x + 64, y, 60, 16), { text: 'Revert', active: e.base !== null, onClick: () => {
-      e.field.setText(e.base!);
-      void bookSession('lexica').revert({ repo: e.where.file.repo, path: e.where.file.path, key: e.where.key });
-      this.host.refresh();
-    } }));
-    return { ...page, y: page.y + h, h: page.h - h };
+    this.editor.close();
   }
 
   // ---------------------------------------------------------------- drawing

@@ -11,7 +11,8 @@ import { rawLoader, rawUrl, RawError } from '../src/edit/raw.ts';
 import { langValue, setLangValue } from '../src/edit/lang.ts';
 import { BookSession, bookZip } from '../src/edit/bookEdits.ts';
 import { editAt, placeId, placesOf, slotName, whereOf } from '../src/lexica/editing.ts';
-import type { LexicaEdit } from '../src/edit/editData.ts';
+import type { LexicaEdit, ThaumEdit } from '../src/edit/editData.ts';
+import * as thaum from '../src/thaum/editing.ts';
 
 const edit = (text: string): BookEdit => ({ repo: 'Example/Mod', ref: '1.0.0', path: 'lang/en_US.lang', key: 'a.b', base: 'old', text });
 
@@ -246,4 +247,57 @@ test('lexica edit data: where a slot is written, and every place of a key', () =
   assert.deepEqual(places.get(placeId({ path: 'b.lang', key: 'x.p0' })), [{ entry: 'flower', slot: '1' }, { entry: 'copy', slot: '1' }]);
   assert.equal(places.get(placeId({ path: 'b.lang', key: 'code.made' })), undefined);
   assert.deepEqual([slotName('name'), slotName('3'), slotName('3.top')], ['name', 'page 3', 'page 3, above']);
+});
+
+test('thaumonomicon edit data: slots, copies, code-made texts, and no kept-out text editable or exported', () => {
+  const data: ThaumEdit = {
+    v: 1,
+    files: [
+      { mod: 'ThaumicTinkerer', repo: 'A/TT', path: 't.lang', ref: '2.9' },
+      { mod: 'Thaumcraft', repo: 'A/Thaumcraft', path: 'tc.lang', ref: '4' },
+      { mod: 'Automagy', repo: 'A/Automagy', path: 'am.lang', ref: '1' },
+    ],
+    research: {
+      LAMP: { name: ['tc.research_name.LAMP', 0], about: ['tt.about.LAMP', 0], pages: { '1': ['tt.page.LAMP.1', 0, '%d vis<IMG>x</IMG>'], '2': ['gt.research.page.LAMP'] } },
+      COPY: { name: ['tc.research_name.COPY', 0] },
+      SHUT: { name: ['tc.research_name.SHUT', 1], about: ['am.about', 2], pages: { '1': ['tc.research_page.SHUT.1', 1] } },
+    },
+  };
+  const tt = data.files[0];
+  assert.deepEqual(thaum.whereOf(data, { key: 'LAMP' }, '1'), { file: tt, key: 'tt.page.LAMP.1' });
+  assert.deepEqual(thaum.whereOf(data, { key: 'COPY', from: 'LAMP' }, 'about'), { file: tt, key: 'tt.about.LAMP' });
+  assert.deepEqual(thaum.whereOf(data, { key: 'COPY', from: 'LAMP' }, 'name'), { file: tt, key: 'tc.research_name.COPY' });
+  assert.equal(thaum.whereOf(data, { key: 'LAMP' }, '2'), null);
+  assert.equal(thaum.whereOf(data, { key: 'LAMP' }, '3'), null);
+  for (const slot of ['name', 'about', '1']) assert.equal(thaum.whereOf(data, { key: 'SHUT' }, slot), null, slot);
+  assert.equal(thaum.whereOf(null, { key: 'LAMP' }, 'name'), null);
+
+  const places = thaum.placesOf(data);
+  assert.deepEqual([...places.values()].flat().map((p) => `${p.research} ${p.slot}`).sort(), ['COPY name', 'LAMP 1', 'LAMP about', 'LAMP name']);
+  assert.ok([...places.keys()].every((k) => k.startsWith('A/TT\0')));
+  assert.deepEqual([thaum.slotName('name'), thaum.slotName('about'), thaum.slotName('4')], ['name', 'subtitle', 'page 4']);
+
+  const at = (repo: string, ref: string, path: string, key: string): BookEdit => ({ repo, ref, path, key, base: 'old', text: 'new' });
+  const ok = at('A/TT', '2.9', 't.lang', 'tt.page.LAMP.1');
+  const out = [
+    at('A/Thaumcraft', '4', 'tc.lang', 'tc.research_name.SHUT'), at('A/Thaumcraft', '4', 'tc.lang', 'tc.research_page.SHUT.1'), at('A/Automagy', '1', 'am.lang', 'am.about'),
+    at('A/TT', '2.9', 't.lang', 'gt.research.page.LAMP'), at('A/TT', '2.8', 't.lang', 'tt.page.LAMP.1'), at('A/TT', '2.9', 't.lang', 'tc.research_page.SHUT.1'),
+    { ...ok, key: undefined },
+  ];
+  assert.deepEqual(thaum.exportable(data, [...out, ok]), [ok]);
+  assert.deepEqual(thaum.exportable(null, [ok]), []);
+  assert.deepEqual(thaum.editAt(thaum.whereOf(data, { key: 'LAMP' }, 'about')!, 'a', 'b'), { repo: 'A/TT', ref: '2.9', path: 't.lang', key: 'tt.about.LAMP', base: 'a', text: 'b' });
+});
+
+test('thaumonomicon preview: an edited value shown the way the game made the old one', () => {
+  const steps = thaum.stepsOf('Holds %d vis, %d%% more.<BR>Done', '[TT]Holds 100 vis, 20% more.<BR>Done')!;
+  assert.deepEqual(steps, { pictures: false, before: '[TT]', fills: ['100', '20', '%'] });
+  assert.equal(thaum.shownOf('Now holds %d vis and %d%%!', steps), '[TT]Now holds 100 vis and 20%!');
+  assert.equal(thaum.shownOf('One %d, two %d, three %d', { pictures: false, before: '', fills: ['1'] }), 'One 1, two %d, three %d');
+  const pics = thaum.stepsOf('Text.<IMG>pic</IMG>', 'Text.')!;
+  assert.equal(pics.pictures, true);
+  assert.equal(thaum.shownOf('New.<IMG>pic</IMG> more', pics), 'New. more');
+  assert.deepEqual(thaum.stepsOf('Same', 'Same'), { pictures: false, before: '', fills: [] });
+  assert.equal(thaum.stepsOf('The secret of Mana', '[FM] The secret of mana'), null);
+  assert.equal(thaum.shownOf('As written', null), 'As written');
 });

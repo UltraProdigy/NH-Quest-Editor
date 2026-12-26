@@ -8,6 +8,7 @@ import { handlerList } from '../nei/data.ts';
 import { drawSheet, type Sheet } from '../book/grow.ts';
 import { button, gap, heading, text, type Block, type Lie, type Room } from '../book/leaf.ts';
 import { stackRow, whatOf } from '../book/stacks.ts';
+import { editable, type PageEdit } from '../book/textEdit.ts';
 import { iconKey } from '../book/icons.ts';
 import type { Turn } from '../book/recipe.ts';
 import { drawEntry, drawMark, iconOf, INK, KIND_COLOR, own, ownUrl, pageUrl } from './art.ts';
@@ -35,15 +36,6 @@ export interface PageEnv extends Room {
   /** In edit mode: the texts that can be changed, by slot ("name", "tagline", "3", "3.top"). */
   edit?: PageEdit | null;
 }
-export interface PageEdit {
-  can(slot: string): boolean;
-  changed(slot: string): boolean;
-  open(slot: string): void;
-  /** The text as edited. */
-  say(slot: string, shown: string | undefined): string | undefined;
-  /** The slot being typed in. */
-  editing?: string;
-}
 
 /** Items listed before the rest waits for a click. */
 const LISTED = 8;
@@ -51,28 +43,6 @@ const NAME_X = 28;
 /** A text of the book, in colours that can be read on its paper. */
 const written = (s: string) => INK.words!(paperText(s));
 const say = (env: PageEnv, slot: string, shown: string | undefined) => (env.edit ? env.edit.say(slot, shown) : shown);
-
-/** A text that can be changed: framed, and a press opens it. */
-function editable(b: Block, slot: string, env: PageEnv): Block {
-  const ed = env.edit;
-  if (!ed?.can(slot)) return b;
-  return {
-    h: b.h + 2,
-    draw(gfx, mx, my) {
-      gfx.push();
-      gfx.translate(0, 1);
-      b.draw(gfx, mx, my - 1);
-      gfx.pop();
-      const on = ed.editing === slot || (my >= 0 && my < b.h + 2 && mx >= -3 && mx < env.width + 3);
-      const c = ed.changed(slot) ? env.accent : on ? INK.dim : INK.line, w = env.width + 6, h = b.h + 2;
-      gfx.fill(-3, 0, w, 1, c);
-      gfx.fill(-3, h - 1, w, 1, c);
-      gfx.fill(-3, 0, 1, h, c);
-      gfx.fill(w - 4, 0, 1, h, c);
-    },
-    at: (mx, my) => b.at?.(mx, my - 1) ?? { press: () => ed.open(slot), tip: ['Edit'] },
-  };
-}
 
 function head(env: PageEnv): Block {
   const { book, entry: e, width, accent } = env;

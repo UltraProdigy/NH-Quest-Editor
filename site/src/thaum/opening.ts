@@ -5,9 +5,10 @@ import { splitString } from '../gui/text.ts';
 import { itemsReady } from '../itemKeys.ts';
 import { drawPicture } from '../book/draw.ts';
 import { iconKey } from '../book/icons.ts';
-import { button, gap, heading, text, type Block } from '../book/leaf.ts';
+import { button, column, gap, heading, text, type Block } from '../book/leaf.ts';
+import { editable } from '../book/textEdit.ts';
 import { drawEntry, INK } from './art.ts';
-import { aspectRows, link, type PageEnv } from './leaf.ts';
+import { aspectRows, link, say, type PageEnv } from './leaf.ts';
 import type { Entry } from './model.ts';
 import { childrenOf, entriesAt, piecesOf } from './pages.ts';
 import { MARKS } from './pictures.ts';
@@ -19,7 +20,7 @@ const NAME_X = 34;
 
 function head(env: PageEnv): Block {
   const { book, entry: e } = env;
-  const name = splitString(INK.words!(e.name), env.width - NAME_X, true);
+  const name = splitString(INK.words!(say(env, 'name', e.name) ?? ''), env.width - NAME_X, true);
   const tab = splitString(book.tabs[e.tab].name, env.width - NAME_X, true);
   const h = Math.max(32, (name.length + tab.length) * 10 + 8);
   const icon = itemOf(e), item = () => (icon && itemsReady ? iconKey(icon, e.plain) : null);
@@ -52,8 +53,9 @@ function links(name: string, list: Entry[], env: PageEnv): Block[] {
 
 export function openingPage(env: PageEnv): Block[] {
   const { book, entry: e, body } = env;
-  const out: Block[] = [head(env), gap(4)];
-  if (e.about) out.push(...piecesOf(e.about).flatMap((p) => ('text' in p ? [text(`§o${INK.words!(p.text)}`, env, INK.dim)] : [])), gap(6));
+  const out: Block[] = [editable(head(env), 'name', env), gap(4)];
+  const about = say(env, 'about', e.about);
+  if (about) out.push(editable(column(piecesOf(about).flatMap((p) => ('text' in p ? [text(`§o${INK.words!(p.text)}`, env, INK.dim)] : []))), 'about', env), gap(6));
   const from = e.from ? book.byKey.get(e.from) : undefined;
   if (from) out.push(link(from, env, 'Copied from'), gap(4));
   if (body?.words) out.push(text(body.words, env), gap(6));

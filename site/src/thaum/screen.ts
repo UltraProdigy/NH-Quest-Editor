@@ -15,6 +15,9 @@ import { addMessage, Paint, Press, tipScale, trim } from '../book/parts.ts';
 import { plainName } from '../book/words.ts';
 import { dataUrl } from '../gui/assets.ts';
 import { BookScreen } from './book.ts';
+import { addEditsLink, editsRow } from '../screens/bookEdits.ts';
+import { bookSession, canEditBook } from '../edit/mode.ts';
+import { loadEditData } from '../edit/editData.ts';
 import { creditsOf } from './credits.ts';
 import { loadThaum, thaum } from './data.ts';
 import { argsOf, entryAt, placeOf, searchBook, type Book, type Entry, type Tab } from './model.ts';
@@ -315,7 +318,20 @@ export class ThaumScreen extends Screen {
 
   /** For the phone's side menu: the tabs, and the credits. */
   menuRows(): MenuRow[] {
-    return [...this.tabRows(), creditsRow(this, () => this.credits())];
+    return [...this.tabRows(), ...(this.canEdit() ? [editsRow(this, 'thaumonomicon')] : []), creditsRow(this, () => this.credits())];
+  }
+  /** Dev only: whether the build has edit data, once it has loaded. */
+  private editData: boolean | null = null;
+  private canEdit() {
+    if (!canEditBook('thaumonomicon')) return false;
+    if (this.editData === null) {
+      this.editData = false;
+      void Promise.all([loadEditData('thaumonomicon'), bookSession('thaumonomicon').load()]).then(([d]) => {
+        this.editData = !!d;
+        if (d && this.host?.screen === this) this.host.refresh();
+      });
+    }
+    return this.editData;
   }
   /** Those of an open entry first. */
   credits(entry: Entry | null = null) {
@@ -332,6 +348,7 @@ export class ThaumScreen extends Screen {
 
   build() {
     this.buildMap();
+    if (this.canEdit()) addEditsLink(this, 'thaumonomicon');
     addMark(this, () => this.credits());
   }
   private buildMap() {
