@@ -100,13 +100,16 @@ test('quests are found by short id, with the lines they are in', () => {
   assert.deepEqual(index.get('BBB'), { name: 'Second', lines: ['Tips'] });
 });
 
-test('nei.gtnh.app opens the questbook at NEI', () => {
+test('nei.gtnh.app and the books\' hosts open the questbook at their page', () => {
   const to = (u: string) => hostRedirect(new URL(u));
   assert.equal(to('https://nei.gtnh.app/'), 'https://questbook.gtnh.app/nei');
   assert.equal(to('https://nei.gtnh.app/?v=2.9.3'), 'https://questbook.gtnh.app/nei?v=2.9.3');
   assert.equal(to('https://dev.nei.gtnh.app/recipe/minecraft:stick@0'), 'https://dev.questbook.gtnh.app/recipe/minecraft:stick@0');
-  assert.equal(to('https://questbook.gtnh.app/'), null);
-  assert.equal(to('https://dev.questbook.gtnh.app/nei'), null);
+  assert.equal(to('https://nei.gtnh.app/old/page'), 'https://questbook.gtnh.app/nei/old/page');
+  assert.equal(to('https://lexica.gtnh.app/basics'), 'https://questbook.gtnh.app/lexica/basics');
+  for (const u of ['https://questbook.gtnh.app/', 'https://dev.questbook.gtnh.app/nei', 'https://data.gtnh.app/x', 'https://nh-quest-editor-dev.x.workers.dev/', 'http://localhost:5173/']) {
+    assert.equal(to(u), null, u);
+  }
 });
 
 test('multiblock tabs: pages from the structures, book pages lead to their controller\'s tab', async () => {

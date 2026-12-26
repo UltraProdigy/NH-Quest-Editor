@@ -10,7 +10,7 @@
   "main": "worker/index.ts",
   "workers_dev": false,
   "preview_urls": false,
-  // The home page is a file, but nei.gtnh.app's must reach the script to be redirected.
+  // The home page is a file, but that of nei.gtnh.app and the books' hosts must reach the script to be redirected.
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/"] },
   // Browser Rendering, for the recipe pictures.
   "browser": { "binding": "BROWSER" },

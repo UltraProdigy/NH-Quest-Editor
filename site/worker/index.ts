@@ -1,5 +1,5 @@
 // The site's Worker. Files (dist/) are served by Cloudflare without running this; it gets the rest:
-// - nei.gtnh.app, which sends people to the questbook's NEI item list (or the same page there);
+// - nei.gtnh.app and the books' hosts (src/routes.ts HOSTS), which send people to the same page under the questbook's;
 // - the site's pages (/quest/<id>, /compare, ...; src/routes.ts), which are all index.html;
 // - recipe and quest pages (/recipe/<item>/<handler>/<page>, /usage/..., /quest/<id>) get it with
 //   Open Graph tags: the name, the NEI tab or quest line, and a picture of the window;
@@ -61,8 +61,13 @@ export default {
 
 async function respond(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
-  const moved = hostRedirect(url);
-  if (moved) return Response.redirect(moved, 302);
+  // Pictures already posted keep loading where they were made.
+  const moved = url.pathname === '/preview.png' ? null : hostRedirect(url);
+  if (moved) {
+    // Browsers keep a 301 for a day only, so it can still be changed; dev's are never kept.
+    const dev = isDevHost(url.hostname);
+    return new Response(null, { status: dev ? 302 : 301, headers: { location: moved, ...(dev ? {} : { 'cache-control': 'max-age=86400' }) } });
+  }
   if (request.method === 'GET' || request.method === 'HEAD') {
     if (url.pathname === '/preview.png') return previewImage(request, url, env, ctx);
     const p = previewParams(url);

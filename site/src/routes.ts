@@ -47,8 +47,10 @@ export const ROUTES = {
 /** A page's name, as in the site's routes ("#/quest/<id>"). "/" is the questbook's map, '' here. */
 export type Page = keyof typeof ROUTES;
 
-/** Other host names (dev.<name>. too) that only send people on, and the page their "/" opens. */
-export const HOSTS: readonly { from: string; to: string; home: Page }[] = [{ from: 'nei', to: 'questbook', home: 'nei' }];
+/** The site's own host name; the hosts below (dev.<name>. too) only send people to it. */
+export const MAIN_HOST = 'questbook';
+/** Each other host name and the page its addresses go under: <name>.gtnh.app/<path> -> questbook.gtnh.app/<page>/<path>. */
+export const HOSTS: Readonly<Record<string, Page>> = { nei: 'nei', guide: 'guide', thaumonomicon: 'thaumonomicon', lexica: 'lexica' };
 
 /** decodeURIComponent, leaving what isn't valid as it is. */
 export function safeDecode(s: string) {
@@ -97,14 +99,18 @@ export function pathOf(page: string, args: readonly string[] = [], table: RouteT
   return '/' + [...split(def), ...args.map(pathPart)].join('/');
 }
 
-/** Where a host that only sends people on sends this address, or null for any other host. */
-export function hostRedirect(url: URL, hosts = HOSTS, table: RouteTable = ROUTES): string | null {
-  for (const h of hosts) {
-    const m = new RegExp(`^(dev\\.)?${h.from}\\.(.*)$`).exec(url.hostname);
-    if (!m) continue;
-    const to = new URL(url.pathname === '/' ? pathOf(h.home, [], table) : url.pathname, `https://${m[1] ?? ''}${h.to}.${m[2]}`);
-    to.search = url.search;
-    return to.href;
-  }
-  return null;
+/**
+ * Where a host that only sends people on sends this address, or null for any other host. A path that already is
+ * a page of that host's tab (nei.gtnh.app/recipe/...) is kept as it is.
+ */
+export function hostRedirect(url: URL, hosts: Readonly<Record<string, string>> = HOSTS, table: RouteTable = ROUTES, main = MAIN_HOST): string | null {
+  const m = /^(dev\.)?([^.]+)\.(.+)$/.exec(url.hostname);
+  if (!m || !Object.hasOwn(hosts, m[2]) || m[2] === main) return null;
+  const page = hosts[m[2]], tab = Object.hasOwn(table, page) ? table[page].book : null, at = matchPath(url.pathname, table);
+  const own = !!at?.page && tab !== null && table[at.page].book === tab;
+  const path = own ? url.pathname : pathOf(page, [], table) + (url.pathname === '/' ? '' : url.pathname);
+  const to = new URL(`https://${m[1] ?? ''}${main}.${m[3]}`);
+  to.pathname = path;
+  to.search = url.search;
+  return to.href;
 }

@@ -184,10 +184,10 @@ test('moving pages is a change to the table', () => {
   for (const path of [`/recipe/${ITEM}`, `/items/recipe/${ITEM}`]) assert.deepEqual(matchPath(path, moved), { page: 'recipe', args: [ITEM] });
   for (const path of ['/nei', '/items']) assert.deepEqual(matchPath(path, moved), { page: 'nei', args: [] });
 
-  const hosts = [{ from: 'nei', to: 'www', home: 'nei' as const }, { from: 'questbook', to: 'www', home: 'nei' as const }];
-  const to = (u: string) => hostRedirect(new URL(u), hosts, moved);
+  const to = (u: string) => hostRedirect(new URL(u), { nei: 'nei', items: 'nei' }, moved, 'www');
   assert.equal(to('https://nei.gtnh.app/?v=2.9.3'), 'https://www.gtnh.app/items?v=2.9.3');
-  assert.equal(to('https://dev.questbook.gtnh.app/quest/a%2Bb'), 'https://dev.www.gtnh.app/quest/a%2Bb');
+  assert.equal(to('https://dev.items.gtnh.app/a%2Bb'), 'https://dev.www.gtnh.app/items/a%2Bb');
+  assert.equal(to('https://items.gtnh.app/items/recipe/x'), 'https://www.gtnh.app/items/recipe/x');
   assert.equal(to('https://www.gtnh.app/'), null);
 });
 
@@ -202,4 +202,42 @@ test('a tab shows only when its version has data for it', () => {
   assert.deepEqual(booksWithData(), ['questbook', 'nei']);
   assert.deepEqual(booksWithData([]), ['questbook', 'nei']);
   assert.deepEqual(booksWithData(['lexica', 'guide', 'nope']), ['questbook', 'nei', 'guide', 'lexica']);
+});
+
+test('the Worker sends nei.gtnh.app and the books\' hosts on to their page on the questbook, files and pictures staying put', async () => {
+  const env = {
+    ASSETS: {
+      fetch: async (r: Request | URL) => (new URL(r instanceof Request ? r.url : r).pathname === '/'
+        ? new Response('<html><head></head></html>', { headers: { 'content-type': 'text/html' } }) : new Response('', { status: 404 })),
+    },
+    DATA: { get: async () => null, head: async () => null }, BROWSER: {},
+  };
+  const get = (url: string) => worker.fetch(new Request(url), env, { waitUntil() {}, passThroughOnException() {} });
+  const cases: [string, string][] = [
+    ['https://nei.gtnh.app/', 'https://questbook.gtnh.app/nei'],
+    ['https://nei.gtnh.app/?v=2.9.3', 'https://questbook.gtnh.app/nei?v=2.9.3'],
+    [`https://nei.gtnh.app/recipe/${ITEM}/x/2?v=2.9.3`, `https://questbook.gtnh.app/recipe/${ITEM}/x/2?v=2.9.3`],
+    ['https://nei.gtnh.app/nei', 'https://questbook.gtnh.app/nei'],
+    ['https://guide.gtnh.app/', 'https://questbook.gtnh.app/guide'],
+    ['https://guide.gtnh.app/gregtech/multiblocks/vacuum_freezer?v=2.9.3', 'https://questbook.gtnh.app/guide/gregtech/multiblocks/vacuum_freezer?v=2.9.3'],
+    ['https://guide.gtnh.app/guide/gregtech/x', 'https://questbook.gtnh.app/guide/gregtech/x'],
+    ['https://thaumonomicon.gtnh.app/TB/The%20One%20Ring/2', 'https://questbook.gtnh.app/thaumonomicon/TB/The%20One%20Ring/2'],
+    ['https://lexica.gtnh.app/basics/pureDaisy/1?q=a%26b', 'https://questbook.gtnh.app/lexica/basics/pureDaisy/1?q=a%26b'],
+  ];
+  for (const [from, to] of cases) {
+    const r = await get(from);
+    assert.equal(r.status, 301, from);
+    assert.equal(r.headers.get('location'), to, from);
+    assert.equal(r.headers.get('cache-control'), 'max-age=86400', from);
+  }
+  const dev = await get('https://dev.guide.gtnh.app/gregtech/x');
+  assert.deepEqual([dev.status, dev.headers.get('location'), dev.headers.get('cache-control')], [302, 'https://dev.questbook.gtnh.app/guide/gregtech/x', null]);
+  assert.equal((await get('https://dev.nei.gtnh.app/')).headers.get('location'), 'https://dev.questbook.gtnh.app/nei');
+  for (const url of ['https://questbook.gtnh.app/nei', 'https://dev.questbook.gtnh.app/guide/gregtech/x', 'https://questbook.gtnh.app/']) {
+    assert.equal((await get(url)).status, 200, url);
+  }
+  (globalThis as { caches?: unknown }).caches ??= { default: { match: async () => undefined, put: async () => {} } };
+  const pic = await get('https://nei.gtnh.app/preview.png?recipe=x');
+  assert.notEqual(pic.status, 301);
+  assert.equal(pic.headers.get('location'), null);
 });
