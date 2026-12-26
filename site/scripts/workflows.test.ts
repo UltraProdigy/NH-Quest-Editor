@@ -141,6 +141,15 @@ test('master checks, builds, rebuilds and caches as it always did', () => {
   }
 });
 
+test('the books\' edit data is built on dev only, and not for saved versions', () => {
+  for (const name of ['Build guide data', 'Build Thaumonomicon data', 'Build Lexica Botania data']) {
+    const s = step('build-site.yml', name), edit = key(s, 'EDIT').replace(/^\$\{\{ | \}\}$/g, '');
+    assert.deepEqual([evaluate(edit, { github: { ref: DEV } }), evaluate(edit, { github: { ref: MASTER } })], ['--edit', ''], name);
+    assert.match(s, / \$EDIT --summary$/m, name);
+  }
+  assert.doesNotMatch(readFileSync(new URL('build-saved.sh', import.meta.url), 'utf8'), /--edit|EDIT/);
+});
+
 test('saved versions get a fixed time before anything of theirs is built, latest its own', () => {
   const saved = readFileSync(new URL('build-saved.sh', import.meta.url), 'utf8');
   const set = saved.search(/GENERATED_AT=\$\(git .* --format=%cI\)\n +export GENERATED_AT\n/);
