@@ -9,17 +9,19 @@ const memory = () => {
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
 };
 
-test('the fullscreen choice is kept and read back', () => {
+test('fullscreen is on until turned off, and the choice is kept and read back', () => {
   const s = memory();
+  assert.equal(loadFull(s), true);
+  saveFull(false, s);
   assert.equal(loadFull(s), false);
   saveFull(true, s);
   assert.equal(loadFull(s), true);
   saveFull(false, s);
   assert.equal(loadFull(s), false);
-  // No storage, or storage that throws: off, and saving does nothing.
-  assert.equal(loadFull(null), false);
+  // No storage, or storage that throws: on, and saving does nothing.
+  assert.equal(loadFull(null), true);
   const broken = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
-  assert.equal(loadFull(broken), false);
+  assert.equal(loadFull(broken), true);
   assert.doesNotThrow(() => saveFull(true, broken));
 });
 

@@ -1,5 +1,5 @@
 // The site's fullscreen item list (the bookmarks button on the item list toggles it): the item panel
-// takes the whole screen in place of the inventory and the bookmarks. Kept in this browser.
+// takes the whole screen in place of the inventory and the bookmarks. On until turned off; kept in this browser.
 
 import type { Rect } from './draw.ts';
 
@@ -21,9 +21,9 @@ const storage = (): Store | null => {
 
 export function loadFull(s: Store | null = storage()): boolean {
   try {
-    return s?.getItem(KEY) === '1';
+    return (s?.getItem(KEY) ?? '1') === '1';
   } catch {
-    return false;
+    return true;
   }
 }
 
