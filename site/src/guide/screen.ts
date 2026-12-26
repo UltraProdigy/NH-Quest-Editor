@@ -16,7 +16,8 @@ import { bookmarkHotkeys } from '../nei/itemPanel.ts';
 import { openLookup } from '../nei/recipeScreen.ts';
 import { addMark, creditsRow } from '../book/credits.ts';
 import { Press } from '../book/parts.ts';
-import { describers, exportFilters } from '../edit/bookEdits.ts';
+import { describers, exportFilters, locators, openers } from '../edit/bookEdits.ts';
+import { guideLocate, keepMine } from '../edit/drift.ts';
 import { bookSession, canEditBook } from '../edit/mode.ts';
 import { loadEditData, type GuideEdit } from '../edit/editData.ts';
 import { guideExportable, pageFile } from '../edit/source.ts';
@@ -39,6 +40,11 @@ describers.set('guide', async () => {
     const p = g.byId.get(ids.get(e.path) ?? '');
     return { group: p ? titleOf(p) : e.path, part: '' };
   };
+});
+locators.set('guide', async () => ((d) => d && guideLocate(d))(await loadEditData('guide')));
+openers.set('guide', async (from, e) => {
+  const data = await loadEditData('guide'), page = data && Object.keys(data.pages).find((id) => data.pages[id] === e.path);
+  if (page) openPage(from, { page });
 });
 exportFilters.set('guide', async (edits) => guideExportable(await loadEditData('guide'), edits));
 
@@ -657,10 +663,17 @@ export class GuideScreen extends Screen {
       this.source?.save();
       this.host.show(new BookEditsScreen(this, 'guide'));
     }, true);
+    const session = bookSession('guide'), mine = this.file && session.find({ ...this.file, key: undefined }), flag = mine && session.flag(mine);
     if (!s) {
       if (this.file) word('Edit source', () => this.openSource(), true);
+      if (flag?.kind === 'changed') word('§cChanged upstream', () => this.openSource(), true);
       return;
     }
+    if (flag?.kind === 'changed' && keepMine(mine!, flag)) word('Keep mine', () => {
+      session.keep(mine!);
+      s.sync();
+      this.host.refresh();
+    }, true);
     word('Done', () => this.closeSource(), true);
     if (s.changed) word('Revert', () => {
       s.revert();

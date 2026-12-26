@@ -14,6 +14,7 @@ import { editAt, placeId, placesOf, slotName, whereOf } from '../src/lexica/edit
 import type { GuideEdit, LexicaEdit, ThaumEdit } from '../src/edit/editData.ts';
 import { diffRows, findIn, forField, fromField, guideExportable, lineOf, pageFile } from '../src/edit/source.ts';
 import * as thaum from '../src/thaum/editing.ts';
+import { guideLocate, keepMine, lexicaLocate, rebase, thaumLocate } from '../src/edit/drift.ts';
 
 const edit = (text: string): BookEdit => ({ repo: 'Example/Mod', ref: '1.0.0', path: 'lang/en_US.lang', key: 'a.b', base: 'old', text });
 
@@ -358,4 +359,132 @@ test('guide edits: pages at the tag only, exported as changed files and one patc
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---------------------------------------------------------------- drift: saved edits against a newer export
+
+const drifted = () => {
+  const files: Record<string, string> = {
+    'Ex/Mod@1.0 lang/en_US.lang': 'a=A\nb=B\nc=C\nd=D\n',
+    'Ex/Mod@1.1 lang/en_US.lang': 'a=A\nb=B upstream\nd=D2\n',
+    'Ex/Guide@0.1 p.md': 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n',
+    'Ex/Guide@0.2 p.md': 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight changed\n',
+    'Ex/Guide@0.2 q.md': 'same\n',
+  };
+  const asked: string[] = [];
+  const load = async (repo: string, ref: string, path: string) => {
+    asked.push(`${repo}@${ref} ${path}`);
+    const f = files[`${repo}@${ref} ${path}`];
+    if (f === undefined) throw new RawError('missing', `${path} not found`);
+    return f;
+  };
+  const lexica: LexicaEdit = { v: 1, files: [{ mod: 'Mod', repo: 'Ex/Mod', path: 'lang/en_US.lang', ref: '1.1' }],
+    entries: { e: { name: ['a', 0], tagline: ['b', 0], pages: { '1': ['c', 0], '2': ['d', 0] } } } };
+  return { files, asked, load, lexica };
+};
+const lang = (key: string, base: string, text: string, ref = '1.0'): BookEdit => ({ repo: 'Ex/Mod', ref, path: 'lang/en_US.lang', key, base, text });
+
+test('drift: an edit whose text upstream left alone carries over to the new tag', async () => {
+  const { load, lexica, asked } = drifted();
+  const r = await rebase([lang('a', 'A', 'A mine')], lexicaLocate(lexica), load);
+  assert.deepEqual(r.edits, [lang('a', 'A', 'A mine', '1.1')]);
+  assert.equal(r.drift.size, 0);
+  assert.ok(r.moved);
+  assert.deepEqual(asked, ['Ex/Mod@1.1 lang/en_US.lang']);
+  const still = await rebase([lang('a', 'A', 'A mine', '1.1')], lexicaLocate(lexica), load);
+  assert.ok(!still.moved);
+  assert.equal(asked.length, 1);
+});
+
+test('drift: a text changed upstream is flagged with theirs, a gone key or file is flagged and kept', async () => {
+  const { load, lexica } = drifted();
+  const changed = lang('b', 'B', 'B mine'), keyGone = lang('c', 'C', 'C mine'), notInData = lang('zz', 'Z', 'Z mine');
+  const same = lang('d', 'D', 'D2');
+  const r = await rebase([changed, keyGone, notInData, same], lexicaLocate(lexica), load);
+  assert.deepEqual(r.edits, [changed, keyGone, notInData]);
+  assert.deepEqual(r.drift.get(changed), { kind: 'changed', at: { repo: 'Ex/Mod', ref: '1.1', path: 'lang/en_US.lang' }, theirs: 'B upstream' });
+  assert.deepEqual(r.drift.get(keyGone), { kind: 'gone', why: 'Key gone' });
+  assert.deepEqual(r.drift.get(notInData), { kind: 'gone', why: 'Key gone' });
+  const offline = await rebase([changed], lexicaLocate(lexica), async () => { throw new RawError('offline', 'Could not reach GitHub'); });
+  assert.deepEqual(offline.drift.get(changed), { kind: 'unchecked', why: 'Could not reach GitHub' });
+});
+
+test('drift: guide files carry over, flag, merge mine onto theirs, or are gone', async () => {
+  const { load } = drifted();
+  const data: GuideEdit = { v: 1, repo: 'Ex/Guide', ref: '0.2', pages: { 'g:p.md': 'p.md', 'g:q.md': 'q.md' } };
+  const base = 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n';
+  const mine: BookEdit = { repo: 'Ex/Guide', ref: '0.1', path: 'p.md', base, text: base.replace('one', 'ONE') };
+  const gone: BookEdit = { ...mine, path: 'old.md' };
+  const r = await rebase([mine, gone], guideLocate(data), load);
+  const d = r.drift.get(mine)!;
+  assert.equal(d.kind, 'changed');
+  assert.equal(r.drift.get(gone)!.kind, 'gone');
+  const kept = keepMine(mine, d as Extract<typeof d, { kind: 'changed' }>)!;
+  assert.equal(kept.ref, '0.2');
+  assert.equal(kept.text, 'ONE\ntwo\nthree\nfour\nfive\nsix\nseven\neight changed\n');
+  const clash = { ...mine, text: base.replace('eight', 'EIGHT') };
+  assert.equal(keepMine(clash, d as Extract<typeof d, { kind: 'changed' }>), null);
+});
+
+test('drift: thaumonomicon keys of a kept-out mod count as gone', async () => {
+  const data: ThaumEdit = { v: 1, files: [{ mod: 'Thaumcraft', repo: 'Ex/Mod', path: 'lang/en_US.lang', ref: '1.1' }], research: { R: { pages: { '1': ['a', 0] } } } };
+  const { load } = drifted();
+  const e = lang('a', 'A', 'A mine');
+  assert.equal(thaumLocate(data, thaum.KEPT_OUT)(e), null);
+  assert.equal((await rebase([e], thaumLocate(data, thaum.KEPT_OUT), load)).drift.get(e)!.kind, 'gone');
+});
+
+test('drift: the session carries over and saves, flags on the page, resolves, and exports only the current tag', async (t) => {
+  const { load, lexica, files } = drifted();
+  const mem = memoryStore();
+  await bookStore(mem).save('lexica', [lang('a', 'A', 'A mine'), lang('b', 'B', 'B mine'), lang('c', 'C', 'C mine')]);
+  const s = new BookSession('lexica', bookStore(mem), async () => lexicaLocate(lexica), load);
+  await s.load();
+  const saved = (await bookStore(mem).load('lexica'))!.edits;
+  assert.deepEqual(saved.map((e) => `${e.key}@${e.ref}`), ['a@1.1', 'b@1.0', 'c@1.0']);
+  const at = { repo: 'Ex/Mod', path: 'lang/en_US.lang' };
+  assert.equal(s.flag({ ...at, key: 'a' }), null);
+  assert.equal(s.flag({ ...at, key: 'b' })!.kind, 'changed');
+  assert.equal(s.flag({ ...at, key: 'c' })!.kind, 'gone');
+  assert.deepEqual((await s.exportable()).map((e) => e.key), ['a']);
+
+  // Keep mine: rebased on theirs and exported.
+  assert.ok(s.keep(s.find({ ...at, key: 'b' })!));
+  assert.deepEqual(s.find({ ...at, key: 'b' }), lang('b', 'B upstream', 'B mine', '1.1'));
+  assert.equal(s.flag({ ...at, key: 'b' }), null);
+  assert.deepEqual((await s.exportable()).map((e) => e.key).sort(), ['a', 'b']);
+
+  // Take theirs drops it; editing it again replaces the flagged one.
+  await bookStore(mem).save('lexica', [lang('b', 'B', 'B mine')]);
+  const s2 = new BookSession('lexica', bookStore(mem), async () => lexicaLocate(lexica), load);
+  await s2.load();
+  await s2.revert({ ...at, key: 'b' });
+  assert.equal(s2.edits.length, 0);
+  await bookStore(mem).save('lexica', [lang('b', 'B', 'B mine')]);
+  const s3 = new BookSession('lexica', bookStore(mem), async () => lexicaLocate(lexica), load);
+  await s3.load();
+  await s3.set(lang('b', 'B upstream', 'B edited', '1.1'));
+  assert.deepEqual(s3.edits, [lang('b', 'B upstream', 'B edited', '1.1')]);
+  assert.equal(s3.drift.size, 0);
+
+  try {
+    execFileSync('git', ['--version']);
+  } catch {
+    return t.skip('no git');
+  }
+  const zip = Object.fromEntries(Object.entries(unzipSync(await bookZip(await s.exportable(), load))).map(([k, v]) => [k, strFromU8(v)]));
+  assert.equal(zip['BASE.txt'], 'Ex/Mod 1.1\n');
+  const dir = mkdtempSync(join(tmpdir(), 'book-drift-'));
+  try {
+    mkdirSync(join(dir, 'lang'));
+    writeFileSync(join(dir, 'lang/en_US.lang'), files['Ex/Mod@1.1 lang/en_US.lang']);
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['add', '-A'], { cwd: dir });
+    writeFileSync(join(dir, 'x.patch'), zip['Mod.patch']);
+    execFileSync('git', ['apply', '--3way', 'x.patch'], { cwd: dir });
+    assert.equal(readFileSync(join(dir, 'lang/en_US.lang'), 'utf8'), 'a=A mine\nb=B mine\nd=D2\n');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  await assert.rejects(bookZip([lang('a', 'A', 'x', '1.0'), lang('b', 'B upstream', 'y', '1.1')], load), /at 1.0 and 1.1/);
 });

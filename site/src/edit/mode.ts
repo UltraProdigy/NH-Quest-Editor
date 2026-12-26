@@ -6,14 +6,14 @@ import type { BookId } from '../routes.ts';
 import { startEditing } from './session.ts';
 import { bookStore, EDIT_BOOKS, type EditBook } from './bookStore.ts';
 import { idbStore } from './storage.ts';
-import { BookSession } from './bookEdits.ts';
+import { BookSession, locators } from './bookEdits.ts';
 
 export const editMode = { on: false };
 export const bookWork = bookStore(idbStore);
 const sessions = new Map<EditBook, BookSession>();
 export function bookSession(book: EditBook): BookSession {
   let s = sessions.get(book);
-  if (!s) sessions.set(book, (s = new BookSession(book, bookWork)));
+  if (!s) sessions.set(book, (s = new BookSession(book, bookWork, async () => (await locators.get(book)?.()) ?? null)));
   return s;
 }
 

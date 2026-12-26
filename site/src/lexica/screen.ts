@@ -29,7 +29,8 @@ import { leafAt, leavesOf, type Body, type Leaf, type Page } from './pages.ts';
 import { categoryColumn, foundRows, indexRows, START, type Row } from './rows.ts';
 import { TextEditor } from '../book/textEdit.ts';
 import { addEditsLink, editsRow } from '../screens/bookEdits.ts';
-import { describers } from '../edit/bookEdits.ts';
+import { describers, locators, openers } from '../edit/bookEdits.ts';
+import { lexicaLocate } from '../edit/drift.ts';
 import { bookSession, canEditBook } from '../edit/mode.ts';
 import { loadEditData, type LexicaEdit } from '../edit/editData.ts';
 import { placeId, placesOf, slotName, whereOf } from './editing.ts';
@@ -41,6 +42,12 @@ describers.set('lexica', async () => {
     const p = places.get(placeId(e))?.[0], entry = p && book.byKey.get(p.entry);
     return entry ? { group: entry.plain, part: slotName(p.slot) } : { group: e.key ?? e.path, part: '' };
   };
+});
+
+locators.set('lexica', async () => ((d) => d && lexicaLocate(d))(await loadEditData('lexica')));
+openers.set('lexica', async (from, e) => {
+  const data = await loadEditData('lexica'), p = data && placesOf(data).get(placeId(e))?.[0];
+  if (p) await openEntry(from, p.entry, parseInt(p.slot) || 0);
 });
 
 const NAME = 'Lexica Botania';
@@ -424,6 +431,7 @@ export class LexicaScreen extends Screen {
     return {
       can: (slot: string) => !!where(slot),
       changed: (slot: string) => !!edited(slot),
+      flagged: (slot: string) => ((w) => !!w && !!session.flag({ repo: w.file.repo, path: w.file.path, key: w.key }))(where(slot)),
       say: (slot: string, shown: string | undefined) => edited(slot)?.text ?? shown,
       open: (slot: string) => this.openEdit(slot),
       editing: this.editing?.slot,

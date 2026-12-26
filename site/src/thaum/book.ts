@@ -28,10 +28,11 @@ import type { ThaumScreen } from './screen.ts';
 import { textPage } from './textPage.ts';
 import { TextEditor } from '../book/textEdit.ts';
 import { addEditsLink, editsRow } from '../screens/bookEdits.ts';
-import { describers, exportFilters } from '../edit/bookEdits.ts';
+import { describers, exportFilters, locators, openers } from '../edit/bookEdits.ts';
+import { thaumLocate } from '../edit/drift.ts';
 import { bookSession, canEditBook } from '../edit/mode.ts';
 import { loadEditData, type ThaumEdit } from '../edit/editData.ts';
-import { exportable, placeId, placesOf, shownOf, slotName, stepsOf, whereOf } from './editing.ts';
+import { exportable, KEPT_OUT, placeId, placesOf, shownOf, slotName, stepsOf, whereOf } from './editing.ts';
 import { loadThaum } from './data.ts';
 
 describers.set('thaumonomicon', async () => {
@@ -41,6 +42,11 @@ describers.set('thaumonomicon', async () => {
     const p = places.get(placeId(e))?.[0], entry = p && book.byKey.get(p.research);
     return entry ? { group: entry.plain, part: slotName(p.slot) } : { group: e.key ?? e.path, part: '' };
   };
+});
+locators.set('thaumonomicon', async () => ((d) => d && thaumLocate(d, KEPT_OUT))(await loadEditData('thaumonomicon')));
+openers.set('thaumonomicon', async (from, e) => {
+  const data = await loadEditData('thaumonomicon'), p = data && placesOf(data).get(placeId(e))?.[0];
+  if (p) (await import('./screen.ts')).openResearch(from, p.research, Number(p.slot) || 0);
 });
 exportFilters.set('thaumonomicon', async (edits) => exportable(await loadEditData('thaumonomicon'), edits));
 
@@ -204,9 +210,11 @@ export class BookScreen extends Screen {
     return {
       can: (slot: string) => !!where(slot),
       changed: (slot: string) => !!this.editor.find(where(slot)),
+      flagged: (slot: string) => !!this.editor.flag(where(slot)),
       say: (slot: string, shown: string | undefined) => {
         const e = this.editor.find(where(slot));
-        return e && shown !== undefined && e.base !== null ? shownOf(e.text, stepsOf(e.base, shown)) : e?.text ?? shown;
+        const d = this.editor.flag(where(slot)), base = d?.kind === 'changed' ? d.theirs : e?.base;
+        return e && shown !== undefined && base != null ? shownOf(e.text, stepsOf(base, shown)) : e?.text ?? shown;
       },
       open: (slot: string) => {
         const w = where(slot);

@@ -8,7 +8,8 @@ import { tr } from '../gui/lang.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
 import { Paint, Press, trim } from '../book/parts.ts';
-import { describers, bookZip, exportFilters } from '../edit/bookEdits.ts';
+import { describers, bookZip, exportFilters, openers } from '../edit/bookEdits.ts';
+import { keepMine } from '../edit/drift.ts';
 import type { BookEdit, EditBook } from '../edit/bookStore.ts';
 import { bookSession } from '../edit/mode.ts';
 import { diffRows } from '../edit/source.ts';
@@ -69,15 +70,39 @@ export class BookEditsScreen extends Screen {
     if (say) inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, top, 0, -top - 12]), say).setColor(col('text_main')));
     const list = inner.add(new CanvasScrolling(new Transform(Align.FULL_BOX, [0, listTop, 16, 24])));
     const w = list.transform.w(), describe = this.describe ?? ((e: BookEdit) => ({ group: e.key ?? e.path, part: '' }));
-    const rows = edits.map((e) => ({ e, ...describe(e) })).sort((a, b) => a.group.localeCompare(b.group) || a.part.localeCompare(b.part, undefined, { numeric: true }));
-    rows.forEach(({ e, group, part }, i) => {
-      const ry = i * 26, head = trim(part ? `${group}: ${part}` : group, w - 70), what = trim(e.key === undefined ? fileSays(e) : e.text.replace(/[&§][0-9a-fk-or]/gi, '').replace(/<br\s*\/?>/gi, ' '), w - 70);
-      list.add(new Paint(new Rect(0, ry, w - 64, 24), (gfx: Gfx) => {
-        drawString(gfx, head, 0, ry + 2, col('text_main').argb());
-        drawString(gfx, what, 0, ry + 13, col('text_watermark').argb());
+    const placed = (e: BookEdit) => {
+      const d = session.drift.get(e);
+      return describe(d?.kind === 'changed' ? { ...e, ...d.at } : e);
+    };
+    const rows = edits.map((e) => ({ e, ...placed(e) })).sort((a, b) => a.group.localeCompare(b.group) || a.part.localeCompare(b.part, undefined, { numeric: true }));
+    const plain = (t: string) => t.replace(/[&§][0-9a-fk-or]/gi, '').replace(/<br\s*\/?>/gi, ' ');
+    let ry = 0;
+    for (const { e, group, part } of rows) {
+      const d = session.drift.get(e), head = trim(part ? `${group}: ${part}` : group, w - 70);
+      const lines: [string, string][] = !d ? [['', e.key === undefined ? fileSays(e) : plain(e.text)]]
+        : d.kind !== 'changed' ? [['§4', d.kind === 'gone' ? `${d.why} upstream` : d.why], ['', e.key === undefined ? fileSays(e) : plain(e.text)]]
+        : e.key === undefined ? [['§4', 'Changed upstream'], ['', `Upstream  ${fileSays({ ...e, text: d.theirs })}`], ['', `Mine  ${fileSays(e)}`]]
+        : [['§4', 'Changed upstream'], ['', `Was  ${plain(e.base ?? '')}`], ['', `Now  ${plain(d.theirs)}`], ['', `Mine  ${plain(e.text)}`]];
+      const top = ry, tw = d ? w - 8 : w - 70;
+      list.add(new Paint(new Rect(0, top, tw, 13 + lines.length * 11), (gfx: Gfx) => {
+        drawString(gfx, head, 0, top + 2, col('text_main').argb());
+        lines.forEach(([c, t], i) => drawString(gfx, c + trim(t, tw), 0, top + 13 + i * 11, col('text_watermark').argb()));
       }));
-      list.add(new PanelButton(new Rect(w - 60, ry + 2, 56, 18), { text: 'Revert', onClick: () => void session.revert(e).then(() => this.host.refresh()) }));
-    });
+      ry += 13 + lines.length * 11;
+      const done = () => this.host.refresh();
+      if (d?.kind === 'changed') {
+        const fits = keepMine(e, d) !== null;
+        list.add(new PanelButton(new Rect(0, ry + 1, 76, 18), { text: 'Keep mine', active: fits, onClick: () => (session.keep(e), done()) }));
+        list.add(new PanelButton(new Rect(80, ry + 1, 76, 18), { text: 'Take theirs', onClick: () => void session.revert(e).then(done) }));
+        const open = openers.get(this.book);
+        if (open) list.add(new PanelButton(new Rect(160, ry + 1, 56, 18), { text: 'Edit', onClick: () => void open(this, { ...e, ...d.at }) }));
+        ry += 22;
+      } else if (d) {
+        list.add(new PanelButton(new Rect(0, ry + 1, 56, 18), { text: 'Revert', onClick: () => void session.revert(e).then(done) }));
+        ry += 22;
+      } else list.add(new PanelButton(new Rect(w - 60, top + 2, 56, 18), { text: 'Revert', onClick: () => void session.revert(e).then(done) }));
+      ry += 2;
+    }
     const sb = inner.add(new PanelVScrollBar(new Transform(Align.RIGHT_EDGE, [-8, listTop, 0, 24])));
     list.scrollY = sb;
     inner.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -100, -16, 200, 16), { text: tr('gui.done'), onClick: () => this.host.back() }));
@@ -88,7 +113,7 @@ export class BookEditsScreen extends Screen {
     this.error = '';
     this.host.refresh();
     try {
-      const all = bookSession(this.book).edits, filter = exportFilters.get(this.book), edits = filter ? await filter(all) : all;
+      const all = await bookSession(this.book).exportable(), filter = exportFilters.get(this.book), edits = filter ? await filter(all) : all;
       if (!edits.length) throw new Error('Nothing to export');
       download(`${NAMES[this.book]}-edits-${new Date().toISOString().slice(0, 10)}.zip`, await bookZip(edits, undefined, { files: this.book === 'guide' }), 'application/zip');
     } catch (e) {
