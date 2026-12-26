@@ -132,6 +132,8 @@ export abstract class Screen {
   }
   /** Called after the screen is shown again (returning from a child screen). */
   resumed() {}
+  /** Called when another screen takes its place. */
+  left() {}
   /** Draw what tooltip() returned. Screens that stand for another mod's GUI can draw it their way. */
   drawTooltip(gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number) {
     drawHoveringText(gfx, lines, mx, my, this.width, this.height);
@@ -320,7 +322,10 @@ export class Host {
     s.host = this;
     // Re-showing a screen that is already open (e.g. to rebuild it) is not navigation.
     const same = s === this.screen;
-    if (!same) leaveTextField();
+    if (!same) {
+      leaveTextField();
+      this.screen?.left();
+    }
     this.screen = s;
     this.relayout();
     this.invalidate();
@@ -331,6 +336,7 @@ export class Host {
     const p = this.screen?.parent;
     if (!p) return;
     leaveTextField();
+    this.screen?.left();
     p.host = this;
     this.screen = p;
     this.relayout();

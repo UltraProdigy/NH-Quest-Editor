@@ -11,7 +11,8 @@ import { rawLoader, rawUrl, RawError } from '../src/edit/raw.ts';
 import { langValue, setLangValue } from '../src/edit/lang.ts';
 import { BookSession, bookZip } from '../src/edit/bookEdits.ts';
 import { editAt, placeId, placesOf, slotName, whereOf } from '../src/lexica/editing.ts';
-import type { LexicaEdit, ThaumEdit } from '../src/edit/editData.ts';
+import type { GuideEdit, LexicaEdit, ThaumEdit } from '../src/edit/editData.ts';
+import { diffRows, findIn, forField, fromField, guideExportable, lineOf, pageFile } from '../src/edit/source.ts';
 import * as thaum from '../src/thaum/editing.ts';
 
 const edit = (text: string): BookEdit => ({ repo: 'Example/Mod', ref: '1.0.0', path: 'lang/en_US.lang', key: 'a.b', base: 'old', text });
@@ -300,4 +301,59 @@ test('thaumonomicon preview: an edited value shown the way the game made the old
   assert.deepEqual(thaum.stepsOf('Same', 'Same'), { pictures: false, before: '', fills: [] });
   assert.equal(thaum.stepsOf('The secret of Mana', '[FM] The secret of mana'), null);
   assert.equal(thaum.shownOf('As written', null), 'As written');
+});
+
+test('guide source: line endings kept, the diff numbered, find around the end', () => {
+  const crlf = 'a\r\nb\r\n';
+  assert.equal(forField(crlf), 'a\nb\n');
+  assert.equal(fromField('a\nB\nc\n', crlf), 'a\r\nB\r\nc\r\n');
+  assert.equal(fromField('a\nB\n', 'a\nb\n'), 'a\nB\n');
+  const base = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n') + '\n';
+  const rows = diffRows(base, base.replace('line 5\n', 'line five\nmore\n'));
+  assert.deepEqual(rows[0], { kind: '@', text: '@@ -2,7 +2,8 @@' });
+  assert.deepEqual(rows.filter((r) => r.kind !== ' ').slice(1), [
+    { kind: '-', text: 'line 5', old: 5 }, { kind: '+', text: 'line five', now: 5 }, { kind: '+', text: 'more', now: 6 },
+  ]);
+  assert.deepEqual(rows.at(-1), { kind: ' ', text: 'line 8', old: 8, now: 9 });
+  assert.deepEqual(diffRows(crlf, 'a\nb\n'), []);
+  assert.equal(findIn('Foo bar foo', 'FOO', 1), 8);
+  assert.equal(findIn('Foo bar foo', 'foo', 9), 0);
+  assert.equal(findIn('Foo bar foo', 'foo', 8, true), 0);
+  assert.equal(findIn('Foo bar foo', 'foo', 0, true), 8);
+  assert.equal(findIn('Foo', 'x', 0), -1);
+  assert.equal(lineOf('a\nb\nc', 4), 2);
+});
+
+test('guide edits: pages at the tag only, exported as changed files and one patch that git applies', async (t) => {
+  const data: GuideEdit = { v: 1, repo: 'GTNewHorizons/GTNH-Guide-Pack', ref: '0.1.32', pages: { 'gregtech:a.md': 'assets/gregtech/guidenh/_en_us/a.md' } };
+  assert.deepEqual(pageFile(data, 'gregtech:a.md'), { repo: data.repo, ref: '0.1.32', path: 'assets/gregtech/guidenh/_en_us/a.md' });
+  assert.equal(pageFile(data, 'gregtech:b.md'), null);
+  assert.equal(pageFile(data, 'toString'), null);
+  assert.equal(pageFile(null, 'gregtech:a.md'), null);
+  const at = { repo: data.repo, ref: '0.1.32', path: 'assets/gregtech/guidenh/_en_us/a.md' };
+  const old = '---\ntitle: A\n---\n\n# A\n\nSome text.\n';
+  const edit: BookEdit = { ...at, base: old, text: old.replace('Some text.', 'Some better text.') };
+  assert.deepEqual(guideExportable(data, [edit, { ...edit, ref: '0.1.31' }, { ...edit, path: 'assets/x.md' }, { ...edit, key: 'k' }]), [edit]);
+  assert.deepEqual(guideExportable(null, [edit]), []);
+  const zip = Object.fromEntries(Object.entries(unzipSync(await bookZip([edit], async () => old, { files: true }))).map(([k, v]) => [k, strFromU8(v)]));
+  assert.deepEqual(Object.keys(zip), ['BASE.txt', 'GTNH-Guide-Pack.patch', `GTNH-Guide-Pack/${at.path}`]);
+  assert.equal(zip['BASE.txt'], 'GTNewHorizons/GTNH-Guide-Pack 0.1.32\n');
+  assert.equal(zip[`GTNH-Guide-Pack/${at.path}`], edit.text);
+  try {
+    execFileSync('git', ['--version']);
+  } catch {
+    return t.skip('no git');
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'guide-edits-'));
+  try {
+    mkdirSync(join(dir, dirname(at.path)), { recursive: true });
+    writeFileSync(join(dir, at.path), old);
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['add', '-A'], { cwd: dir });
+    writeFileSync(join(dir, 'x.patch'), zip['GTNH-Guide-Pack.patch']);
+    execFileSync('git', ['apply', '--3way', 'x.patch'], { cwd: dir });
+    assert.equal(readFileSync(join(dir, at.path), 'utf8'), edit.text);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

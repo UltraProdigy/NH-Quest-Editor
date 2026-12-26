@@ -11,10 +11,18 @@ import { Paint, Press, trim } from '../book/parts.ts';
 import { describers, bookZip, exportFilters } from '../edit/bookEdits.ts';
 import type { BookEdit, EditBook } from '../edit/bookStore.ts';
 import { bookSession } from '../edit/mode.ts';
+import { diffRows } from '../edit/source.ts';
 import { download } from './edits.ts';
 
 const NAMES: Record<EditBook, string> = { guide: 'guide', thaumonomicon: 'thaum', lexica: 'lexica' };
 type Describe = (e: BookEdit) => { group: string; part: string };
+
+/** A whole file: its path and how many lines came and went. */
+function fileSays(e: BookEdit) {
+  if (e.base === null) return `${e.path} (new)`;
+  const rows = diffRows(e.base, e.text), n = (k: string) => rows.filter((r) => r.kind === k).length;
+  return `${e.path}  +${n('+')} -${n('-')}`;
+}
 
 export class BookEditsScreen extends Screen {
   private confirm = false;
@@ -63,7 +71,7 @@ export class BookEditsScreen extends Screen {
     const w = list.transform.w(), describe = this.describe ?? ((e: BookEdit) => ({ group: e.key ?? e.path, part: '' }));
     const rows = edits.map((e) => ({ e, ...describe(e) })).sort((a, b) => a.group.localeCompare(b.group) || a.part.localeCompare(b.part, undefined, { numeric: true }));
     rows.forEach(({ e, group, part }, i) => {
-      const ry = i * 26, head = trim(part ? `${group}: ${part}` : group, w - 70), what = trim(e.text.replace(/[&§][0-9a-fk-or]/gi, '').replace(/<br\s*\/?>/gi, ' '), w - 70);
+      const ry = i * 26, head = trim(part ? `${group}: ${part}` : group, w - 70), what = trim(e.key === undefined ? fileSays(e) : e.text.replace(/[&§][0-9a-fk-or]/gi, '').replace(/<br\s*\/?>/gi, ' '), w - 70);
       list.add(new Paint(new Rect(0, ry, w - 64, 24), (gfx: Gfx) => {
         drawString(gfx, head, 0, ry + 2, col('text_main').argb());
         drawString(gfx, what, 0, ry + 13, col('text_watermark').argb());
@@ -82,7 +90,7 @@ export class BookEditsScreen extends Screen {
     try {
       const all = bookSession(this.book).edits, filter = exportFilters.get(this.book), edits = filter ? await filter(all) : all;
       if (!edits.length) throw new Error('Nothing to export');
-      download(`${NAMES[this.book]}-edits-${new Date().toISOString().slice(0, 10)}.zip`, await bookZip(edits), 'application/zip');
+      download(`${NAMES[this.book]}-edits-${new Date().toISOString().slice(0, 10)}.zip`, await bookZip(edits, undefined, { files: this.book === 'guide' }), 'application/zip');
     } catch (e) {
       this.error = (e as Error).message;
     }

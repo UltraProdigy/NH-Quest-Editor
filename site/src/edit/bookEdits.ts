@@ -77,9 +77,10 @@ export async function bookChanges(edits: BookEdit[], load = loadRaw): Promise<{ 
   return { bases: [...bases.values()], changes };
 }
 
-export async function bookZip(edits: BookEdit[], load = loadRaw) {
+/** With `files`, the changed files themselves beside the patches. */
+export async function bookZip(edits: BookEdit[], load = loadRaw, opts: { files?: boolean } = {}) {
   const { bases, changes } = await bookChanges(edits, load);
-  return patchZip(bases, changes);
+  return patchZip(bases, changes, opts);
 }
 
 /** How the Edits screen names a book's edits: set by the book's reader when it loads. */

@@ -15,6 +15,13 @@ import { drawMultilineTip, hotkeyLines, LINESPACE } from '../nei/draw.ts';
 import { bookmarkHotkeys } from '../nei/itemPanel.ts';
 import { openLookup } from '../nei/recipeScreen.ts';
 import { addMark, creditsRow } from '../book/credits.ts';
+import { Press } from '../book/parts.ts';
+import { describers, exportFilters } from '../edit/bookEdits.ts';
+import { bookSession, canEditBook } from '../edit/mode.ts';
+import { loadEditData, type GuideEdit } from '../edit/editData.ts';
+import { guideExportable, pageFile } from '../edit/source.ts';
+import { BookEditsScreen, editsRow } from '../screens/bookEdits.ts';
+import { SourceEditor, type Place } from './sourceEdit.ts';
 import { isPhone } from '../phoneMenu.ts';
 import { creditsOf } from './credits.ts';
 import { keepButton, keepPlace, layoutPage, reveal, type Box, type Env, type Op, type PageLayout } from './layout.ts';
@@ -25,6 +32,16 @@ import { cycles, drawRecipeBox, inRecipe, stackTip, type Over } from './recipeBo
 import { drawScene, onScene, sceneBounds, sceneMouseDown, sceneNoteAt, sceneScroll, sceneTouch, whenScenesChange } from './sceneHost.ts';
 import { guide, guideUrl, itemPage, itemsReady, loadGuide, loadGuideItems, loadPage, neiKey, neiName, questPage, type Guide } from './data.ts';
 
+describers.set('guide', async () => {
+  const [data, g] = await Promise.all([loadEditData('guide'), loadGuide()]);
+  const ids = new Map(Object.entries(data?.pages ?? {}).map(([id, path]) => [path, id]));
+  return (e) => {
+    const p = g.byId.get(ids.get(e.path) ?? '');
+    return { group: p ? titleOf(p) : e.path, part: '' };
+  };
+});
+exportFilters.set('guide', async (edits) => guideExportable(await loadEditData('guide'), edits));
+
 /** Narrower than this (GUI pixels), the list of pages opens over the page. */
 const WIDE = 420;
 const NAV_W = 150;
@@ -33,6 +50,9 @@ const HEAD = 16;
 const ROW = 12;
 const MAX_DOC = 640;
 const PAD = 8;
+/** The edit strip above the page (dev only), and how wide the page must be to have the source beside it. */
+const EDIT_H = 12;
+const SPLIT = 440;
 
 /** The list as it was left: which pages show their children, how far it is scrolled, and whether it is open beside the page. */
 const nav = { expanded: new Set<string>(), scroll: 0, open: true };
@@ -449,6 +469,10 @@ export class GuideScreen extends Screen {
   /** What the mouse is over in the page: NEI's keys act on it. */
   private over: Over | null = null;
   private neiTip = false;
+  private editData: GuideEdit | null = null;
+  private source: SourceEditor | null = null;
+  /** On narrow screens: the page shown in place of its source. */
+  private peek = false;
 
   constructor(parent: Screen | null, args: readonly string[] = [], anchor?: string) {
     super(parent);
@@ -462,6 +486,12 @@ export class GuideScreen extends Screen {
   }
 
   private async load() {
+    if (canEditBook('guide')) {
+      void Promise.all([loadEditData('guide'), bookSession('guide').load()]).then(([d]) => {
+        this.editData = d;
+        this.again();
+      });
+    }
     try {
       const g = guide ?? (await loadGuide());
       if (!this.args.length) {
@@ -568,14 +598,88 @@ export class GuideScreen extends Screen {
 
   private credits = () => creditsOf(guide?.index ?? null, this.page);
   menuRows() {
-    return [creditsRow(this, this.credits)];
+    return [...(this.canEdit ? [editsRow(this, 'guide')] : []), creditsRow(this, this.credits)];
   }
 
   build() {
-    this.buildPage();
+    const src = this.buildPage();
     if (!this.overlay) addMark(this, this.credits);
+    this.source?.place(this.host, src);
   }
-  private buildPage() {
+  left() {
+    this.source?.close(this.host);
+  }
+  resumed() {
+    this.source?.sync();
+  }
+
+  // ---------------------------------------------------------------- editing the source (dev only)
+
+  private get canEdit() {
+    return canEditBook('guide') && !!this.editData;
+  }
+  private get file() {
+    return this.canEdit && this.page && this.id ? pageFile(this.editData, this.id) : null;
+  }
+  private openSource() {
+    const file = this.file;
+    if (!file || !this.id) return;
+    this.peek = false;
+    this.source = new SourceEditor(this.id, file, () => this.host?.screen === this && this.host.refresh());
+    this.host.refresh();
+  }
+  private closeSource() {
+    this.source?.close(this.host);
+    this.source = null;
+    this.host.refresh();
+  }
+
+  /** The words above the page: Edit source and Edits, or what can be done with the source open. */
+  private buildStrip(r: Rect, narrow: boolean) {
+    const s = this.source;
+    const word = (text: string, x: number, press: () => void, here = false) => {
+      const w = stringWidth(text) + 6, at = new Rect(x < 0 ? r.rx + r.rw + x - w : r.rx + x, r.ry, w, EDIT_H);
+      this.root.add(new Press(at, (gfx, mx, my) => drawString(gfx, text, at.rx + 3, at.ry + 2, here || contains(at, mx, my) ? 0xffffffff : 0xff9a9aa2), press));
+      return w;
+    };
+    const n = bookSession('guide').edits.length;
+    let right = -word(n ? `Edits (${n})` : 'Edits', 0, () => {
+      this.source?.save();
+      this.host.show(new BookEditsScreen(this, 'guide'));
+    }) - 4;
+    if (!s) {
+      if (this.file) word('Edit source', right, () => this.openSource());
+      return;
+    }
+    right -= word('Done', right, () => this.closeSource()) + 4;
+    if (s.changed) word('Revert', right, () => {
+      s.revert();
+      this.host.refresh();
+    });
+    if (s.base === null) {
+      if (s.error) word('Try again', 0, () => s.retry());
+      return;
+    }
+    let x = 0;
+    const show = (v: SourceEditor['view']) => () => {
+      this.peek = false;
+      s.setView(v);
+      this.host.refresh();
+    };
+    x += word('Source', x, show('source'), !this.peek && s.view === 'source') + 4;
+    x += word('Changes', x, show('changes'), !this.peek && s.view === 'changes') + 4;
+    if (narrow) x += word('Page', x, () => {
+      this.peek = true;
+      this.host.refresh();
+    }, this.peek) + 4;
+    word('Find', x, () => {
+      this.peek = false;
+      this.host.refresh();
+      s.openFind();
+    });
+  }
+
+  private buildPage(): Place | null {
     const W = this.width, H = this.height;
     const z = this.zoom();
     const wide = W / z >= WIDE;
@@ -589,7 +693,18 @@ export class GuideScreen extends Screen {
     // At the right the credits' mark has its place, but on phones.
     const margin = wide ? 10 : 2, right = isPhone() ? margin : 10;
     const w = Math.min(Math.round(MAX_DOC * z), W - x0 - margin - right);
-    const box = new Rect(x0 + margin + Math.floor((W - x0 - margin - right - w) / 2), wide ? 6 : 2, w, H - (wide ? 12 : 4));
+    let box = new Rect(x0 + margin + Math.floor((W - x0 - margin - right - w) / 2), wide ? 6 : 2, w, H - (wide ? 12 : 4));
+    let src: Place | null = null;
+    if (this.canEdit && (this.file || this.source)) {
+      const narrow = box.rw < SPLIT;
+      this.buildStrip(new Rect(box.rx, box.ry, box.rw, EDIT_H), narrow);
+      box = new Rect(box.rx, box.ry + EDIT_H + 1, box.rw, box.rh - EDIT_H - 1);
+      if (this.source && !narrow) {
+        const half = Math.floor(box.rw / 2);
+        src = { x: box.rx, y: box.ry, w: half - 2, h: box.rh };
+        box = new Rect(box.rx + half + 2, box.ry, box.rw - half - 2, box.rh);
+      } else if (this.source && !this.peek) src = { x: box.rx, y: box.ry, w: box.rw, h: box.rh };
+    }
     this.root.add(new Fill(box, 0xe0101010, 0xff5a5a5a));
     const vw = box.rw - 2 - 6, vh = box.rh - 2;
     const cw = Math.floor(vw / z);
@@ -626,14 +741,14 @@ export class GuideScreen extends Screen {
     };
     if (!open) {
       this.root.add(new NavHead(new Rect(0, 0, strip, H), false, toggle));
-      return;
+      return src;
     }
     if (!wide) this.root.add(new Fill(new Rect(0, 0, W, H), 0x80000000, 0, toggle));
     const side = this.root.add(new CanvasEmpty(new Rect(0, 0, navW, H)));
     side.add(new Fill(new Rect(0, 0, navW, H), wide ? 0xb0000000 : 0xf8101010, 0, () => {}));
     side.add(new NavHead(new Rect(0, 0, navW, HEAD), true, toggle));
     const g = guide;
-    if (!g) return;
+    if (!g) return src;
     const lh = H - HEAD - 1, lw = navW - 5;
     const list = new CanvasScrolling(new Rect(0, HEAD + 1, lw, lh));
     list.scrollSpeed = 36;
@@ -663,6 +778,7 @@ export class GuideScreen extends Screen {
       if (y < at || y + ROW > at + vis) list.setScrollY(Math.max(0, y - vis / 2));
       this.shownIn = this.id;
     }
+    return !wide && open ? null : src;
   }
   private shownIn: string | null = null;
 
