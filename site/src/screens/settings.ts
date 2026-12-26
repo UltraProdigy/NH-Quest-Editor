@@ -11,7 +11,7 @@ import { book, view, type QuestState } from '../store.ts';
 import { mapSettings } from './questCanvas.ts';
 import { loadPrefs, savePrefs } from '../prefs.ts';
 import { editing, startEditing, stopEditing } from '../edit/session.ts';
-import { editMode } from '../edit/mode.ts';
+import { editMode, loadBookKit } from '../edit/mode.ts';
 import { EditsScreen } from './edits.ts';
 import { CompareScreen, compareUi } from './compare.ts';
 import { reviewHooks } from '../review/hooks.ts';
@@ -116,7 +116,7 @@ export class SettingsScreen extends Screen {
         prefs.editMode = !editing.on;
         editMode.on = prefs.editMode;
         if (editing.on) stopEditing();
-        else void startEditing().then(() => this.host.refresh());
+        else void Promise.all([startEditing(), loadBookKit().catch(() => null)]).then(() => this.host.refresh());
       },
     ).tooltipLines = ['Change the questbook here and download the changes', 'for a pull request. Edits are saved in this browser.'];
     if (questbook && editing.on) row(() => 'Edits...', () => this.host.show(new EditsScreen(this)));

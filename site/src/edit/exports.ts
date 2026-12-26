@@ -2,7 +2,7 @@
 
 import type { BookEdit, EditBook } from './bookStore.ts';
 import type { EditData } from './editData.ts';
-import { guideExportable } from './source.ts';
+import { guideExportable } from '../guide/editing.ts';
 import { exportable as thaumExportable } from '../thaum/editing.ts';
 import { exportable as lexicaExportable } from '../lexica/editing.ts';
 

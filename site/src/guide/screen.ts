@@ -16,13 +16,10 @@ import { bookmarkHotkeys } from '../nei/itemPanel.ts';
 import { openLookup } from '../nei/recipeScreen.ts';
 import { addMark, creditsRow } from '../book/credits.ts';
 import { Press } from '../book/parts.ts';
-import { describers, locators, openers } from '../edit/bookEdits.ts';
-import { guideLocate, keepMine } from '../edit/drift.ts';
-import { bookSession, canEditBook } from '../edit/mode.ts';
+import { canEditBook, describers, kit, locators, openers } from '../edit/mode.ts';
 import { loadEditData, type GuideEdit } from '../edit/editData.ts';
-import { pageFile } from '../edit/source.ts';
-import { BookEditsScreen, editsRow } from '../screens/bookEdits.ts';
-import { SourceEditor, type Place } from './sourceEdit.ts';
+import { pageFile } from './editing.ts';
+import type { SourceEditor, Place } from './sourceEdit.ts';
 import { isPhone } from '../phoneMenu.ts';
 import { creditsOf } from './credits.ts';
 import { keepButton, keepPlace, layoutPage, reveal, type Box, type Env, type Op, type PageLayout } from './layout.ts';
@@ -41,7 +38,7 @@ describers.set('guide', async () => {
     return { group: p ? titleOf(p) : e.path, part: '' };
   };
 });
-locators.set('guide', async () => ((d) => d && guideLocate(d))(await loadEditData('guide')));
+locators.set('guide', async () => ((d) => d && kit().guideLocate(d))(await loadEditData('guide')));
 openers.set('guide', async (from, e) => {
   const data = await loadEditData('guide'), page = data && Object.keys(data.pages).find((id) => data.pages[id] === e.path);
   if (page) openPage(from, { page });
@@ -492,7 +489,7 @@ export class GuideScreen extends Screen {
 
   private async load() {
     if (canEditBook('guide')) {
-      void Promise.all([loadEditData('guide'), bookSession('guide').load()]).then(([d]) => {
+      void Promise.all([loadEditData('guide'), kit().bookSession('guide').load()]).then(([d]) => {
         this.editData = d;
         this.again();
       });
@@ -603,7 +600,7 @@ export class GuideScreen extends Screen {
 
   private credits = () => creditsOf(guide?.index ?? null, this.page);
   menuRows() {
-    return [...(this.canEdit ? [editsRow(this, 'guide')] : []), creditsRow(this, this.credits)];
+    return [...(this.canEdit ? [kit().editsRow(this, 'guide')] : []), creditsRow(this, this.credits)];
   }
 
   build() {
@@ -630,7 +627,7 @@ export class GuideScreen extends Screen {
     const file = this.file;
     if (!file || !this.id) return;
     this.peek = false;
-    this.source = new SourceEditor(this.id, file, () => this.host?.screen === this && this.host.refresh());
+    this.source = new (kit().SourceEditor)(this.id, file, () => this.host?.screen === this && this.host.refresh());
     this.host.refresh();
   }
   private closeSource() {
@@ -657,18 +654,18 @@ export class GuideScreen extends Screen {
         gfx.pop();
       }, press));
     };
-    const n = bookSession('guide').edits.length;
+    const n = kit().bookSession('guide').edits.length;
     word(n ? `Edits (${n})` : 'Edits', () => {
       this.source?.save();
-      this.host.show(new BookEditsScreen(this, 'guide'));
+      this.host.show(new (kit().BookEditsScreen)(this, 'guide'));
     }, true);
-    const session = bookSession('guide'), mine = this.file && session.find({ ...this.file, key: undefined }), flag = mine && session.flag(mine);
+    const session = kit().bookSession('guide'), mine = this.file && session.find({ ...this.file, key: undefined }), flag = mine && session.flag(mine);
     if (!s) {
       if (this.file) word('Edit source', () => this.openSource(), true);
       if (flag?.kind === 'changed') word('§cChanged upstream', () => this.openSource(), true);
       return;
     }
-    if (flag?.kind === 'changed' && keepMine(mine!, flag)) word('Keep mine', () => {
+    if (flag?.kind === 'changed' && kit().keepMine(mine!, flag)) word('Keep mine', () => {
       session.keep(mine!);
       s.sync();
       this.host.refresh();

@@ -6,7 +6,7 @@ import { itemsReady } from '../itemKeys.ts';
 import { drawPicture } from '../book/draw.ts';
 import { iconKey } from '../book/icons.ts';
 import { button, column, gap, heading, text, type Block } from '../book/leaf.ts';
-import { editable } from '../book/textEdit.ts';
+import { editable } from '../book/editFrame.ts';
 import { drawEntry, INK } from './art.ts';
 import { aspectRows, link, say, type PageEnv } from './leaf.ts';
 import type { Entry } from './model.ts';

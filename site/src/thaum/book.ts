@@ -26,11 +26,8 @@ import { tipOf } from './parts.ts';
 import { knownOf, recipePage } from './recipePage.ts';
 import type { ThaumScreen } from './screen.ts';
 import { textPage } from './textPage.ts';
-import { TextEditor } from '../book/textEdit.ts';
-import { addEditsLink, editsRow } from '../screens/bookEdits.ts';
-import { describers, locators, openers } from '../edit/bookEdits.ts';
-import { thaumLocate } from '../edit/drift.ts';
-import { bookSession, canEditBook } from '../edit/mode.ts';
+import type { TextEditor } from '../book/textEdit.ts';
+import { canEditBook, describers, kit, locators, openers } from '../edit/mode.ts';
 import { loadEditData, type ThaumEdit } from '../edit/editData.ts';
 import { KEPT_OUT, placeId, placesOf, shownOf, slotName, stepsOf, whereOf } from './editing.ts';
 import { loadThaum } from './data.ts';
@@ -43,7 +40,7 @@ describers.set('thaumonomicon', async () => {
     return entry ? { group: entry.plain, part: slotName(p.slot) } : { group: e.key ?? e.path, part: '' };
   };
 });
-locators.set('thaumonomicon', async () => ((d) => d && thaumLocate(d, KEPT_OUT))(await loadEditData('thaumonomicon')));
+locators.set('thaumonomicon', async () => ((d) => d && kit().thaumLocate(d, KEPT_OUT))(await loadEditData('thaumonomicon')));
 openers.set('thaumonomicon', async (from, e) => {
   const data = await loadEditData('thaumonomicon'), p = data && placesOf(data).get(placeId(e))?.[0];
   if (p) (await import('./screen.ts')).openResearch(from, p.research, Number(p.slot) || 0);
@@ -86,7 +83,11 @@ export class BookScreen extends Screen {
   private nei = false;
   private turns = new Map<Page, Turn>();
   private editData: ThaumEdit | null = null;
-  private editor = new TextEditor(this, 'thaumonomicon', INK, '<BR>', () => this.host?.screen === this && this.host.refresh());
+  private textEditor: TextEditor | null = null;
+  /** The field over the page: edit mode only. */
+  private get editor() {
+    return (this.textEditor ??= new (kit().TextEditor)(this, 'thaumonomicon', INK, '<BR>', () => this.host?.screen === this && this.host.refresh()));
+  }
 
   constructor(parent: Screen, map: ThaumScreen, book: Book, entry: Entry, page = 0) {
     super(parent);
@@ -97,7 +98,7 @@ export class BookScreen extends Screen {
     void Promise.all([loadItemKeys(), loadAspects(book)]).then(invalidate);
     void this.load();
     if (canEditBook('thaumonomicon')) {
-      void Promise.all([loadEditData('thaumonomicon'), bookSession('thaumonomicon').load()]).then(([d]) => {
+      void Promise.all([loadEditData('thaumonomicon'), kit().bookSession('thaumonomicon').load()]).then(([d]) => {
         this.editData = d;
         if (this.host?.screen === this) this.host.refresh();
       });
@@ -136,7 +137,7 @@ export class BookScreen extends Screen {
   private turnTo(i: number | null) {
     if (i === null || !this.leaves[i] || this.leaves[i].number === this.page) return;
     this.page = this.leaves[i].number;
-    this.editor.close();
+    this.textEditor?.close();
     this.views = [];
     this.tops.clear();
     this.host.refresh();
@@ -175,7 +176,7 @@ export class BookScreen extends Screen {
         this.close();
         r.pick();
       },
-    })), ...(this.canEdit ? [editsRow(this, 'thaumonomicon')] : []), creditsRow(this, this.credits)];
+    })), ...(this.canEdit ? [kit().editsRow(this, 'thaumonomicon')] : []), creditsRow(this, this.credits)];
   }
   private credits = () => this.map.credits(this.entry);
 
@@ -264,7 +265,7 @@ export class BookScreen extends Screen {
         return;
       }
       let paint = () => {};
-      const box = this.editor.editing?.leaf === leaf.number ? this.editor.build(page, () => {
+      const box = this.textEditor?.editing?.leaf === leaf.number ? this.editor.build(page, () => {
         paint();
         this.editor.follow(view);
       }) : page;
@@ -292,7 +293,7 @@ export class BookScreen extends Screen {
       const r = rect(d < 0 ? at.back : at.on);
       this.root.add(new Press(r, (gfx, mx, my) => drawTurn(gfx, r.rx, r.ry, r.rw, r.rh, d > 0, contains(r, mx, my), d > 0 || this.paired), () => this.turn(d)));
     }
-    if (this.canEdit) addEditsLink(this, 'thaumonomicon');
+    if (this.canEdit) kit().addEditsLink(this, 'thaumonomicon');
     addMark(this, this.credits);
   }
 
@@ -335,8 +336,8 @@ export class BookScreen extends Screen {
   key(e: KeyboardEvent) {
     if (this.popup || e.ctrlKey || e.metaKey || e.altKey) return super.key(e);
     const k = e.key.toLowerCase();
-    if (this.editor.editing && k === 'escape') {
-      this.editor.close();
+    if (this.textEditor?.editing && k === 'escape') {
+      this.textEditor.close();
       this.host.refresh();
       return true;
     }

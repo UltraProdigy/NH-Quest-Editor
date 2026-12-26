@@ -1,9 +1,9 @@
 // A guide page's source in a text field over the GUI (dev only): the raw .md at the pack's tag, line numbers,
-// find, and the changes as a diff. The browser's own field keeps long pages quick.
+// find, and the changes as a diff. The browser's own field keeps long pages quick. Loaded in edit mode only (edit/bookKit.ts).
 
 import type { Host } from '../gui/screen.ts';
 import type { BookEdit } from '../edit/bookStore.ts';
-import { bookSession } from '../edit/mode.ts';
+import { bookSession } from '../edit/sessions.ts';
 import { loadRaw } from '../edit/raw.ts';
 import { fieldStart } from '../edit/drift.ts';
 import { diffRows, findIn, forField, fromField, lineOf } from '../edit/source.ts';

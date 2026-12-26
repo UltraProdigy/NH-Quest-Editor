@@ -1,7 +1,7 @@
 // The pages of text: as their mod wrote them, or a message where the text can't be shown.
 
 import { column, gap, saying, text, type Block } from '../book/leaf.ts';
-import { editable } from '../book/textEdit.ts';
+import { editable } from '../book/editFrame.ts';
 import { INK } from './art.ts';
 import { lay } from './lay.ts';
 import { link, say, type PageEnv } from './leaf.ts';

@@ -27,11 +27,8 @@ import { argsOf, entryOf, placeOf, searchBook, type Book, type Category, type En
 import { blocksOf, lieOf, picturesFor, type PageEnv } from './page.ts';
 import { leafAt, leavesOf, type Body, type Leaf, type Page } from './pages.ts';
 import { categoryColumn, foundRows, indexRows, START, type Row } from './rows.ts';
-import { TextEditor } from '../book/textEdit.ts';
-import { addEditsLink, editsRow } from '../screens/bookEdits.ts';
-import { describers, locators, openers } from '../edit/bookEdits.ts';
-import { lexicaLocate } from '../edit/drift.ts';
-import { bookSession, canEditBook } from '../edit/mode.ts';
+import type { TextEditor } from '../book/textEdit.ts';
+import { canEditBook, describers, kit, locators, openers } from '../edit/mode.ts';
 import { loadEditData, type LexicaEdit } from '../edit/editData.ts';
 import { placeId, placesOf, slotName, whereOf } from './editing.ts';
 
@@ -44,7 +41,7 @@ describers.set('lexica', async () => {
   };
 });
 
-locators.set('lexica', async () => ((d) => d && lexicaLocate(d))(await loadEditData('lexica')));
+locators.set('lexica', async () => ((d) => d && kit().lexicaLocate(d))(await loadEditData('lexica')));
 openers.set('lexica', async (from, e) => {
   const data = await loadEditData('lexica'), p = data && placesOf(data).get(placeId(e))?.[0];
   if (p) await openEntry(from, p.entry, parseInt(p.slot) || 0);
@@ -102,7 +99,11 @@ export class LexicaScreen extends Screen {
   private held: string | null = null;
   private nei = false;
   private editData: LexicaEdit | null = null;
-  private editor = new TextEditor(this, 'lexica', INK, '<br>', () => this.update());
+  private textEditor: TextEditor | null = null;
+  /** The field over the page: edit mode only. */
+  private get editor() {
+    return (this.textEditor ??= new (kit().TextEditor)(this, 'lexica', INK, '<br>', () => this.update()));
+  }
 
   constructor(parent: Screen | null, args: readonly string[] = [], kept: Kept = { start: false, search: '' }) {
     super(parent);
@@ -141,7 +142,7 @@ export class LexicaScreen extends Screen {
     void loadItemKeys().then(invalidate);
     if (this.place.entry) void this.loadPages();
     if (canEditBook('lexica')) {
-      void Promise.all([loadEditData('lexica'), bookSession('lexica').load()]).then(([d]) => {
+      void Promise.all([loadEditData('lexica'), kit().bookSession('lexica').load()]).then(([d]) => {
         this.editData = d;
         this.update();
       });
@@ -251,7 +252,7 @@ export class LexicaScreen extends Screen {
         drawCategory(gfx, book, cat === null ? null : book.categories[cat], x - 1, y - 1, 14);
       },
     });
-    return [row(null, START), ...book.categories.map((c, i) => row(i, c.name)), ...(this.canEdit ? [editsRow(this, 'lexica')] : []), creditsRow(this, this.credits)];
+    return [row(null, START), ...book.categories.map((c, i) => row(i, c.name)), ...(this.canEdit ? [kit().editsRow(this, 'lexica')] : []), creditsRow(this, this.credits)];
   }
   private credits = () => creditsOf(this.book, this.place.entry, new URL(dataUrl('books/lexica/NOTICE.txt'), location.href).href);
 
@@ -259,7 +260,7 @@ export class LexicaScreen extends Screen {
 
   build() {
     this.buildBook();
-    if (this.canEdit) addEditsLink(this, 'lexica');
+    if (this.canEdit) kit().addEditsLink(this, 'lexica');
     addMark(this, this.credits);
   }
   private buildBook() {
@@ -423,7 +424,7 @@ export class LexicaScreen extends Screen {
   }
   private pageEdit(entry: Entry) {
     if (!this.canEdit) return null;
-    const session = bookSession('lexica'), where = (slot: string) => whereOf(this.editData, entry.key, slot);
+    const session = kit().bookSession('lexica'), where = (slot: string) => whereOf(this.editData, entry.key, slot);
     const edited = (slot: string) => {
       const w = where(slot);
       return w && session.find({ repo: w.file.repo, path: w.file.path, key: w.key });
@@ -442,10 +443,10 @@ export class LexicaScreen extends Screen {
     if (where) this.editor.open(slot, this.leaves[this.leaf].number, where);
   }
   private get editing() {
-    return this.editor.editing;
+    return this.textEditor?.editing ?? null;
   }
   private closeEdit() {
-    this.editor.close();
+    this.textEditor?.close();
   }
 
   // ---------------------------------------------------------------- drawing

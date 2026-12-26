@@ -1,4 +1,4 @@
-// Editing a book's lang texts in place (dev only): the frame on a text that can change, and the field over the page.
+// Editing a book's lang texts in place (dev only): the field over the page. Loaded in edit mode only (edit/bookKit.ts).
 
 import type { Screen } from '../gui/screen.ts';
 import { Rect } from '../gui/core.ts';
@@ -7,50 +7,12 @@ import { PanelButton } from '../gui/widgets.ts';
 import { highlight } from '../screens/editor/textEditor.ts';
 import type { BookEdit, EditBook } from '../edit/bookStore.ts';
 import type { LangFile } from '../edit/editData.ts';
-import { bookSession } from '../edit/mode.ts';
+import { bookSession } from '../edit/sessions.ts';
 import { loadRaw } from '../edit/raw.ts';
 import { langValue } from '../edit/lang.ts';
 import type { Ink } from './ink.ts';
-import { inkOf, LeafPanel, type Block, type LeafView, type Room } from './leaf.ts';
+import { LeafPanel, type LeafView } from './leaf.ts';
 import { addMessage, Paint } from './parts.ts';
-
-export interface PageEdit {
-  can(slot: string): boolean;
-  changed(slot: string): boolean;
-  /** Upstream changed the text since it was edited. */
-  flagged?(slot: string): boolean;
-  open(slot: string): void;
-  /** The text as edited, as the book shows it. */
-  say(slot: string, shown: string | undefined): string | undefined;
-  /** The slot being typed in. */
-  editing?: string;
-}
-
-const FLAG = 0xffc03030;
-
-/** A text that can be changed: framed, and a press opens it. */
-export function editable(b: Block, slot: string, env: Room & { edit?: PageEdit | null }): Block {
-  const ed = env.edit;
-  if (!ed?.can(slot)) return b;
-  const ink = inkOf(env);
-  return {
-    h: b.h + 2,
-    slot,
-    draw(gfx, mx, my) {
-      gfx.push();
-      gfx.translate(0, 1);
-      b.draw(gfx, mx, my - 1);
-      gfx.pop();
-      const on = ed.editing === slot || (my >= 0 && my < b.h + 2 && mx >= -3 && mx < env.width + 3);
-      const c = ed.flagged?.(slot) ? FLAG : ed.changed(slot) ? env.accent : on ? ink.dim : ink.line, w = env.width + 6, h = b.h + 2;
-      gfx.fill(-3, 0, w, 1, c);
-      gfx.fill(-3, h - 1, w, 1, c);
-      gfx.fill(-3, 0, 1, h, c);
-      gfx.fill(w - 4, 0, 1, h, c);
-    },
-    at: (mx, my) => b.at?.(mx, my - 1) ?? { press: () => ed.open(slot), tip: ed.flagged?.(slot) ? ['Edit', '§cChanged upstream'] : ['Edit'] },
-  };
-}
 
 export interface Where { file: LangFile; key: string }
 type Box = { x: number; y: number; w: number; h: number };

@@ -28,8 +28,7 @@ import { mapSettings } from './screens/questCanvas.ts';
 import { setGameNames } from './screens/taskPanels.ts';
 import { loadPrefs } from './prefs.ts';
 import { setRefresh, editKey } from './edit/session.ts';
-import { canEditBook, isEditBook, resumeEditMode } from './edit/mode.ts';
-import { BookEditsScreen } from './screens/bookEdits.ts';
+import { canEditBook, isEditBook, kit, resumeEditMode } from './edit/mode.ts';
 import { EditsScreen } from './screens/edits.ts';
 import { ReviewScreen, ReviewPickerScreen } from './screens/review.ts';
 import { CompareScreen, compareUi } from './screens/compare.ts';
@@ -132,7 +131,7 @@ async function start() {
     if (editKey(e)) e.preventDefault();
   }, true);
   // Editing and review work on the latest questbook only; saved versions are view-only.
-  resumeEditMode();
+  await resumeEditMode();
   // Review mode: a modpack pull request (?pr=<number>, where editing is possible) or another
   // version compared with this one (?vs=<version>).
   // A ?vs= comparison that can't load shows its error over this version rather than failing the page.
@@ -364,7 +363,7 @@ async function start() {
     bookEdits: async ([arg]) => {
       const book = arg as BookId;
       if (!isEditBook(book) || !canEditBook(book) || !(await pages[book]([])) || !host.screen) return false;
-      host.show(new BookEditsScreen(host.screen, book), false);
+      host.show(new (kit().BookEditsScreen)(host.screen, book), false);
       return true;
     },
     review: ([arg]) => {

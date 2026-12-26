@@ -8,12 +8,14 @@ import { tr } from '../gui/lang.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
 import { Paint, Press, trim } from '../book/parts.ts';
-import { describers, bookZip, openers } from '../edit/bookEdits.ts';
+import { bookZip } from '../edit/bookEdits.ts';
 import { exportsOf } from '../edit/exports.ts';
+import { commitOf } from '../edit/raw.ts';
 import { loadEditData } from '../edit/editData.ts';
 import { keepMine } from '../edit/drift.ts';
 import type { BookEdit, EditBook } from '../edit/bookStore.ts';
-import { bookSession } from '../edit/mode.ts';
+import { describers, openers } from '../edit/mode.ts';
+import { bookSession } from '../edit/sessions.ts';
 import { diffRows } from '../edit/source.ts';
 import { download } from './edits.ts';
 
@@ -117,7 +119,7 @@ export class BookEditsScreen extends Screen {
     try {
       const edits = exportsOf(this.book, await loadEditData(this.book), await bookSession(this.book).exportable());
       if (!edits.length) throw new Error('Nothing to export');
-      download(`${NAMES[this.book]}-edits-${new Date().toISOString().slice(0, 10)}.zip`, await bookZip(edits, undefined, { files: this.book === 'guide' }), 'application/zip');
+      download(`${NAMES[this.book]}-edits-${new Date().toISOString().slice(0, 10)}.zip`, await bookZip(edits, undefined, { files: this.book === 'guide', commit: commitOf }), 'application/zip');
     } catch (e) {
       this.error = (e as Error).message;
     }

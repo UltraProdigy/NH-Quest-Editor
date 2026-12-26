@@ -1,6 +1,5 @@
 // A book's edits while the site is open: autosaved through bookStore, and turned into one zip of patches.
 
-import type { Screen } from '../gui/screen.ts';
 import { bookStore, type BookEdit, type EditBook } from './bookStore.ts';
 import { setLangValue } from './lang.ts';
 import { patchZip, type FileChange, type RepoBase } from './patch.ts';
@@ -104,8 +103,10 @@ export class BookSession {
   }
 }
 
-/** Each edited file at its ref with the edits made to it, and the ref of each repo. */
-export async function bookChanges(edits: BookEdit[], load = loadRaw): Promise<{ bases: RepoBase[]; changes: FileChange[] }> {
+type Commit = (repo: string, ref: string) => Promise<string | undefined>;
+
+/** Each edited file at its ref with the edits made to it, and the ref of each repo, with its commit where `commit` knows it. */
+export async function bookChanges(edits: BookEdit[], load = loadRaw, commit?: Commit): Promise<{ bases: RepoBase[]; changes: FileChange[] }> {
   const files = new Map<string, BookEdit[]>();
   for (const e of edits) {
     const id = `${e.repo}\0${e.ref}\0${e.path}`;
@@ -121,18 +122,12 @@ export async function bookChanges(edits: BookEdit[], load = loadRaw): Promise<{ 
     const text = whole ? whole.text : some.reduce((t, e) => setLangValue(t, e.key!, e.text), base!);
     return { repo, path, base, text } satisfies FileChange;
   }));
+  if (commit) await Promise.all([...bases.values()].map(async (b) => (b.commit = await commit(b.repo, b.ref))));
   return { bases: [...bases.values()], changes };
 }
 
 /** With `files`, the changed files themselves beside the patches. */
-export async function bookZip(edits: BookEdit[], load = loadRaw, opts: { files?: boolean } = {}) {
-  const { bases, changes } = await bookChanges(edits, load);
+export async function bookZip(edits: BookEdit[], load = loadRaw, opts: { files?: boolean; commit?: Commit } = {}) {
+  const { bases, changes } = await bookChanges(edits, load, opts.commit);
   return patchZip(bases, changes, opts);
 }
-
-/** How the Edits screen names a book's edits: set by the book's reader when it loads. */
-export const describers = new Map<EditBook, () => Promise<(e: BookEdit) => { group: string; part: string }>>();
-/** Opens a book at the place of an edit's text. */
-export const openers = new Map<EditBook, (from: Screen, e: BookEdit) => Promise<void>>();
-/** Where a book's texts are written now, from its edit data. */
-export const locators = new Map<EditBook, () => Promise<Locate | null>>();

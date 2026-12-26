@@ -8,7 +8,7 @@ import { handlerList } from '../nei/data.ts';
 import { drawSheet, type Sheet } from '../book/grow.ts';
 import { button, gap, heading, text, type Block, type Lie, type Room } from '../book/leaf.ts';
 import { stackRow, whatOf } from '../book/stacks.ts';
-import { editable, type PageEdit } from '../book/textEdit.ts';
+import { editable, type PageEdit } from '../book/editFrame.ts';
 import { iconKey } from '../book/icons.ts';
 import type { Turn } from '../book/recipe.ts';
 import { drawEntry, drawMark, iconOf, INK, KIND_COLOR, own, ownUrl, pageUrl } from './art.ts';

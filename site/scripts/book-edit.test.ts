@@ -7,12 +7,13 @@ import { execFileSync } from 'node:child_process';
 import { unzipSync, strFromU8 } from 'fflate';
 import { bookStore, memoryStore, BOOK_WORK_VERSION, type BookEdit } from '../src/edit/bookStore.ts';
 import { patchZip, repoPatch, blobId, type FileChange } from '../src/edit/patch.ts';
-import { rawLoader, rawUrl, RawError } from '../src/edit/raw.ts';
+import { commitLoader, rawLoader, rawUrl, RawError } from '../src/edit/raw.ts';
 import { langValue, setLangValue } from '../src/edit/lang.ts';
 import { BookSession, bookZip } from '../src/edit/bookEdits.ts';
 import { editAt, placeId, placesOf, slotName, whereOf } from '../src/lexica/editing.ts';
 import type { GuideEdit, LexicaEdit, ThaumEdit } from '../src/edit/editData.ts';
-import { diffRows, findIn, forField, fromField, guideExportable, lineOf, pageFile } from '../src/edit/source.ts';
+import { diffRows, findIn, forField, fromField, lineOf } from '../src/edit/source.ts';
+import { guideExportable, pageFile } from '../src/guide/editing.ts';
 import * as thaum from '../src/thaum/editing.ts';
 import { fieldStart, guideLocate, keepMine, lexicaLocate, rebase, thaumLocate } from '../src/edit/drift.ts';
 import { bookExports, exportsOf } from '../src/edit/exports.ts';
@@ -120,6 +121,34 @@ test('patches apply with git', (t) => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  }
+});
+
+test('blob ids are git\'s own, and --3way merges through them where a plain apply fails', (t) => {
+  assert.equal(blobId(''), 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391');
+  assert.equal(blobId('one\ntwo\nthree\n'), '4cb29ea38f70d7c61b2a3a25b02e3bdf44905402');
+  assert.equal(blobId('a=1\r\nb=2\r\n'), '37f325c092da2a0ec00cc85dc3e6b70463c3ae4f');
+  assert.equal(blobId('Flüssigkeit é ✓ 🌸'), '4d2146a03ccbfafd741fbc3e18bce8a5883eeb44');
+  try {
+    execFileSync('git', ['--version']);
+  } catch {
+    return t.skip('no git');
+  }
+  const base = 'one\ntwo\nthree\nfour\nfive\n', dir = mkdtempSync(join(tmpdir(), 'book-3way-'));
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, stdio: 'pipe' });
+  try {
+    writeFileSync(join(dir, 'f.txt'), base);
+    git('init', '-q');
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    writeFileSync(join(dir, 'f.txt'), base.replace('three', 'three upstream'));
+    git('commit', '-qam', 'upstream');
+    writeFileSync(join(dir, 'x.patch'), repoPatch([{ repo: 'A/B', path: 'f.txt', base, text: base.replace('one', 'ONE') }]));
+    assert.throws(() => git('apply', '--check', 'x.patch'));
+    git('apply', '--3way', 'x.patch');
+    assert.equal(readFileSync(join(dir, 'f.txt'), 'utf8'), 'ONE\ntwo\nthree upstream\nfour\nfive\n');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -544,4 +573,27 @@ test('drift: a guide page changed upstream and edited again keeps upstream\'s ot
   assert.deepEqual(fieldStart(clash, d, theirs), { text: clash.text, locked: true });
   assert.deepEqual(fieldStart(null, null, theirs), { text: theirs, locked: false });
   assert.deepEqual(fieldStart(only, null, theirs), { text: only.text, locked: false });
+});
+
+test('BASE.txt names the commit of each tag where GitHub says it', async () => {
+  const sha = '1f18441' + '0'.repeat(33), asked: string[] = [];
+  let fail = true;
+  const commit = commitLoader(async (url, init) => {
+    asked.push(`${url} ${new Headers(init?.headers).get('accept')}`);
+    if (fail) throw new Error('offline');
+    return new Response(`${sha}\n`);
+  });
+  assert.equal(await commit('A/Guide', '0.1.32'), undefined);
+  fail = false;
+  assert.equal(await commit('A/Guide', '0.1.32'), sha);
+  assert.equal(await commit('A/Guide', '0.1.32'), sha);
+  assert.equal(await commit('A/Guide', 'b'.repeat(40)), 'b'.repeat(40));
+  assert.deepEqual(asked, Array(2).fill('https://api.github.com/repos/A/Guide/commits/0.1.32 application/vnd.github.sha'));
+  const nope = commitLoader(async () => new Response('Not Found', { status: 404 }));
+  assert.equal(await nope('A/Guide', 'x y'), undefined);
+
+  const e: BookEdit = { repo: 'A/Guide', ref: '0.1.32', path: 'p.md', base: 'a\n', text: 'b\n' };
+  const base = async (z: Uint8Array) => strFromU8(unzipSync(z)['BASE.txt']);
+  assert.equal(await base(await bookZip([e], async () => 'a\n', { commit })), `A/Guide 0.1.32 ${sha}\n`);
+  assert.equal(await base(await bookZip([e], async () => 'a\n', { commit: nope })), 'A/Guide 0.1.32\n');
 });

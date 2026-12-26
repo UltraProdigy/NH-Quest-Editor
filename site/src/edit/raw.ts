@@ -38,3 +38,22 @@ export function rawLoader(get: typeof fetch = (...a) => fetch(...a)) {
 }
 
 export const loadRaw = rawLoader();
+
+const SHA = /^[0-9a-f]{40}$/;
+/** The commit a tag names, from GitHub's API, once per repo and tag; undefined when GitHub doesn't say. */
+export function commitLoader(get: typeof fetch = (...a) => fetch(...a)) {
+  const cache = new Map<string, Promise<string | undefined>>();
+  return (repo: string, ref: string): Promise<string | undefined> => {
+    if (SHA.test(ref)) return Promise.resolve(ref);
+    const url = `https://api.github.com/repos/${repo}/commits/${encodeURIComponent(ref)}`;
+    let p = cache.get(url);
+    if (!p) {
+      p = get(url, { headers: { Accept: 'application/vnd.github.sha' } })
+        .then(async (r) => ((t) => (SHA.test(t) ? t : undefined))(r.ok ? (await r.text()).trim() : ''), () => undefined);
+      p.then((c) => c ?? cache.delete(url));
+      cache.set(url, p);
+    }
+    return p;
+  };
+}
+export const commitOf = commitLoader();

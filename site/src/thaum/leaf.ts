@@ -5,7 +5,7 @@ import { drawString, stringWidth } from '../gui/font.ts';
 import { gap, heading, type Block, type Room } from '../book/leaf.ts';
 import { trim } from '../book/parts.ts';
 import type { Turn } from '../book/recipe.ts';
-import type { PageEdit } from '../book/textEdit.ts';
+import type { PageEdit } from '../book/editFrame.ts';
 import { drawIcon, INK } from './art.ts';
 import type { Book, Entry } from './model.ts';
 import type { Body, Page } from './pages.ts';
