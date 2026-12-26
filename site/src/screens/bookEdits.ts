@@ -33,7 +33,7 @@ export class BookEditsScreen extends Screen {
     return 'Edits';
   }
   route() {
-    return `#/book-edits/${this.book}`;
+    return `#/bookEdits/${this.book}`;
   }
 
   build() {
@@ -63,10 +63,10 @@ export class BookEditsScreen extends Screen {
     const w = list.transform.w(), describe = this.describe ?? ((e: BookEdit) => ({ group: e.key ?? e.path, part: '' }));
     const rows = edits.map((e) => ({ e, ...describe(e) })).sort((a, b) => a.group.localeCompare(b.group));
     rows.forEach(({ e, group, part }, i) => {
-      const ry = i * 26, head = trim(part ? `${group}: ${part}` : group, w - 70), what = trim(e.text.replace(/§./g, ''), w - 70);
+      const ry = i * 26, head = trim(part ? `${group}: ${part}` : group, w - 70), what = trim(e.text.replace(/[&§][0-9a-fk-or]/gi, '').replace(/<br\s*\/?>/gi, ' '), w - 70);
       list.add(new Paint(new Rect(0, ry, w - 64, 24), (gfx: Gfx) => {
-        drawString(gfx, head, 0, ry + 2, 0xffffffff);
-        drawString(gfx, what, 0, ry + 13, 0xffa0a0a0);
+        drawString(gfx, head, 0, ry + 2, col('text_main').argb());
+        drawString(gfx, what, 0, ry + 13, col('text_watermark').argb());
       }));
       list.add(new PanelButton(new Rect(w - 60, ry + 2, 56, 18), { text: 'Revert', onClick: () => void session.revert(e).then(() => this.host.refresh()) }));
     });
