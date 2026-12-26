@@ -3,7 +3,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { noticeText, notices, packageDir } from './third-party.ts';
 
@@ -33,6 +35,31 @@ test('every dependency and the ported code, each once with its licence', () => {
   assert.match(mdx.text, /Copyright \(c\) 2020 Titus Wormer <tituswormer@gmail\.com>/);
   assert.match(mdx.text, /Permission is hereby granted/);
   assert.equal(all.at(-1), mdx);
+});
+
+function fixture(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), 'third-party-')), pkgDir = join(dir, 'node_modules', 'p');
+  mkdirSync(pkgDir, { recursive: true });
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(pkgDir, name), text);
+  return dir;
+}
+
+test('licence files under other names, and the SPDX text when a package ships none', (t) => {
+  const run = (files: Record<string, string>) => {
+    const dir = fixture(files);
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    return () => notices([join(dir, 'node_modules/p/index.js')], root)[0];
+  };
+  const pj = (o: object) => JSON.stringify({ name: 'p', version: '1.0.0', ...o });
+  assert.equal(run({ 'package.json': pj({ license: 'ISC' }), 'LICENCE.md': 'ISC text' })().text, 'ISC text');
+  assert.equal(run({ 'package.json': pj({ license: 'MIT' }), 'COPYING': 'copying text' })().text, 'copying text');
+  // like format 0.2.2: the old licenses list, the copyright only in the readme
+  const format = run({ 'package.json': pj({ licenses: [{ type: 'MIT', url: 'http://sjs.mit-license.org' }] }), 'Readme.md': 'License\n=======\n\nCopyright 2010 - 2014 Sami Samhuri sami@samhuri.net\n\n[MIT license](http://sjs.mit-license.org)\n' })();
+  assert.equal(format.license, 'MIT');
+  assert.match(format.text, /^MIT License\n\nCopyright 2010 - 2014 Sami Samhuri sami@samhuri\.net\n\nPermission is hereby granted/);
+  assert.match(run({ 'package.json': pj({ license: 'MIT', author: { name: 'A B' } }) })().text, /^MIT License\n\nCopyright \(c\) A B\n\nPermission/);
+  assert.throws(run({ 'package.json': pj({}) }), /p: no licence file and no licence named/);
+  assert.throws(run({ 'package.json': pj({ license: 'WTFPL' }) }), /p: no licence file and no text for WTFPL/);
 });
 
 test('the built file names every package in the built chunks', { skip: !process.env.BUILD_LOG || !process.env.SITE_DIST }, () => {
