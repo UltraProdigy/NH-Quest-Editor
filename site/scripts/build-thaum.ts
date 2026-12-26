@@ -107,7 +107,7 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   /** A text only with a mod that the export lists as allowing it. */
   const textOf = (t: Text | undefined) => (hasText && t?.text?.trim() && t.by && !t.withheld && !KEPT_OUT.includes(t.by) && Object.hasOwn(book.sources ?? {}, t.by) ? t.text : undefined);
   if (book.langFiles) checkWithheld(book);
-  const files = hasText ? langFiles(book.langFiles, (mod) => !KEPT_OUT.includes(mod) && !Object.hasOwn(book.leftOut ?? {}, mod)) : [];
+  const files = edit && hasText ? langFiles(book.langFiles, (mod) => !KEPT_OUT.includes(mod) && !Object.hasOwn(book.leftOut ?? {}, mod)) : [];
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'pages'), { recursive: true });
   const stats: Stats = {
@@ -246,27 +246,29 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
       });
     }),
   };
-  // Checked in every build: a text that isn't shown has no file. Written only with --edit.
-  const count = (to: Record<string, number>, mod: string) => (to[mod] = (to[mod] ?? 0) + 1);
-  const editOf = (t: Text | undefined, at: string) => {
-    const e = editText(t, !!textOf(t), files, at);
-    if (e) count(e.length === 1 ? stats.edit.code : stats.edit.texts, e.length === 1 ? t!.by! : files[e[1]!].mod);
-    // The editor's preview makes the shown text from an edited value the same way.
-    if (e?.[2] !== undefined && !stepsOf(e[2], t!.text!)) stats.warnings.push(`${at}: shown text isn't its lang value with a tag or blanks filled`);
-    return e;
-  };
-  const research: Record<string, LangTexts> = {};
-  for (const r of sorted) {
-    const name = editName(r, undefined, files, r.key);
-    if (name) count(stats.edit.names, files[name[1]!].mod);
-    const pages = Object.fromEntries((r.pages ?? []).flatMap((p, i) => {
-      const e = p.t === 'text' ? editOf(p, `${r.key}#${i + 1}`) : undefined;
-      return e ? [[String(i + 1), e]] : [];
-    }));
-    const e = filled({ name, about: editOf(r.about, `${r.key} subtitle`), pages: Object.keys(pages).length ? pages : undefined }) as LangTexts;
-    if (Object.keys(e).length) research[r.key] = e;
+  // Only with --edit: a text that isn't shown has no file, and edit.json.
+  if (edit && hasText) {
+    const count = (to: Record<string, number>, mod: string) => (to[mod] = (to[mod] ?? 0) + 1);
+    const editOf = (t: Text | undefined, at: string) => {
+      const e = editText(t, !!textOf(t), files, at);
+      if (e) count(e.length === 1 ? stats.edit.code : stats.edit.texts, e.length === 1 ? t!.by! : files[e[1]!].mod);
+      // The editor's preview makes the shown text from an edited value the same way.
+      if (e?.[2] !== undefined && !stepsOf(e[2], t!.text!)) stats.warnings.push(`${at}: shown text isn't its lang value with a tag or blanks filled`);
+      return e;
+    };
+    const research: Record<string, LangTexts> = {};
+    for (const r of sorted) {
+      const name = editName(r, undefined, files, r.key);
+      if (name) count(stats.edit.names, files[name[1]!].mod);
+      const pages = Object.fromEntries((r.pages ?? []).flatMap((p, i) => {
+        const e = p.t === 'text' ? editOf(p, `${r.key}#${i + 1}`) : undefined;
+        return e ? [[String(i + 1), e]] : [];
+      }));
+      const e = filled({ name, about: editOf(r.about, `${r.key} subtitle`), pages: Object.keys(pages).length ? pages : undefined }) as LangTexts;
+      if (Object.keys(e).length) research[r.key] = e;
+    }
+    write('edit.json', { v: 1, files, research } satisfies ThaumEdit);
   }
-  if (edit && hasText) write('edit.json', { v: 1, files, research } satisfies ThaumEdit);
   write('recipes.json', shownIn);
   if (questbook) {
     try {

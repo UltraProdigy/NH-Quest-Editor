@@ -22,7 +22,8 @@ export function checkWithheld(tree: unknown, at = 'export') {
 export function langFiles(files: LangFile[] | undefined, allowed: (mod: string) => boolean): LangFile[] {
   return (files ?? []).map((f, i) => {
     if (!allowed(f.mod)) throw new Error(`lang file ${i} is of a mod whose texts aren't shown`);
-    if (!/^[\w.-]+\/[\w.-]+$/.test(f.repo) || !/^src\/main\/resources\/assets\/[\w.-]+\/lang\/en_US\.lang$/.test(f.path) || !/^[\w.+-]+$/.test(f.ref)) {
+    // The exporter reads en_US.lang in any case, and a tag can be a mod's own version string.
+    if (!/^[\w.-]+\/[\w.-]+$/.test(f.repo) || !/^src\/main\/resources\/assets\/[\w.-]+\/lang\/en_us\.lang$/i.test(f.path) || !/^[\w.+-]([\w.+ -]*[\w.+-])?$/.test(f.ref)) {
       throw new Error(`lang file ${i} isn't a mod's lang file`);
     }
     return { mod: f.mod, repo: f.repo, path: f.path, ref: f.ref };

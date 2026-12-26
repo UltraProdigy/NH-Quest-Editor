@@ -181,7 +181,7 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
   /** A text only with a mod that the export lists as allowing it. */
   const textOf = (t: Text | undefined) => (book.pageText === true && t?.text?.trim() && Object.hasOwn(book.sources ?? {}, t.by ?? 'Botania') ? t.text : undefined);
   if (book.langFiles) checkWithheld(book);
-  const files = book.pageText === true ? langFiles(book.langFiles, (mod) => mod !== 'Thaumcraft' && Object.hasOwn(book.sources ?? {}, mod)) : [];
+  const files = edit && book.pageText === true ? langFiles(book.langFiles, (mod) => mod !== 'Thaumcraft' && Object.hasOwn(book.sources ?? {}, mod)) : [];
 
   let read: ReturnType<typeof readTabs> | null = null;
   try {
@@ -327,24 +327,26 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
       chunk: chunkOf.get(shortKey(e.key)), pages: e.pages.length || undefined,
     })),
   });
-  // Checked in every build: a text that isn't shown has no file. Written only with --edit.
-  const count = (to: Record<string, number>, file: number) => (to[files[file].mod] = (to[files[file].mod] ?? 0) + 1);
-  const entries: Record<string, LangTexts> = {};
-  for (const e of sorted) {
-    const key = shortKey(e.key);
-    const editOf = (t: Text | undefined, at: string) => {
-      const x = editText(t, !!textOf(t), files, `${key} ${at}`);
-      if (x?.[1] !== undefined) count(stats.edit.texts, x[1]);
-      return x;
-    };
-    const name = editName(e, e.key, files, key);
-    if (name) count(stats.edit.names, name[1]!);
-    const pages = Object.fromEntries(e.pages.flatMap((p, i) => [[String(i + 1), editOf(p, `page ${i + 1}`)], [`${i + 1}.top`, editOf(p.top, `page ${i + 1} top`)]])
-      .filter(([, x]) => x));
-    const x = filled({ name, tagline: editOf(e.tagline, 'tagline'), pages: Object.keys(pages).length ? pages : undefined }) as LangTexts;
-    if (Object.keys(x).length) entries[key] = x;
+  // Only with --edit: a text that isn't shown has no file, and edit.json.
+  if (edit && book.pageText === true) {
+    const count = (to: Record<string, number>, file: number) => (to[files[file].mod] = (to[files[file].mod] ?? 0) + 1);
+    const entries: Record<string, LangTexts> = {};
+    for (const e of sorted) {
+      const key = shortKey(e.key);
+      const editOf = (t: Text | undefined, at: string) => {
+        const x = editText(t, !!textOf(t), files, `${key} ${at}`);
+        if (x?.[1] !== undefined) count(stats.edit.texts, x[1]);
+        return x;
+      };
+      const name = editName(e, e.key, files, key);
+      if (name) count(stats.edit.names, name[1]!);
+      const pages = Object.fromEntries(e.pages.flatMap((p, i) => [[String(i + 1), editOf(p, `page ${i + 1}`)], [`${i + 1}.top`, editOf(p.top, `page ${i + 1} top`)]])
+        .filter(([, x]) => x));
+      const x = filled({ name, tagline: editOf(e.tagline, 'tagline'), pages: Object.keys(pages).length ? pages : undefined }) as LangTexts;
+      if (Object.keys(x).length) entries[key] = x;
+    }
+    write('edit.json', { v: 1, files, entries } satisfies LexicaEdit);
   }
-  if (edit && book.pageText === true) write('edit.json', { v: 1, files, entries } satisfies LexicaEdit);
   write('recipes.json', shownIn);
   if (questbook) {
     try {

@@ -317,8 +317,19 @@ test('build: edit data only with --edit and only for shown texts; a withheld tex
   bad.forEach((change, i) => {
     const f = fixture(join(root, `bad${i}`), (b) => (setup(b), change(b)));
     writeFileSync(join(f.src, 'NOTICE.txt'), 'By a made-up maker.');
-    assert.throws(() => buildLexica(f.src, f.out, f.neiDir), /withheld|not shown|unknown lang file|lang file 0/, String(i));
+    assert.throws(() => buildLexica(f.src, f.out, f.neiDir, undefined, true), /withheld|not shown|unknown lang file|lang file 0/, String(i));
+    // Without --edit only a withheld text with its key or file fails the book.
+    if (i < 2) assert.throws(() => buildLexica(f.src, f.out, f.neiDir), /withheld/, String(i));
+    else {
+      buildLexica(f.src, f.out, f.neiDir);
+      assert.ok(existsSync(join(f.out, 'index.json')) && !existsSync(join(f.out, 'edit.json')), String(i));
+    }
   });
+  const loose = [{ ...files[0], path: 'src/main/resources/assets/botania/lang/en_us.lang', ref: '1.0 build 5' }];
+  const ok = fixture(join(root, 'loose'), (b) => (setup(b), void Object.assign(b, { langFiles: loose })));
+  writeFileSync(join(ok.src, 'NOTICE.txt'), 'By a made-up maker.');
+  buildLexica(ok.src, ok.out, ok.neiDir, undefined, true);
+  assert.deepEqual(json(ok.out, 'edit.json').files, loose);
   rmSync(root, { recursive: true });
 });
 
