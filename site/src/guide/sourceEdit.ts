@@ -32,6 +32,17 @@ const CSS = `
 
 let styled = false;
 
+const widths = new Map<string, number>();
+function charWidth(font: string) {
+  let w = widths.get(font);
+  if (w === undefined) {
+    const g = document.createElement('canvas').getContext('2d')!;
+    g.font = font;
+    widths.set(font, (w = g.measureText('0'.repeat(20)).width / 20 || 7));
+  }
+  return w;
+}
+
 export class SourceEditor {
   readonly page: string;
   readonly at: At;
@@ -42,6 +53,7 @@ export class SourceEditor {
   private box = document.createElement('div');
   private bar = document.createElement('div');
   private query = document.createElement('input');
+  private count = document.createElement('span');
   private gutter = document.createElement('div');
   private area = document.createElement('textarea');
   private diff = document.createElement('div');
@@ -69,7 +81,7 @@ export class SourceEditor {
     this.query.placeholder = 'Find';
     this.query.spellcheck = false;
     this.query.setAttribute('aria-label', 'Find');
-    this.bar.append(this.query);
+    this.bar.append(this.query, this.count);
     const body = document.createElement('div');
     body.className = 'body';
     this.gutter.className = 'gutter';
@@ -97,9 +109,10 @@ export class SourceEditor {
       } else if (e.key === 'Escape') {
         e.preventDefault();
         this.bar.hidden = true;
-        this.area.focus();
+        this.area.focus({ preventScroll: true });
       }
     });
+    this.query.addEventListener('input', () => (this.count.textContent = ''));
     this.show();
     void this.load();
   }
@@ -157,7 +170,9 @@ export class SourceEditor {
     this.timer = 0;
     const text = this.text;
     if (text === null) return;
-    void bookSession('guide').set({ ...this.at, base: this.base, text });
+    const session = bookSession('guide'), n = session.edits.length;
+    void session.set({ ...this.at, base: this.base, text });
+    if (session.edits.length !== n) this.update();
   }
 
   revert() {
@@ -232,13 +247,20 @@ export class SourceEditor {
     const v = this.area.value, q = this.query.value;
     const i = findIn(v, q, back ? this.area.selectionStart : this.area.selectionEnd, back);
     this.query.style.color = q && i < 0 ? '#f08080' : '';
-    if (i < 0) return;
+    if (i < 0) return void (this.count.textContent = '');
+    let n = 0, at = 0;
+    const low = v.toLowerCase(), s = q.toLowerCase();
+    for (let j = low.indexOf(s); j >= 0; j = low.indexOf(s, j + s.length)) {
+      n++;
+      if (j <= i) at = n;
+    }
+    this.count.textContent = `${at}/${n}`;
     this.area.setSelectionRange(i, i + q.length);
-    const lh = parseFloat(getComputedStyle(this.area).lineHeight) || 16;
-    this.area.scrollTop = Math.max(0, lineOf(v, i) * lh - this.area.clientHeight / 3);
-    // The field shows the found text selected only while it has focus; the find box keeps it otherwise.
-    this.area.focus({ preventScroll: true });
-    this.query.focus({ preventScroll: true });
+    const st = getComputedStyle(this.area), lh = parseFloat(st.lineHeight) || 16, line = lineOf(v, i);
+    const col = i - (v.lastIndexOf('\n', i - 1) + 1), cw = charWidth(st.font);
+    this.area.scrollTop = Math.max(0, line * lh - this.area.clientHeight / 3);
+    const x = col * cw;
+    if (x < this.area.scrollLeft || x + q.length * cw > this.area.scrollLeft + this.area.clientWidth - 12) this.area.scrollLeft = Math.max(0, x - this.area.clientWidth / 3);
   }
 
   /** Over the GUI at `p` (GUI pixels), or out of sight with null. */
