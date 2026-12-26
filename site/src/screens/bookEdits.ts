@@ -8,7 +8,9 @@ import { tr } from '../gui/lang.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
 import { Paint, Press, trim } from '../book/parts.ts';
-import { describers, bookZip, exportFilters, openers } from '../edit/bookEdits.ts';
+import { describers, bookZip, openers } from '../edit/bookEdits.ts';
+import { exportsOf } from '../edit/exports.ts';
+import { loadEditData } from '../edit/editData.ts';
 import { keepMine } from '../edit/drift.ts';
 import type { BookEdit, EditBook } from '../edit/bookStore.ts';
 import { bookSession } from '../edit/mode.ts';
@@ -113,7 +115,7 @@ export class BookEditsScreen extends Screen {
     this.error = '';
     this.host.refresh();
     try {
-      const all = await bookSession(this.book).exportable(), filter = exportFilters.get(this.book), edits = filter ? await filter(all) : all;
+      const edits = exportsOf(this.book, await loadEditData(this.book), await bookSession(this.book).exportable());
       if (!edits.length) throw new Error('Nothing to export');
       download(`${NAMES[this.book]}-edits-${new Date().toISOString().slice(0, 10)}.zip`, await bookZip(edits, undefined, { files: this.book === 'guide' }), 'application/zip');
     } catch (e) {

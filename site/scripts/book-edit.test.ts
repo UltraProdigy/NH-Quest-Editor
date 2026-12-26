@@ -15,6 +15,9 @@ import type { GuideEdit, LexicaEdit, ThaumEdit } from '../src/edit/editData.ts';
 import { diffRows, findIn, forField, fromField, guideExportable, lineOf, pageFile } from '../src/edit/source.ts';
 import * as thaum from '../src/thaum/editing.ts';
 import { guideLocate, keepMine, lexicaLocate, rebase, thaumLocate } from '../src/edit/drift.ts';
+import { bookExports, exportsOf } from '../src/edit/exports.ts';
+import { EDIT_BOOKS } from '../src/edit/bookStore.ts';
+import * as lexicaEditing from '../src/lexica/editing.ts';
 
 const edit = (text: string): BookEdit => ({ repo: 'Example/Mod', ref: '1.0.0', path: 'lang/en_US.lang', key: 'a.b', base: 'old', text });
 
@@ -487,4 +490,34 @@ test('drift: the session carries over and saves, flags on the page, resolves, an
     rmSync(dir, { recursive: true, force: true });
   }
   await assert.rejects(bookZip([lang('a', 'A', 'x', '1.0'), lang('b', 'B upstream', 'y', '1.1')], load), /at 1.0 and 1.1/);
+});
+
+test('kept-out texts never export: a forged edit in any book, with or without edit data', async () => {
+  const forged: BookEdit = { repo: 'GTNewHorizons/Railcraft', ref: '9.18.4', path: 'src/main/resources/assets/railcraft/lang/en_US.lang',
+    key: 'thaumcraft.research.RC_Crowbar.page.1', base: 'Upstream text.', text: 'Mine.' };
+  const keptFile = { mod: 'Railcraft', repo: forged.repo, path: forged.path, ref: forged.ref };
+  const ok: BookEdit = { repo: 'A/Botania', ref: '1', path: 'b.lang', key: 'x.name', base: 'Flower', text: 'Bloom' };
+  const lexica: LexicaEdit = { v: 1, files: [{ mod: 'Botania', repo: 'A/Botania', path: 'b.lang', ref: '1' }, keptFile],
+    entries: { flower: { name: ['x.name', 0], pages: { '1': [forged.key!, 1] } } } };
+  const thaumData: ThaumEdit = { v: 1, files: [keptFile], research: { RC: { pages: { '1': [forged.key!, 0] } } } };
+  const guide: GuideEdit = { v: 1, repo: 'GTNewHorizons/GTNH-Guide-Pack', ref: '0.1.32', pages: { 'x:a.md': 'a.md' } };
+  const datas = { lexica, thaumonomicon: thaumData, guide };
+  const forgedFile: BookEdit = { ...forged, key: undefined };
+
+  assert.deepEqual(Object.keys(bookExports).sort(), [...EDIT_BOOKS].sort());
+  for (const book of EDIT_BOOKS) {
+    assert.deepEqual(exportsOf(book, null, [forged, forgedFile, ok]), [], `${book} without edit data`);
+    assert.deepEqual(exportsOf(book, datas[book], [forged, forgedFile]), [], `${book} with edit data`);
+  }
+  assert.deepEqual(exportsOf('lexica', lexica, [forged, ok, { ...ok, ref: '0' }, { ...ok, repo: 'B/Botania' }]), [ok]);
+  assert.equal(lexicaEditing.whereOf(lexica, 'flower', '1'), null);
+  assert.equal(lexicaEditing.placesOf(lexica).get(lexicaEditing.placeId(forged)), undefined);
+
+  // Edit mode off: no edit data, so the session itself lets nothing through either.
+  const mem = memoryStore();
+  await bookStore(mem).save('lexica', [forged, ok]);
+  const off = new BookSession('lexica', bookStore(mem));
+  assert.deepEqual(await off.exportable(), []);
+  const on = new BookSession('lexica', bookStore(mem), async () => lexicaLocate(lexica), async () => 'x.name=Flower\n');
+  assert.deepEqual(exportsOf('lexica', lexica, await on.exportable()), [ok]);
 });

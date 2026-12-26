@@ -28,11 +28,11 @@ import type { ThaumScreen } from './screen.ts';
 import { textPage } from './textPage.ts';
 import { TextEditor } from '../book/textEdit.ts';
 import { addEditsLink, editsRow } from '../screens/bookEdits.ts';
-import { describers, exportFilters, locators, openers } from '../edit/bookEdits.ts';
+import { describers, locators, openers } from '../edit/bookEdits.ts';
 import { thaumLocate } from '../edit/drift.ts';
 import { bookSession, canEditBook } from '../edit/mode.ts';
 import { loadEditData, type ThaumEdit } from '../edit/editData.ts';
-import { exportable, KEPT_OUT, placeId, placesOf, shownOf, slotName, stepsOf, whereOf } from './editing.ts';
+import { KEPT_OUT, placeId, placesOf, shownOf, slotName, stepsOf, whereOf } from './editing.ts';
 import { loadThaum } from './data.ts';
 
 describers.set('thaumonomicon', async () => {
@@ -48,7 +48,6 @@ openers.set('thaumonomicon', async (from, e) => {
   const data = await loadEditData('thaumonomicon'), p = data && placesOf(data).get(placeId(e))?.[0];
   if (p) (await import('./screen.ts')).openResearch(from, p.research, Number(p.slot) || 0);
 });
-exportFilters.set('thaumonomicon', async (edits) => exportable(await loadEditData('thaumonomicon'), edits));
 
 /** Text for reading is larger on phones. */
 const PHONE_ZOOM = 1.6;

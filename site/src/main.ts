@@ -28,7 +28,7 @@ import { mapSettings } from './screens/questCanvas.ts';
 import { setGameNames } from './screens/taskPanels.ts';
 import { loadPrefs } from './prefs.ts';
 import { setRefresh, editKey } from './edit/session.ts';
-import { isEditBook, resumeEditMode } from './edit/mode.ts';
+import { canEditBook, isEditBook, resumeEditMode } from './edit/mode.ts';
 import { BookEditsScreen } from './screens/bookEdits.ts';
 import { EditsScreen } from './screens/edits.ts';
 import { ReviewScreen, ReviewPickerScreen } from './screens/review.ts';
@@ -363,7 +363,7 @@ async function start() {
     },
     bookEdits: async ([arg]) => {
       const book = arg as BookId;
-      if (!canChange() || !isEditBook(book) || !(await pages[book]([])) || !host.screen) return false;
+      if (!isEditBook(book) || !canEditBook(book) || !(await pages[book]([])) || !host.screen) return false;
       host.show(new BookEditsScreen(host.screen, book), false);
       return true;
     },

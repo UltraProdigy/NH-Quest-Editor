@@ -76,11 +76,12 @@ export class BookSession {
     void this.set(now);
     return true;
   }
-  /** What may go into the patches: edits at the export's tag, none flagged. */
+  /** What may go into the patches: edits at the export's tag, none flagged; nothing without edit data. */
   async exportable() {
     await this.load();
     const locate = await this.locate().catch(() => null);
-    return this.edits.filter((e) => !this.drift.has(e) && (!locate || ((h) => !!h && sameHere(h, e))(locate(e))));
+    if (!locate) return [];
+    return this.edits.filter((e) => !this.drift.has(e) && ((h) => !!h && sameHere(h, e))(locate(e)));
   }
   async clear() {
     await this.saving;
@@ -135,5 +136,3 @@ export const describers = new Map<EditBook, () => Promise<(e: BookEdit) => { gro
 export const openers = new Map<EditBook, (from: Screen, e: BookEdit) => Promise<void>>();
 /** Where a book's texts are written now, from its edit data. */
 export const locators = new Map<EditBook, () => Promise<Locate | null>>();
-/** The edits a book lets into its patches, where it checks them. */
-export const exportFilters = new Map<EditBook, (edits: BookEdit[]) => Promise<BookEdit[]>>();

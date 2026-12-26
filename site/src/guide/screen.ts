@@ -16,11 +16,11 @@ import { bookmarkHotkeys } from '../nei/itemPanel.ts';
 import { openLookup } from '../nei/recipeScreen.ts';
 import { addMark, creditsRow } from '../book/credits.ts';
 import { Press } from '../book/parts.ts';
-import { describers, exportFilters, locators, openers } from '../edit/bookEdits.ts';
+import { describers, locators, openers } from '../edit/bookEdits.ts';
 import { guideLocate, keepMine } from '../edit/drift.ts';
 import { bookSession, canEditBook } from '../edit/mode.ts';
 import { loadEditData, type GuideEdit } from '../edit/editData.ts';
-import { guideExportable, pageFile } from '../edit/source.ts';
+import { pageFile } from '../edit/source.ts';
 import { BookEditsScreen, editsRow } from '../screens/bookEdits.ts';
 import { SourceEditor, type Place } from './sourceEdit.ts';
 import { isPhone } from '../phoneMenu.ts';
@@ -46,7 +46,6 @@ openers.set('guide', async (from, e) => {
   const data = await loadEditData('guide'), page = data && Object.keys(data.pages).find((id) => data.pages[id] === e.path);
   if (page) openPage(from, { page });
 });
-exportFilters.set('guide', async (edits) => guideExportable(await loadEditData('guide'), edits));
 
 /** Narrower than this (GUI pixels), the list of pages opens over the page. */
 const WIDE = 420;
