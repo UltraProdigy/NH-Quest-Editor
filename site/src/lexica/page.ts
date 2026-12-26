@@ -32,6 +32,17 @@ export interface PageEnv extends Room {
   height?: number;
   /** The way to the other book's entry on the same item. */
   other?: { title: string; press: () => void } | null;
+  /** In edit mode: the texts that can be changed, by slot ("name", "tagline", "3", "3.top"). */
+  edit?: PageEdit | null;
+}
+export interface PageEdit {
+  can(slot: string): boolean;
+  changed(slot: string): boolean;
+  open(slot: string): void;
+  /** The text as edited. */
+  say(slot: string, shown: string | undefined): string | undefined;
+  /** The slot being typed in. */
+  editing?: string;
 }
 
 /** Items listed before the rest waits for a click. */
@@ -39,10 +50,34 @@ const LISTED = 8;
 const NAME_X = 28;
 /** A text of the book, in colours that can be read on its paper. */
 const written = (s: string) => INK.words!(paperText(s));
+const say = (env: PageEnv, slot: string, shown: string | undefined) => (env.edit ? env.edit.say(slot, shown) : shown);
 
-function head({ book, entry: e, width, accent }: PageEnv): Block {
+/** A text that can be changed: framed, and a press opens it. */
+function editable(b: Block, slot: string, env: PageEnv): Block {
+  const ed = env.edit;
+  if (!ed?.can(slot)) return b;
+  return {
+    h: b.h + 2,
+    draw(gfx, mx, my) {
+      gfx.push();
+      gfx.translate(0, 1);
+      b.draw(gfx, mx, my - 1);
+      gfx.pop();
+      const on = ed.editing === slot || (my >= 0 && my < b.h + 2 && mx >= -3 && mx < env.width + 3);
+      const c = ed.changed(slot) ? env.accent : on ? INK.dim : INK.line, w = env.width + 6, h = b.h + 2;
+      gfx.fill(-3, 0, w, 1, c);
+      gfx.fill(-3, h - 1, w, 1, c);
+      gfx.fill(-3, 0, 1, h, c);
+      gfx.fill(w - 4, 0, 1, h, c);
+    },
+    at: (mx, my) => b.at?.(mx, my - 1) ?? { press: () => ed.open(slot), tip: ['Edit'] },
+  };
+}
+
+function head(env: PageEnv): Block {
+  const { book, entry: e, width, accent } = env;
   const { key, name } = book.categories[e.cat];
-  const lines = splitString(INK.words!(e.name), width - NAME_X, true), under = splitString(name, width - NAME_X, true);
+  const lines = splitString(INK.words!(say(env, 'name', e.name) ?? ''), width - NAME_X, true), under = splitString(name, width - NAME_X, true);
   return {
     h: Math.max(26, (lines.length + under.length) * 10 + 6),
     draw(gfx) {
@@ -92,8 +127,9 @@ function leading(env: PageEnv): Block[] {
 
 function openingPage(env: PageEnv): Block[] {
   const { entry: e, body } = env;
-  const out: Block[] = [head(env), gap(2)];
-  if (e.tagline) out.push(text(`§o${written(e.tagline)}`, env, INK.dim), gap(4));
+  const out: Block[] = [editable(head(env), 'name', env), gap(2)];
+  const tagline = say(env, 'tagline', e.tagline);
+  if (tagline) out.push(editable(text(`§o${written(tagline)}`, env, INK.dim), 'tagline', env), gap(4));
   const known = facts(env);
   if (known.length) out.push(...known, gap(2));
   if (env.other) out.push(button(env.other.title, env, env.other.press), gap(6));
@@ -103,19 +139,20 @@ function openingPage(env: PageEnv): Block[] {
   return [...out, ...leading(env)];
 }
 
-function gamePage(page: Page, env: PageEnv): Block[] {
-  const says = page.text ? [text(written(page.text), env, INK.text)] : [];
+function gamePage(page: Page, n: number, env: PageEnv): Block[] {
+  const own = say(env, String(n), page.text), top = say(env, `${n}.top`, page.top);
+  const says = own ? [editable(text(written(own), env, INK.text), String(n), env)] : [];
   if (!Object.hasOwn(KINDS, page.t)) return says;
   const shown = pictureOf(page, env);
   return [
-    ...(shown ? [] : [text(KINDS[page.t], env, env.accent, true), gap(6)]), ...(page.top ? [text(written(page.top), env), gap(6)] : []),
+    ...(shown ? [] : [text(KINDS[page.t], env, env.accent, true), gap(6)]), ...(top ? [editable(text(written(top), env), `${n}.top`, env), gap(6)] : []),
     ...(shown ? [shown] : contents(page, env)), ...(says.length ? [gap(8), ...says] : []),
   ];
 }
 
 export function blocksOf(leaf: Leaf, env: PageEnv): Block[] {
   try {
-    return leaf.page ? gamePage(leaf.page, env) : openingPage(env);
+    return leaf.page ? gamePage(leaf.page, leaf.number, env) : openingPage(env);
   } catch (e) {
     console.error('Lexica Botania page:', env.entry.key, leaf.number, e);
     return [text('This page can\'t be shown.', env)];

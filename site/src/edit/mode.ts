@@ -6,9 +6,16 @@ import type { BookId } from '../routes.ts';
 import { startEditing } from './session.ts';
 import { bookStore, EDIT_BOOKS, type EditBook } from './bookStore.ts';
 import { idbStore } from './storage.ts';
+import { BookSession } from './bookEdits.ts';
 
 export const editMode = { on: false };
 export const bookWork = bookStore(idbStore);
+const sessions = new Map<EditBook, BookSession>();
+export function bookSession(book: EditBook): BookSession {
+  let s = sessions.get(book);
+  if (!s) sessions.set(book, (s = new BookSession(book, bookWork)));
+  return s;
+}
 
 export const isEditBook = (id: BookId): id is EditBook => (EDIT_BOOKS as readonly string[]).includes(id);
 export const canEditBook = (id: BookId) => editMode.on && canChange() && isEditBook(id);

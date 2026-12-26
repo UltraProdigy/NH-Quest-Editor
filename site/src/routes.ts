@@ -29,6 +29,7 @@ export const ROUTES = {
   quest: { book: 'questbook', path: 'quest', preview: true },
   search: { book: 'questbook', path: 'search' },
   edits: { book: 'questbook', path: 'edits' },
+  bookEdits: { book: null, path: 'book-edits' },
   review: { book: 'questbook', path: 'review' },
   nei: { book: 'nei', path: 'nei' },
   recipe: { book: 'nei', path: 'recipe', preview: true },

@@ -11,7 +11,7 @@ import { exportZip, exportPatch } from '../edit/export.ts';
 import { book } from '../store.ts';
 import { stripFormatting } from '../gui/font.ts';
 
-function download(name: string, data: Uint8Array | string, type: string) {
+export function download(name: string, data: Uint8Array | string, type: string) {
   const blob = new Blob([data as BlobPart], { type });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

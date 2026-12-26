@@ -66,6 +66,7 @@ export function bookStore(store: KeyStore) {
       if (w) await store.put(aside(KEYS[book]), w);
       await store.delete(KEYS[book]);
     }),
+    hasCleared: async (book: EditBook) => !!(await read(aside(KEYS[book]))),
     /** Put back the work the last clear() dropped; null if there is none. */
     restore: async (book: EditBook) => {
       const w = await read(aside(KEYS[book]));

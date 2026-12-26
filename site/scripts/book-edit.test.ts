@@ -8,6 +8,10 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { bookStore, memoryStore, BOOK_WORK_VERSION, type BookEdit } from '../src/edit/bookStore.ts';
 import { patchZip, repoPatch, blobId, type FileChange } from '../src/edit/patch.ts';
 import { rawLoader, rawUrl, RawError } from '../src/edit/raw.ts';
+import { langValue, setLangValue } from '../src/edit/lang.ts';
+import { BookSession, bookZip } from '../src/edit/bookEdits.ts';
+import { editAt, placeId, placesOf, slotName, whereOf } from '../src/lexica/editing.ts';
+import type { LexicaEdit } from '../src/edit/editData.ts';
 
 const edit = (text: string): BookEdit => ({ repo: 'Example/Mod', ref: '1.0.0', path: 'lang/en_US.lang', key: 'a.b', base: 'old', text });
 
@@ -138,4 +142,108 @@ test('raw loader fetches once per file and explains failures', async () => {
   mode = 'ok';
   assert.equal(await load('A/B', '1.0', 'y.md'), 'text of y.md');
   assert.equal(asked.filter((u) => u.endsWith('/y.md')).length, 2);
+});
+
+test('lang values: last line of a key wins, only its value changes', () => {
+  const file = '# a=comment\r\na.b=one\r\nc=x=y\r\na.b=two\r\nd=\r\n';
+  assert.equal(langValue(file, 'a.b'), 'two');
+  assert.equal(langValue(file, 'c'), 'x=y');
+  assert.equal(langValue(file, 'd'), '');
+  assert.equal(langValue(file, '# a'), null);
+  assert.equal(langValue(file, 'a'), null);
+  assert.equal(setLangValue(file, 'a.b', 'line1\nline2'), '# a=comment\r\na.b=one\r\nc=x=y\r\na.b=line1<br>line2\r\nd=\r\n');
+  assert.equal(setLangValue('k=v', 'k', 'w'), 'k=w');
+  assert.throws(() => setLangValue(file, 'nope', 'x'), /nope is not in the file/);
+});
+
+test('book session saves each change, reverts one, clears and restores', async () => {
+  const mem = memoryStore();
+  const s = new BookSession('lexica', bookStore(mem));
+  await s.load();
+  assert.equal(s.edits.length, 0);
+  const at = { repo: 'Example/Mod', path: 'lang/en_US.lang' };
+  await s.set({ ...at, ref: '1.0', key: 'a', base: 'A', text: 'A2' });
+  await s.set({ ...at, ref: '1.0', key: 'b', base: 'B', text: 'B2' });
+  await s.set({ ...at, ref: '1.0', key: 'a', base: 'A', text: 'A3' });
+  assert.deepEqual(s.edits.map((e) => e.text), ['B2', 'A3']);
+  await s.set({ ...at, ref: '1.0', key: 'b', base: 'B', text: 'B' });
+  assert.deepEqual(s.edits.map((e) => e.key), ['a']);
+  const again = new BookSession('lexica', bookStore(mem));
+  await again.load();
+  assert.equal(again.find({ ...at, key: 'a' })!.text, 'A3');
+  await again.revert({ ...at, key: 'a' });
+  assert.equal(await bookStore(mem).load('lexica'), null);
+  await again.set({ ...at, ref: '1.0', key: 'c', base: 'C', text: 'C2' });
+  await again.clear();
+  assert.ok(again.canRestore);
+  assert.equal(again.edits.length, 0);
+  await again.restore();
+  assert.deepEqual(again.edits.map((e) => e.key), ['c']);
+  assert.ok(!again.canRestore);
+});
+
+test('book edits export one patch per repo that git applies with --3way', async (t) => {
+  try {
+    execFileSync('git', ['--version']);
+  } catch {
+    return t.skip('no git');
+  }
+  const files: Record<string, string> = {
+    'Example/Botania lang/en_US.lang': 'x.name=Flower\nx.page.0=Old &ltext<br>more\nx.tagline=Pretty\n',
+    'Example/Addon lang/en_US.lang': 'y.name=Bee\r\ny.page.0=Buzz\r\n',
+  };
+  const asked: string[] = [];
+  const load = async (repo: string, ref: string, path: string) => {
+    asked.push(`${repo}@${ref}`);
+    return files[`${repo} ${path}`];
+  };
+  const edits: BookEdit[] = [
+    { repo: 'Example/Botania', ref: '1.0-GTNH', path: 'lang/en_US.lang', key: 'x.page.0', base: 'Old &ltext<br>more', text: 'New &ltext' },
+    { repo: 'Example/Botania', ref: '1.0-GTNH', path: 'lang/en_US.lang', key: 'x.tagline', base: 'Pretty', text: 'Very pretty' },
+    { repo: 'Example/Addon', ref: '2.0', path: 'lang/en_US.lang', key: 'y.name', base: 'Bee', text: 'Honey Bee' },
+  ];
+  const zip = Object.fromEntries(Object.entries(unzipSync(await bookZip(edits, load))).map(([k, v]) => [k, strFromU8(v)]));
+  assert.deepEqual(Object.keys(zip), ['Addon.patch', 'BASE.txt', 'Botania.patch']);
+  assert.equal(zip['BASE.txt'], 'Example/Addon 2.0\nExample/Botania 1.0-GTNH\n');
+  assert.deepEqual(asked.sort(), ['Example/Addon@2.0', 'Example/Botania@1.0-GTNH']);
+  for (const [repo, name, want] of [
+    ['Example/Botania', 'Botania', 'x.name=Flower\nx.page.0=New &ltext\nx.tagline=Very pretty\n'],
+    ['Example/Addon', 'Addon', 'y.name=Honey Bee\r\ny.page.0=Buzz\r\n'],
+  ]) {
+    const dir = mkdtempSync(join(tmpdir(), 'book-edits-'));
+    try {
+      mkdirSync(join(dir, 'lang'));
+      writeFileSync(join(dir, 'lang/en_US.lang'), files[`${repo} lang/en_US.lang`]);
+      execFileSync('git', ['init', '-q'], { cwd: dir });
+      execFileSync('git', ['add', '-A'], { cwd: dir });
+      writeFileSync(join(dir, 'x.patch'), zip[`${name}.patch`]);
+      execFileSync('git', ['apply', '--3way', 'x.patch'], { cwd: dir });
+      assert.equal(readFileSync(join(dir, 'lang/en_US.lang'), 'utf8'), want);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('lexica edit data: where a slot is written, and every place of a key', () => {
+  const data: LexicaEdit = {
+    v: 1,
+    files: [{ mod: 'Botania', repo: 'A/Botania', path: 'b.lang', ref: '1' }, { mod: 'Addon', repo: 'A/Addon', path: 'a.lang', ref: '2' }],
+    entries: {
+      flower: { name: ['x.name', 0], tagline: ['x.tag', 0], pages: { '1': ['x.p0', 0], '2': ['code.made'], '2.top': ['x.top', 0] } },
+      copy: { pages: { '1': ['x.p0', 0] } },
+      bee: { name: ['y.name', 1] },
+    },
+  };
+  assert.deepEqual(whereOf(data, 'flower', 'tagline'), { file: data.files[0], key: 'x.tag' });
+  assert.deepEqual(whereOf(data, 'bee', 'name'), { file: data.files[1], key: 'y.name' });
+  assert.equal(whereOf(data, 'flower', '2'), null);
+  assert.equal(whereOf(data, 'flower', '9'), null);
+  assert.equal(whereOf(data, 'nope', 'name'), null);
+  assert.equal(whereOf(null, 'flower', 'name'), null);
+  assert.deepEqual(editAt(whereOf(data, 'bee', 'name')!, 'Bee', 'Honey Bee'), { repo: 'A/Addon', ref: '2', path: 'a.lang', key: 'y.name', base: 'Bee', text: 'Honey Bee' });
+  const places = placesOf(data);
+  assert.deepEqual(places.get(placeId({ path: 'b.lang', key: 'x.p0' })), [{ entry: 'flower', slot: '1' }, { entry: 'copy', slot: '1' }]);
+  assert.equal(places.get(placeId({ path: 'b.lang', key: 'code.made' })), undefined);
+  assert.deepEqual([slotName('name'), slotName('3'), slotName('3.top')], ['name', 'page 3', 'page 3, above']);
 });

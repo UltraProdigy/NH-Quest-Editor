@@ -1,0 +1,101 @@
+// A book's edits: what changed, revert one, clear all, and one zip of patches for pull requests by hand. Dev only.
+
+import { Screen } from '../gui/screen.ts';
+import { CanvasEmpty, Transform, Align, Rect, contains, type Gfx } from '../gui/core.ts';
+import { tex, col } from '../gui/theme.ts';
+import { PanelButton, PanelTextBox, CanvasTextured, CanvasScrolling, PanelVScrollBar } from '../gui/widgets.ts';
+import { tr } from '../gui/lang.ts';
+import { drawString, stringWidth } from '../gui/font.ts';
+import { isPhone, type MenuRow } from '../phoneMenu.ts';
+import { Paint, Press, trim } from '../book/parts.ts';
+import { describers, bookZip } from '../edit/bookEdits.ts';
+import type { BookEdit, EditBook } from '../edit/bookStore.ts';
+import { bookSession } from '../edit/mode.ts';
+import { download } from './edits.ts';
+
+const NAMES: Record<EditBook, string> = { guide: 'guide', thaumonomicon: 'thaum', lexica: 'lexica' };
+type Describe = (e: BookEdit) => { group: string; part: string };
+
+export class BookEditsScreen extends Screen {
+  private confirm = false;
+  private busy = false;
+  private error = '';
+  private describe: Describe | null = null;
+
+  readonly book: EditBook;
+  constructor(parent: Screen | null, book: EditBook) {
+    super(parent);
+    this.book = book;
+    const session = bookSession(book);
+    void Promise.all([session.load(), describers.get(book)?.().then((d) => (this.describe = d), () => null)]).then(() => this.host?.screen === this && this.host.refresh());
+  }
+  title() {
+    return 'Edits';
+  }
+  route() {
+    return `#/book-edits/${this.book}`;
+  }
+
+  build() {
+    const session = bookSession(this.book), edits = session.edits;
+    const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
+    const inner = bg.add(new CanvasEmpty(new Transform(Align.FULL_BOX, [16, 16, 16, 16])));
+    inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 0, 0, -16]), '§lEdits').setAlignment(1).setColor(col('text_header')));
+    const y = 24;
+    const button = (x: number, text: string, onClick: () => void, active = true) =>
+      inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, x, y, 148, 20), { text, onClick, active }));
+    button(-152, this.busy ? 'Downloading...' : 'Download patches', () => void this.export(), edits.length > 0 && !this.busy);
+    if (!edits.length && session.canRestore) button(4, 'Restore', () => void session.restore().then(() => this.host.refresh()));
+    else button(4, this.confirm ? '§4Click again to clear' : 'Clear all', () => {
+      if (!this.confirm) {
+        this.confirm = true;
+        return this.host.refresh();
+      }
+      this.confirm = false;
+      void session.clear().then(() => this.host.refresh());
+    }, edits.length > 0);
+
+    const top = y + 28;
+    const say = [this.error && `§4${this.error}`, session.saveFailed && '§4Saving failed'].filter(Boolean).join('  ');
+    const listTop = say ? top + 14 : top;
+    if (say) inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, top, 0, -top - 12]), say).setColor(col('text_main')));
+    const list = inner.add(new CanvasScrolling(new Transform(Align.FULL_BOX, [0, listTop, 16, 24])));
+    const w = list.transform.w(), describe = this.describe ?? ((e: BookEdit) => ({ group: e.key ?? e.path, part: '' }));
+    const rows = edits.map((e) => ({ e, ...describe(e) })).sort((a, b) => a.group.localeCompare(b.group));
+    rows.forEach(({ e, group, part }, i) => {
+      const ry = i * 26, head = trim(part ? `${group}: ${part}` : group, w - 70), what = trim(e.text.replace(/§./g, ''), w - 70);
+      list.add(new Paint(new Rect(0, ry, w - 64, 24), (gfx: Gfx) => {
+        drawString(gfx, head, 0, ry + 2, 0xffffffff);
+        drawString(gfx, what, 0, ry + 13, 0xffa0a0a0);
+      }));
+      list.add(new PanelButton(new Rect(w - 60, ry + 2, 56, 18), { text: 'Revert', onClick: () => void session.revert(e).then(() => this.host.refresh()) }));
+    });
+    const sb = inner.add(new PanelVScrollBar(new Transform(Align.RIGHT_EDGE, [-8, listTop, 0, 24])));
+    list.scrollY = sb;
+    inner.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -100, -16, 200, 16), { text: tr('gui.done'), onClick: () => this.host.back() }));
+  }
+
+  private async export() {
+    this.busy = true;
+    this.error = '';
+    this.host.refresh();
+    try {
+      download(`${NAMES[this.book]}-edits-${new Date().toISOString().slice(0, 10)}.zip`, await bookZip(bookSession(this.book).edits), 'application/zip');
+    } catch (e) {
+      this.error = (e as Error).message;
+    }
+    this.busy = false;
+    if (this.host.screen === this) this.host.refresh();
+  }
+}
+
+/** The way to a book's Edits from the book: a word by the credits mark, or a row of the phone's menu. */
+export function addEditsLink(screen: Screen, book: EditBook) {
+  if (isPhone()) return;
+  const n = bookSession(book).edits.length, s = n ? `Edits (${n})` : 'Edits', w = stringWidth(s) + 4;
+  const r = new Rect(screen.width - 12 - w, screen.height - 10, w, 10);
+  screen.root.add(new Press(r, (gfx, mx, my) => drawString(gfx, s, r.rx + 2, r.ry + 1, contains(r, mx, my) ? 0xffe6e6ea : 0xff7c7c86), () => screen.host.show(new BookEditsScreen(screen, book))));
+}
+export const editsRow = (screen: Screen, book: EditBook): MenuRow => ({
+  name: 'Edits', here: false, icon: () => {}, pick: () => screen.host.show(new BookEditsScreen(screen, book)),
+});
