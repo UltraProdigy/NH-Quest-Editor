@@ -5,7 +5,8 @@
 // Thaumcraft's or can't be shown is only marked with whose it is, and the texts' keys never are there. Nor is the book's
 // art: an icon that is a book picture becomes a mark the reader draws. Our own descriptions go in thaum-words.json
 // (research key -> text).
-// Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--quests <questbook.json>] [--summary]
+// With --edit (dev builds), edit.json says where each shown text and name is written upstream.
+// Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--quests <questbook.json>] [--edit] [--summary]
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -14,13 +15,15 @@ import { chunkName, filled, firstLine, kb, keyOf, oresIn, plain, stackOf, stacks
 import { readTabs } from './book-match.ts';
 import { readQuests, show, type ShownIn } from './book-quests.ts';
 import { chunkPages } from './build-guide.ts';
+import { checkWithheld, editName, editText, langFiles, type NameWhere, type Where } from './book-edit-data.ts';
+import type { LangTexts, ThaumEdit } from '../src/edit/editData.ts';
 import { NeiRecipes, wanted, type BookRecipe } from './thaum-match.ts';
 import { questResearch } from './thaum-quests.ts';
 
 export const FORMAT = 'nh-quest-editor.thaumonomicon.v1';
 
 /** `withheld`: whose text it is, or "unknown", when it can't be published. */
-interface Text { text?: string; by?: string; withheld?: string }
+interface Text extends Where { text?: string; by?: string; withheld?: string }
 interface Page extends Text {
   t: string;
   needs?: string;
@@ -31,7 +34,7 @@ interface Page extends Text {
   blocks?: Ingredient[];
   aspects?: Record<string, number>;
 }
-interface Research {
+interface Research extends NameWhere {
   key: string;
   tab: number;
   at: [number, number];
@@ -58,6 +61,7 @@ interface ThaumJson {
   sources?: Record<string, Partial<Record<'name' | 'author' | 'license' | 'licenseUrl' | 'url', string>>>;
   /** The names of the mods whose texts were withheld, by id. */
   leftOut?: Record<string, string>;
+  langFiles?: { mod: string; repo: string; path: string; ref: string }[];
   tabs: { key: string; name: string; bounds: number[] }[];
   research: Research[];
   enchantments: { id: number; name: string; maxLevel?: number; xp?: number; instability?: number; aspects?: Record<string, number>; components?: Ingredient[]; research?: string }[];
@@ -80,7 +84,12 @@ export interface Stats {
   quests: number | null;
   warnings: string[];
   files: Record<string, number>;
+  /** Per mod: shown texts that can be changed, made in code, and names that can be changed. */
+  edit: { texts: Record<string, number>; code: Record<string, number>; names: Record<string, number> };
 }
+
+/** Never shown, whatever an export says. */
+export const KEPT_OUT = ['Thaumcraft', 'Automagy', 'TaintedMagic', 'Railcraft', 'ExtraUtilities', 'unknown'];
 
 /** NEI's recipes from its built data, for the tabs the book's recipes can be in. */
 function neiRecipes(dir: string, book: ThaumJson): NeiRecipes {
@@ -88,7 +97,7 @@ function neiRecipes(dir: string, book: ThaumJson): NeiRecipes {
   return new NeiRecipes(items, tabs, book.ores, book.aspects.map((a) => a.tag));
 }
 
-export function buildThaum(src: string, out: string, neiDir: string, words: Record<string, string> = {}, questbook?: string): Stats {
+export function buildThaum(src: string, out: string, neiDir: string, words: Record<string, string> = {}, questbook?: string, edit = false): Stats {
   const book = JSON.parse(readFileSync(join(src, 'thaum.json'), 'utf8')) as ThaumJson;
   if (book.format !== 'nh-quest-editor.books.thaum.v1') throw new Error(`unknown Thaumonomicon format ${book.format}`);
   if (typeof book.pageText !== 'boolean') throw new Error('the export doesn\'t say whether it has page text');
@@ -96,10 +105,15 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   const notice = join(src, 'NOTICE.txt');
   if (hasText && !existsSync(notice)) throw new Error('the texts have no NOTICE.txt');
   /** A text only with a mod that the export lists as allowing it. */
-  const textOf = (t: Text | undefined) => (hasText && t?.text?.trim() && t.by && !t.withheld && Object.hasOwn(book.sources ?? {}, t.by) ? t.text : undefined);
+  const textOf = (t: Text | undefined) => (hasText && t?.text?.trim() && t.by && !t.withheld && !KEPT_OUT.includes(t.by) && Object.hasOwn(book.sources ?? {}, t.by) ? t.text : undefined);
+  if (book.langFiles) checkWithheld(book);
+  const files = hasText ? langFiles(book.langFiles, (mod) => !KEPT_OUT.includes(mod) && !Object.hasOwn(book.leftOut ?? {}, mod)) : [];
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'pages'), { recursive: true });
-  const stats: Stats = { tabs: book.tabs.length, research: book.research.length, pages: 0, told: 0, untold: 0, chunks: 0, recipes: {}, neiRecipes: 0, quests: null, warnings: [], files: {} };
+  const stats: Stats = {
+    tabs: book.tabs.length, research: book.research.length, pages: 0, told: 0, untold: 0, chunks: 0, recipes: {}, neiRecipes: 0, quests: null, warnings: [], files: {},
+    edit: { texts: {}, code: {}, names: {} },
+  };
   const write = (name: string, data: unknown) => {
     const json = JSON.stringify(data);
     writeFileSync(join(out, name), json);
@@ -232,6 +246,25 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
       });
     }),
   };
+  // Checked in every build: a text that isn't shown has no file. Written only with --edit.
+  const count = (to: Record<string, number>, mod: string) => (to[mod] = (to[mod] ?? 0) + 1);
+  const editOf = (t: Text | undefined, at: string) => {
+    const e = editText(t, !!textOf(t), files, at);
+    if (e) count(e.length === 1 ? stats.edit.code : stats.edit.texts, e.length === 1 ? t!.by! : files[e[1]!].mod);
+    return e;
+  };
+  const research: Record<string, LangTexts> = {};
+  for (const r of sorted) {
+    const name = editName(r, undefined, files, r.key);
+    if (name) count(stats.edit.names, files[name[1]!].mod);
+    const pages = Object.fromEntries((r.pages ?? []).flatMap((p, i) => {
+      const e = p.t === 'text' ? editOf(p, `${r.key}#${i + 1}`) : undefined;
+      return e ? [[String(i + 1), e]] : [];
+    }));
+    const e = filled({ name, about: editOf(r.about, `${r.key} subtitle`), pages: Object.keys(pages).length ? pages : undefined }) as LangTexts;
+    if (Object.keys(e).length) research[r.key] = e;
+  }
+  if (edit && hasText) write('edit.json', { v: 1, files, research } satisfies ThaumEdit);
   write('recipes.json', shownIn);
   if (questbook) {
     try {
@@ -253,6 +286,8 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   return stats;
 }
 
+const sum = (counts: Record<string, number>) => Object.values(counts).reduce((a, n) => a + n, 0);
+
 export function report(s: Stats): string {
   const sizes = Object.entries(s.files);
   const total = sizes.reduce((a, [, n]) => a + n, 0);
@@ -260,6 +295,7 @@ export function report(s: Stats): string {
     `**Thaumonomicon**: ${s.tabs} tabs, ${s.research} entries, ${s.pages} pages in ${s.chunks} chunks; ${sizes.length} files, ${kb(total)} ` +
       `(${sizes.filter(([n]) => !n.startsWith('pages/')).map(([n, b]) => `${n} ${kb(b)}`).join(', ')}, largest chunk ${kb(Math.max(0, ...sizes.filter(([n]) => n.startsWith('pages/')).map(([, b]) => b)))}).`,
     `- ${s.told} text pages and subtitles, ${s.untold} more only marked`,
+    ...(s.files['edit.json'] ? [`- edit.json ${kb(s.files['edit.json'])}: ${sum(s.edit.texts)} texts and ${sum(s.edit.names)} names in lang files, ${sum(s.edit.code)} texts made in code`] : []),
     `Its recipes among NEI's ${s.neiRecipes}:`,
     ...Object.entries(s.recipes).map(([type, r]) => `- ${type}: ${r.matched} of ${r.all} matched` +
       Object.entries(r.why).map(([why, at]) => `; ${why}: ${at.length}`).join('')),
@@ -273,9 +309,10 @@ function main(argv: string[]) {
   const option = (name: string) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const wordsFile = option('--words') ?? fileURLToPath(new URL('../thaum-words.json', import.meta.url));
   const questbook = option('--quests');
+  const edit = argv.includes('--edit');
   const [src, out, nei] = argv.filter((a, i) => !a.startsWith('--') && !/^--(words|quests)$/.test(argv[i - 1] ?? ''));
   if (!src || !out || !nei) {
-    console.error('Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--quests <questbook.json>] [--summary]');
+    console.error('Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--quests <questbook.json>] [--edit] [--summary]');
     process.exit(2);
   }
   const say = (text: string) => {
@@ -283,7 +320,7 @@ function main(argv: string[]) {
   };
   let s: Stats;
   try {
-    s = buildThaum(resolve(src), resolve(out), resolve(nei), existsSync(wordsFile) ? JSON.parse(readFileSync(wordsFile, 'utf8')) : {}, questbook && resolve(questbook));
+    s = buildThaum(resolve(src), resolve(out), resolve(nei), existsSync(wordsFile) ? JSON.parse(readFileSync(wordsFile, 'utf8')) : {}, questbook && resolve(questbook), edit);
   } catch (e) {
     // Nothing half-written stays, so the site has no Thaumonomicon rather than a broken one.
     rmSync(resolve(out), { recursive: true, force: true });

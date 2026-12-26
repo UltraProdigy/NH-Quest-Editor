@@ -4,7 +4,8 @@
 // about the same item) and previews.json.
 // Pages keep the book's own recipes, as NEI has no mana. Texts, pictures (pictures/, named by content) and the notice of
 // whose they are (NOTICE.txt) are only there when the export has them (its `pageText`); the texts' keys never are.
-// Usage: node scripts/build-lexica.ts <books/lexica dir> <out dir> <nei dir> [--quests <questbook.json>] [--summary]
+// With --edit (dev builds), edit.json says where each shown text and name is written upstream.
+// Usage: node scripts/build-lexica.ts <books/lexica dir> <out dir> <nei dir> [--quests <questbook.json>] [--edit] [--summary]
 
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,6 +15,8 @@ import { chunkName, filled, firstLine, kb, keyOf, oresIn, plain, stackOf, stacks
 import { readTabs } from './book-match.ts';
 import { readQuests, show, type Shown, type ShownIn } from './book-quests.ts';
 import { chunkPages } from './build-guide.ts';
+import { checkWithheld, editName, editText, langFiles, type NameWhere, type Where } from './book-edit-data.ts';
+import type { LangTexts, LexicaEdit } from '../src/edit/editData.ts';
 import { LEXICA_TAB, LexicaRecipes, settleTags, wanted, type LexicaRecipe } from './lexica-match.ts';
 import { questLexica } from './lexica-quests.ts';
 
@@ -31,7 +34,7 @@ export function partsOf(list: Page['components']): Record<string, number[]> | un
 }
 
 /** `by`: the mod whose text it is, unless it is Botania's. */
-interface Text { lang?: string; text?: string; by?: string }
+interface Text extends Where { text?: string; by?: string }
 interface Source { name: string; author: string; license: string; licenseUrl: string; url: string }
 interface Recipe {
   out?: Ingredient;
@@ -55,7 +58,7 @@ interface Page extends Text {
   texture?: string;
   components?: { at: number[]; block: string; meta?: number }[];
 }
-interface Entry {
+interface Entry extends NameWhere {
   key: string;
   by?: string;
   cat: number;
@@ -78,6 +81,7 @@ interface LexicaJson {
   sources?: Record<string, Source>;
   /** Texture name -> file. */
   pictures?: Record<string, string>;
+  langFiles?: { mod: string; repo: string; path: string; ref: string }[];
   categories: { key: string; name: string; icon?: string }[];
   start?: string[];
   stations?: Record<string, Ingredient>;
@@ -124,6 +128,8 @@ export interface Stats {
   quests: number | null;
   warnings: string[];
   files: Record<string, number>;
+  /** Per mod: shown texts and names that can be changed. */
+  edit: { texts: Record<string, number>; names: Record<string, number> };
 }
 
 interface OtherBook { research?: { key?: string; name?: string; icon?: string }[] }
@@ -141,14 +147,14 @@ function sameResearch(entries: Entry[], itemsOf: (e: Entry) => Record<string, nu
   return out;
 }
 
-export function buildLexica(src: string, out: string, neiDir: string, questbook?: string): Stats {
+export function buildLexica(src: string, out: string, neiDir: string, questbook?: string, edit = false): Stats {
   const book = JSON.parse(readFileSync(join(src, 'lexica.json'), 'utf8')) as LexicaJson;
   if (book.format !== 'nh-quest-editor.books.lexica.v1') throw new Error(`unknown Lexica Botania format ${book.format}`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'pages'), { recursive: true });
   const stats: Stats = {
     categories: book.categories.length, entries: book.entries.length, pages: 0, texts: 0, untold: 0, unseen: 0, chunks: 0, empty: 0,
-    recipes: {}, neiRecipes: 0, linked: 0, explained: [0, 0], research: 0, quests: null, warnings: [], files: {},
+    recipes: {}, neiRecipes: 0, linked: 0, explained: [0, 0], research: 0, quests: null, warnings: [], files: {}, edit: { texts: {}, names: {} },
   };
   const save = (name: string, data: Buffer) => {
     writeFileSync(join(out, name), data);
@@ -174,6 +180,8 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
   }
   /** A text only with a mod that the export lists as allowing it. */
   const textOf = (t: Text | undefined) => (book.pageText === true && t?.text?.trim() && Object.hasOwn(book.sources ?? {}, t.by ?? 'Botania') ? t.text : undefined);
+  if (book.langFiles) checkWithheld(book);
+  const files = book.pageText === true ? langFiles(book.langFiles, (mod) => mod !== 'Thaumcraft' && Object.hasOwn(book.sources ?? {}, mod)) : [];
 
   let read: ReturnType<typeof readTabs> | null = null;
   try {
@@ -319,6 +327,24 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
       chunk: chunkOf.get(shortKey(e.key)), pages: e.pages.length || undefined,
     })),
   });
+  // Checked in every build: a text that isn't shown has no file. Written only with --edit.
+  const count = (to: Record<string, number>, file: number) => (to[files[file].mod] = (to[files[file].mod] ?? 0) + 1);
+  const entries: Record<string, LangTexts> = {};
+  for (const e of sorted) {
+    const key = shortKey(e.key);
+    const editOf = (t: Text | undefined, at: string) => {
+      const x = editText(t, !!textOf(t), files, `${key} ${at}`);
+      if (x?.[1] !== undefined) count(stats.edit.texts, x[1]);
+      return x;
+    };
+    const name = editName(e, e.key, files, key);
+    if (name) count(stats.edit.names, name[1]!);
+    const pages = Object.fromEntries(e.pages.flatMap((p, i) => [[String(i + 1), editOf(p, `page ${i + 1}`)], [`${i + 1}.top`, editOf(p.top, `page ${i + 1} top`)]])
+      .filter(([, x]) => x));
+    const x = filled({ name, tagline: editOf(e.tagline, 'tagline'), pages: Object.keys(pages).length ? pages : undefined }) as LangTexts;
+    if (Object.keys(x).length) entries[key] = x;
+  }
+  if (edit && book.pageText === true) write('edit.json', { v: 1, files, entries } satisfies LexicaEdit);
   write('recipes.json', shownIn);
   if (questbook) {
     try {
@@ -350,12 +376,15 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
   return stats;
 }
 
+const sum = (counts: Record<string, number>) => Object.values(counts).reduce((a, n) => a + n, 0);
+
 export function report(s: Stats): string {
   const sizes = Object.entries(s.files), pictures = sizes.filter(([n]) => n.startsWith('pictures/'));
   return [
     `**Lexica Botania**: ${s.categories} categories, ${s.entries} entries, ${s.pages} pages in ${s.chunks} chunks; ${sizes.length} files, ${kb(sizes.reduce((a, [, n]) => a + n, 0))} ` +
       `(${sizes.filter(([n]) => !/^(pages|pictures)\//.test(n)).map(([n, b]) => `${n} ${kb(b)}`).join(', ')}, largest chunk ${kb(Math.max(0, ...sizes.filter(([n]) => n.startsWith('pages/')).map(([, b]) => b)))}).`,
     `- ${s.texts} text pages, ${s.untold} of them only in the game; ${s.empty} recipe pages whose recipes the pack removed`,
+    ...(s.files['edit.json'] ? [`- edit.json ${kb(s.files['edit.json'])}: ${sum(s.edit.texts)} texts and ${sum(s.edit.names)} names in lang files`] : []),
     ...(pictures.length ? [`- ${pictures.length} pictures, ${kb(pictures.reduce((a, [, n]) => a + n, 0))}; ${s.unseen} pages whose picture isn't there`] : []),
     `Its recipes among NEI's ${s.neiRecipes}:`,
     ...Object.entries(s.recipes).map(([type, r]) => `- ${type}: ${r.matched} of ${r.all} matched` +
@@ -370,9 +399,10 @@ export function report(s: Stats): string {
 function main(argv: string[]) {
   const summary = argv.includes('--summary');
   const questbook = argv.includes('--quests') ? argv[argv.indexOf('--quests') + 1] : undefined;
+  const edit = argv.includes('--edit');
   const [src, out, nei] = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--quests');
   if (!src || !out || !nei) {
-    console.error('Usage: node scripts/build-lexica.ts <books/lexica dir> <out dir> <nei dir> [--quests <questbook.json>] [--summary]');
+    console.error('Usage: node scripts/build-lexica.ts <books/lexica dir> <out dir> <nei dir> [--quests <questbook.json>] [--edit] [--summary]');
     process.exit(2);
   }
   const say = (text: string) => {
@@ -380,7 +410,7 @@ function main(argv: string[]) {
   };
   let s: Stats;
   try {
-    s = buildLexica(resolve(src), resolve(out), resolve(nei), questbook && resolve(questbook));
+    s = buildLexica(resolve(src), resolve(out), resolve(nei), questbook && resolve(questbook), edit);
   } catch (e) {
     // Nothing half-written stays, so the site has no Lexica Botania rather than a broken one.
     rmSync(resolve(out), { recursive: true, force: true });

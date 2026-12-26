@@ -3,7 +3,8 @@
 // named by its sha1 (the 3D data has it) with its size; a ponder's first keyframe goes into its tag. Templates are put into the
 // pages that use them, previews.json has what the Worker says about a page in link previews, and quests.json
 // the pages bound to each quest.
-// Usage: node scripts/build-guide.ts <books/guide dir> <out dir> [--summary]
+// With --edit (dev builds), edit.json has each page's file in the guide pack's repo at the pack's tag.
+// Usage: node scripts/build-guide.ts <books/guide dir> <out dir> [--edit] [--summary]
 
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,6 +16,7 @@ import { ponderStart, snbtSize } from '../src/guide/scenes.ts';
 import { questPages } from '../src/guide/lookup.ts';
 import { titleOf, type GuideNode, type PageEntry } from '../src/guide/model.ts';
 import type { QuestPages } from '../src/guideEntry.ts';
+import type { GuideEdit } from '../src/edit/editData.ts';
 
 export const FORMAT = 'nh-quest-editor.guide.v1';
 /** Pictures wider than this are scaled down: about twice the reader's page width. */
@@ -27,6 +29,13 @@ const LOSSLESS_PIXELS = 256 * 256;
 const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
 const SCENE = /\.(snbt|json)$/i;
 const LICENSE_URL = 'https://creativecommons.org/licenses/by-nc-sa/4.0/';
+export const PACK_REPO = 'GTNewHorizons/GTNH-Guide-Pack';
+
+/** "ns:path.md" -> its English file in the pack's repo. */
+export const packPath = (id: string) => {
+  const m = /^([a-z0-9_.-]+):([\w./-]+\.md)$/.exec(id);
+  return m && !m[2].split('/').includes('..') ? `assets/${m[1]}/guidenh/_en_us/${m[2]}` : null;
+};
 
 interface Nav {
   title?: string;
@@ -116,6 +125,8 @@ const sha1 = (b: Buffer | string) => createHash('sha1').update(b).digest('hex');
 
 export interface Stats {
   pages: number;
+  /** edit.json, written with --edit. */
+  editBytes?: number;
   chunks: number;
   pictures: number;
   pictureBytesIn: number;
@@ -130,7 +141,7 @@ export interface Stats {
   bytes: number;
 }
 
-export async function buildGuide(src: string, out: string): Promise<Stats> {
+export async function buildGuide(src: string, out: string, edit = false): Promise<Stats> {
   const guide = JSON.parse(readFileSync(join(src, 'guide.json'), 'utf8')) as GuideJson;
   if (guide.format !== 'nh-quest-editor.books.guide.v1') throw new Error(`unknown guide format ${guide.format}`);
   rmSync(out, { recursive: true, force: true });
@@ -284,6 +295,16 @@ export async function buildGuide(src: string, out: string): Promise<Stats> {
   for (const [id, links] of questPages([...entries.values()])) quests[id] = links.map((l) => [l.page!, titleOf(entries.get(l.page!)!)]);
   write('quests.json', JSON.stringify(quests));
   write('previews.json', JSON.stringify(previews));
+  if (edit && guide.pack?.version) {
+    const pages = Object.fromEntries(sorted.filter((e) => !isMadeUp(e.id)).flatMap((e) => {
+      const path = packPath(e.id);
+      if (!path) stats.warnings.push(`${e.id}: no file in the pack's repo`);
+      return path ? [[e.id, path]] : [];
+    }));
+    const data = JSON.stringify({ v: 1, repo: PACK_REPO, ref: guide.pack.version, pages } satisfies GuideEdit);
+    write('edit.json', data);
+    stats.editBytes = Buffer.byteLength(data);
+  }
   // Last: a version with this file is one with a guide (move-versions.ts).
   write('index.json', JSON.stringify(index));
   stats.pages = shown.length;
@@ -295,9 +316,9 @@ const mb = (n: number) => `${(n / 1048576).toFixed(1)} MiB`;
 
 async function main(argv: string[]) {
   const summary = argv.includes('--summary');
-  const [src, out] = argv.filter((a) => a !== '--summary');
+  const [src, out] = argv.filter((a) => a !== '--summary' && a !== '--edit');
   if (!src || !out) {
-    console.error('Usage: node scripts/build-guide.ts <books/guide dir> <out dir> [--summary]');
+    console.error('Usage: node scripts/build-guide.ts <books/guide dir> <out dir> [--edit] [--summary]');
     process.exit(2);
   }
   const say = (text: string) => {
@@ -305,7 +326,7 @@ async function main(argv: string[]) {
   };
   let s: Stats;
   try {
-    s = await buildGuide(resolve(src), resolve(out));
+    s = await buildGuide(resolve(src), resolve(out), argv.includes('--edit'));
   } catch (e) {
     // Nothing half-written stays, so the site has no guide rather than a broken one.
     rmSync(resolve(out), { recursive: true, force: true });
@@ -318,6 +339,7 @@ async function main(argv: string[]) {
   const text = [
     `**Guide**: ${s.pages} pages in ${s.chunks} chunks, ${s.pictures} pictures (${mb(s.pictureBytesIn)} -> ${mb(s.pictureBytesOut)}), ` +
       `${s.latex} LaTeX, ${s.scenes} scene structures, ${s.ponders} ponders; ${s.files} files, ${mb(s.bytes)}.`,
+    ...(s.editBytes ? [`- edit.json ${(s.editBytes / 1024).toFixed(1)} KB`] : []),
     ...(s.missing.length ? [`- Missing files: ${s.missing.join(', ')}`] : []),
     ...s.warnings.map((w) => `- ${w}`),
   ].join('\n');

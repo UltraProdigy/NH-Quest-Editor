@@ -281,6 +281,47 @@ test('build: texts and taglines come along when the export has them, without the
   rmSync(root, { recursive: true });
 });
 
+test('build: edit data only with --edit and only for shown texts; a withheld text with a key or file fails the book', () => {
+  const root = temp();
+  const files = [{ mod: 'Botania', repo: 'GTNewHorizons/Botania', path: 'src/main/resources/assets/botania/lang/en_US.lang', ref: '1.0-GTNH' }];
+  const setup = (b: Made) => {
+    b.pageText = true;
+    Object.assign(b, { sources: { Botania: MAKER }, langFiles: files });
+    Object.assign(b.entries[1], { nameFile: 0 });
+    Object.assign(b.entries[1].pages[0], { text: TEXT, file: 0 });
+    Object.assign(b.entries[1].pages[2], { text: 'Calm caption', file: 0, raw: 'Calm %d caption' });
+    Object.assign((b.entries[1].pages[2] as { top: object }).top, { text: 'Calm words', file: 0 });
+    Object.assign(b.entries[2].tagline!, { text: 'Wet', file: 0 });
+    Object.assign(b.entries[2].pages[4], { text: 'Pack words', edited: true });
+    b.entries[3].pages[0] = { t: 'text', withheld: true } as never;
+  };
+  const { src, neiDir, out } = fixture(root, setup);
+  writeFileSync(join(src, 'NOTICE.txt'), 'By a made-up maker.');
+  buildLexica(src, out, neiDir);
+  assert.equal(existsSync(join(out, 'edit.json')), false);
+  const stats = buildLexica(src, out, neiDir, undefined, true);
+  assert.deepEqual(json(out, 'edit.json'), { v: 1, files, entries: {
+    reeds: { name: ['botania.entry.reeds', 0], pages: { 1: ['botania.page.reeds0', 0], 3: ['botania.page.reeds2', 0, 'Calm %d caption'], '3.top': ['botania.page.reeds2b', 0] } },
+    pond: { tagline: ['botania.tagline.pond', 0] },
+  } });
+  assert.deepEqual(stats.edit, { texts: { Botania: 4 }, names: { Botania: 1 } });
+  for (const [f, text] of raw(out)) if (f !== 'edit.json') assert.doesNotMatch(text, /botania\.(page|tagline)|"lang"|src\/main|%d/, f);
+  const bad: ((b: Made) => void)[] = [
+    (b) => void (b.entries[3].pages[0] = { t: 'text', withheld: true, lang: 'botania.page.welcome0' } as never),
+    (b) => void (b.entries[3].pages[0] = { t: 'text', withheld: true, raw: 'Old words' } as never),
+    (b) => void Object.assign(b.entries[1].pages[0], { by: 'Thaumcraft' }),
+    (b) => void Object.assign(b.entries[1].pages[0], { file: 2 }),
+    (b) => void Object.assign(b, { langFiles: [{ ...files[0], mod: 'Thaumcraft' }] }),
+    (b) => void Object.assign(b, { langFiles: [{ ...files[0], mod: 'Other' }] }),
+  ];
+  bad.forEach((change, i) => {
+    const f = fixture(join(root, `bad${i}`), (b) => (setup(b), change(b)));
+    writeFileSync(join(f.src, 'NOTICE.txt'), 'By a made-up maker.');
+    assert.throws(() => buildLexica(f.src, f.out, f.neiDir), /withheld|not shown|unknown lang file|lang file 0/, String(i));
+  });
+  rmSync(root, { recursive: true });
+});
+
 test('build: a text that isn\'t by the entry\'s mod is warned of', () => {
   const root = temp();
   const { src, neiDir, out } = fixture(root, (b) => {

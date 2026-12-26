@@ -119,10 +119,13 @@ jobs:
         # A guide that can't be built leaves the site without one; the script reports it and removes what it wrote.
         if: steps.gamedata.outputs.found == 'true'
         continue-on-error: true
+        env:
+          # The books' edit data (edit.json), only in dev builds.
+          EDIT: ${{ github.ref == 'refs/heads/dev' && '--edit' || '' }}
         run: |
           # GuideNH pages from the books stage, latest only; no guide means no guide tab.
           if [ -f ../game-data/books/guide/guide.json ]; then
-            node scripts/build-guide.ts ../game-data/books/guide public/data/latest/books/guide --summary
+            node scripts/build-guide.ts ../game-data/books/guide public/data/latest/books/guide $EDIT --summary
           else
             echo "No guide in the game data."
           fi
@@ -146,9 +149,11 @@ jobs:
         # After NEI's recipes, which its pages point into. Like the guide, it can be missing or fail on its own.
         if: steps.gamedata.outputs.found == 'true'
         continue-on-error: true
+        env:
+          EDIT: ${{ github.ref == 'refs/heads/dev' && '--edit' || '' }}
         run: |
           if [ -f ../game-data/books/thaum/thaum.json ]; then
-            node scripts/build-thaum.ts ../game-data/books/thaum public/data/latest/books/thaumonomicon public/data/latest/nei --quests public/data/latest/questbook.json --summary
+            node scripts/build-thaum.ts ../game-data/books/thaum public/data/latest/books/thaumonomicon public/data/latest/nei --quests public/data/latest/questbook.json $EDIT --summary
           else
             echo "No Thaumonomicon in the game data."
           fi
@@ -157,9 +162,11 @@ jobs:
         # Like the Thaumonomicon: after NEI's recipes, and it can be missing or fail on its own.
         if: steps.gamedata.outputs.found == 'true'
         continue-on-error: true
+        env:
+          EDIT: ${{ github.ref == 'refs/heads/dev' && '--edit' || '' }}
         run: |
           if [ -f ../game-data/books/lexica/lexica.json ]; then
-            node scripts/build-lexica.ts ../game-data/books/lexica public/data/latest/books/lexica public/data/latest/nei --quests public/data/latest/questbook.json --summary
+            node scripts/build-lexica.ts ../game-data/books/lexica public/data/latest/books/lexica public/data/latest/nei --quests public/data/latest/questbook.json $EDIT --summary
           else
             echo "No Lexica Botania in the game data."
           fi

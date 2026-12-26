@@ -305,6 +305,46 @@ test('build: with the addons\' texts, only those with a mod that allows it, and 
   rmSync(root, { recursive: true });
 });
 
+test('build: edit data only with --edit and only for shown texts; a withheld text with a key or file fails the book', () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
+  const files = [{ mod: 'Open', repo: 'GTNewHorizons/Open', path: 'src/main/resources/assets/open/lang/en_US.lang', ref: '1.0-GTNH' }];
+  const setup = (b: ReturnType<typeof made>) => {
+    Object.assign(b, { pageText: true, sources: { Open: { name: 'Open Mod' } }, leftOut: { Shut: 'Shut Mod' }, langFiles: files });
+    Object.assign(b.research[2], { nameLang: 'tc.research_name.A', nameFile: 0, about: { lang: 'tc.research_text.A', text: 'An open line', by: 'Open', file: 0 }, pages: [
+      { t: 'text', lang: 'open.page.A.1', text: 'Open text.', by: 'Open', file: 0, raw: 'Open text.<IMG>x</IMG>' },
+      { t: 'text', lang: 'gt.research.page.A', text: 'Made in code.', by: 'Open', code: true },
+      { t: 'text', lang: 'open.page.A.3', text: 'Pack text.', by: 'Open' }, { t: 'text', withheld: 'Shut' },
+    ] });
+  };
+  const { src, neiDir, out } = fixture(root, setup);
+  writeFileSync(join(src, 'NOTICE.txt'), 'Whose they are.');
+  buildThaum(src, out, neiDir);
+  assert.equal(existsSync(join(out, 'edit.json')), false);
+  const stats = buildThaum(src, out, neiDir, {}, undefined, true);
+  assert.deepEqual(json(out, 'edit.json'), { v: 1, files, research: { A: {
+    name: ['tc.research_name.A', 0], about: ['tc.research_text.A', 0], pages: { 1: ['open.page.A.1', 0, 'Open text.<IMG>x</IMG>'], 2: ['gt.research.page.A'] },
+  } } });
+  assert.deepEqual(stats.edit, { texts: { Open: 2 }, code: { Open: 1 }, names: { Open: 1 } });
+  assert.match(report(stats), /edit\.json .+: 2 texts and 1 names in lang files, 1 texts made in code/);
+  for (const f of all(out)) if (f !== 'edit.json') assert.doesNotMatch(readFileSync(join(out, f), 'utf8'), /open\.page|tc\.research|gt\.research|src\/main|<IMG>/, f);
+  const bad: ((b: ReturnType<typeof made>) => void)[] = [
+    (b) => void (b.research[2].pages![3] = { t: 'text', withheld: 'Shut', lang: 'shut.page' } as never),
+    (b) => void (b.research[2].pages![3] = { t: 'text', withheld: 'unknown', raw: 'Shut words' } as never),
+    (b) => void (b.research[3].about = { withheld: 'Shut', file: 0 } as never),
+    (b) => void Object.assign(b.research[2].pages![0], { by: 'Shut' }),
+    (b) => void Object.assign(b.research[2].pages![0], { file: 3 }),
+    (b) => void Object.assign(b, { langFiles: [{ ...files[0], mod: 'Thaumcraft' }] }),
+    (b) => void Object.assign(b, { langFiles: [{ ...files[0], mod: 'Shut' }] }),
+    (b) => void Object.assign(b, { langFiles: [{ ...files[0], path: '../secret.lang' }] }),
+  ];
+  bad.forEach((change, i) => {
+    const f = fixture(join(root, `bad${i}`), (b) => (setup(b), change(b)));
+    writeFileSync(join(f.src, 'NOTICE.txt'), 'Whose they are.');
+    assert.throws(() => buildThaum(f.src, f.out, f.neiDir), /withheld|not shown|unknown lang file|lang file 0/, String(i));
+  });
+  rmSync(root, { recursive: true });
+});
+
 test('build: no page text, text keys or picture names from an export without texts, and one that doesn\'t say is refused', () => {
   const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
   const { src, neiDir, out } = fixture(root);

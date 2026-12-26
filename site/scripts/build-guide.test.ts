@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import { buildGuide, chunkPages, encodePicture, FORMAT, MAX_WIDTH } from './build-guide.ts';
+import { buildGuide, chunkPages, encodePicture, FORMAT, MAX_WIDTH, packPath } from './build-guide.ts';
 
 const png = (w: number, h: number) => {
   const px = Buffer.alloc(w * h * 4);
@@ -130,6 +130,24 @@ test('build: the same input gives the same files', async () => {
   const list = (d: string) => readdirSync(d, { recursive: true }).map(String).sort();
   assert.deepEqual(list(join(root, 'one')), list(join(root, 'two')));
   assert.equal(readFileSync(join(root, 'one', 'index.json'), 'utf8'), readFileSync(join(root, 'two', 'index.json'), 'utf8'));
+  rmSync(root, { recursive: true });
+});
+
+test('build: with --edit, each page\'s file in the pack\'s repo at its tag, GuideNH\'s own pages left out', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-guide-'));
+  const src = fixture(root, await png(120, 60), await png(8, 8));
+  const guide = JSON.parse(readFileSync(join(src, 'guide.json'), 'utf8'));
+  guide.pages.push({ id: 'gregtech:__mediawiki/special.md', guide: 'gregtech:guidenh', file: 'pages/gregtech/a.md.json' });
+  writeFileSync(join(src, 'guide.json'), JSON.stringify(guide));
+  const out = join(root, 'out');
+  await buildGuide(src, out);
+  assert.equal(existsSync(join(out, 'edit.json')), false);
+  const stats = await buildGuide(src, out, true);
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'edit.json'), 'utf8')), { v: 1, repo: 'GTNewHorizons/GTNH-Guide-Pack', ref: '0.1.32', pages: {
+    'gregtech:a.md': 'assets/gregtech/guidenh/_en_us/a.md', 'gregtech:b.md': 'assets/gregtech/guidenh/_en_us/b.md',
+  } });
+  assert.ok(stats.editBytes! > 0);
+  assert.deepEqual([packPath('ae2:x/y.md'), packPath('ae2:../y.md'), packPath('nothing')], ['assets/ae2/guidenh/_en_us/x/y.md', null, null]);
   rmSync(root, { recursive: true });
 });
 
