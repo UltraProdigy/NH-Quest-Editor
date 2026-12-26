@@ -607,7 +607,7 @@ export class GuideScreen extends Screen {
     this.source?.place(this.host, src);
   }
   left() {
-    this.source?.close(this.host);
+    this.source?.close();
   }
   resumed() {
     this.source?.sync();
@@ -629,7 +629,7 @@ export class GuideScreen extends Screen {
     this.host.refresh();
   }
   private closeSource() {
-    this.source?.close(this.host);
+    this.source?.close();
     this.source = null;
     this.host.refresh();
   }
@@ -637,45 +637,47 @@ export class GuideScreen extends Screen {
   /** The words above the page: Edit source and Edits, or what can be done with the source open. */
   private buildStrip(r: Rect, narrow: boolean) {
     const s = this.source;
-    const word = (text: string, x: number, press: () => void, here = false) => {
-      const w = stringWidth(text) + 6, at = new Rect(x < 0 ? r.rx + r.rw + x - w : r.rx + x, r.ry, w, EDIT_H);
+    let left = r.rx, right = r.rx + r.rw;
+    /** A word at the left, or with `end` at the right, of what is there. */
+    const word = (text: string, press: () => void, end = false, here = false) => {
+      const w = stringWidth(text) + 6, at = new Rect(end ? right - w : left, r.ry, w, EDIT_H);
+      if (end) right -= w + 4;
+      else left += w + 4;
       this.root.add(new Press(at, (gfx, mx, my) => drawString(gfx, text, at.rx + 3, at.ry + 2, here || contains(at, mx, my) ? 0xffffffff : 0xff9a9aa2), press));
-      return w;
     };
     const n = bookSession('guide').edits.length;
-    let right = -word(n ? `Edits (${n})` : 'Edits', 0, () => {
+    word(n ? `Edits (${n})` : 'Edits', () => {
       this.source?.save();
       this.host.show(new BookEditsScreen(this, 'guide'));
-    }) - 4;
+    }, true);
     if (!s) {
-      if (this.file) word('Edit source', right, () => this.openSource());
+      if (this.file) word('Edit source', () => this.openSource(), true);
       return;
     }
-    right -= word('Done', right, () => this.closeSource()) + 4;
-    if (s.changed) word('Revert', right, () => {
+    word('Done', () => this.closeSource(), true);
+    if (s.changed) word('Revert', () => {
       s.revert();
       this.host.refresh();
-    });
+    }, true);
     if (s.base === null) {
-      if (s.error) word('Try again', 0, () => s.retry());
+      if (s.error) word('Try again', () => s.retry());
       return;
     }
-    let x = 0;
     const show = (v: SourceEditor['view']) => () => {
       this.peek = false;
       s.setView(v);
       this.host.refresh();
     };
-    x += word('Source', x, show('source'), !this.peek && s.view === 'source') + 4;
-    x += word('Changes', x, show('changes'), !this.peek && s.view === 'changes') + 4;
-    if (narrow) x += word('Page', x, () => {
+    word('Source', show('source'), false, !this.peek && s.view === 'source');
+    word('Changes', show('changes'), false, !this.peek && s.view === 'changes');
+    if (narrow) word('Page', () => {
       this.peek = true;
       this.host.refresh();
-    }, this.peek) + 4;
-    word('Find', x, () => {
+    }, false, this.peek);
+    word('Find', () => {
       this.peek = false;
-      this.host.refresh();
       s.openFind();
+      this.host.refresh();
     });
   }
 

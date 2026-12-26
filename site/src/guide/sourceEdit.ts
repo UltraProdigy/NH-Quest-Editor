@@ -222,7 +222,7 @@ export class SourceEditor {
   openFind() {
     if (this.base === null) return;
     if (this.view !== 'source') this.setView('source');
-    this.bar.hidden = false;
+    this.box.hidden = this.bar.hidden = false;
     const sel = this.area.value.slice(this.area.selectionStart, this.area.selectionEnd);
     if (sel && !sel.includes('\n')) this.query.value = sel;
     this.query.focus();
@@ -244,13 +244,8 @@ export class SourceEditor {
   /** Over the GUI at `p` (GUI pixels), or out of sight with null. */
   place(host: Host, p: Place | null) {
     const parent = host.canvas.parentElement ?? document.body;
-    if (!p) {
-      if (this.box.isConnected) {
-        this.top = this.area.scrollTop;
-        this.box.remove();
-      }
-      return;
-    }
+    this.box.hidden = !p;
+    if (!p) return;
     const c = host.canvas.getBoundingClientRect(), o = parent.getBoundingClientRect(), k = host.scale / (window.devicePixelRatio || 1);
     Object.assign(this.box.style, {
       left: `${c.left - o.left + p.x * k}px`, top: `${c.top - o.top + p.y * k}px`, width: `${p.w * k}px`, height: `${p.h * k}px`,
@@ -262,8 +257,11 @@ export class SourceEditor {
     }
   }
 
-  close(host: Host) {
+  /** Out of the page, kept to be placed again. */
+  close() {
     if (this.timer) this.save();
-    this.place(host, null);
+    if (!this.box.isConnected) return;
+    this.top = this.area.scrollTop;
+    this.box.remove();
   }
 }
