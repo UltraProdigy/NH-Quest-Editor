@@ -257,7 +257,10 @@ export class BookScreen extends Screen {
         return;
       }
       let paint = () => {};
-      const box = this.editor.editing?.leaf === leaf.number ? this.editor.build(page, () => paint()) : page;
+      const box = this.editor.editing?.leaf === leaf.number ? this.editor.build(page, () => {
+        paint();
+        this.editor.follow(view);
+      }) : page;
       const view = this.root.add(new LeafView(rect(box), leaf, (d) => this.turn(d)));
       view.setZoom(zoom);
       view.bar = BAR;

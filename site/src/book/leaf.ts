@@ -26,6 +26,8 @@ export interface Block {
   h: number;
   draw(gfx: Gfx, mx: number, my: number): void;
   at?(mx: number, my: number): Hit | null;
+  /** The editable text it is (textEdit.ts). */
+  slot?: string;
 }
 
 /** The page a block is made for. */
@@ -142,6 +144,15 @@ export class LeafPanel extends BasePanel {
     this.view = view;
     this.use = use;
     this.hover = hover;
+  }
+  /** Where the block of an editable text lies, in the panel. */
+  placeOf(slot: string): { y: number; h: number } | null {
+    let y = this.pad;
+    for (const b of this.blocks) {
+      if (b.slot === slot) return { y, h: b.h };
+      y += b.h;
+    }
+    return null;
   }
   private at(mx: number, my: number): Hit | null {
     let y = this.pad;

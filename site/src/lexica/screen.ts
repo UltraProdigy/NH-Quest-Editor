@@ -369,7 +369,10 @@ export class LexicaScreen extends Screen {
   private buildPage(book: Book, entry: Entry, page: Box, bar: Box, phone: boolean) {
     const leaf = this.leaves[this.leaf], top = this.view?.leaf === leaf ? this.view.getScrollY() : 0;
     let paint = () => {};
-    const at = this.editing?.leaf === leaf.number ? this.editor.build(page, () => paint()) : page;
+    const at = this.editing?.leaf === leaf.number ? this.editor.build(page, () => {
+      paint();
+      this.editor.follow(view);
+    }) : page;
     const view = this.root.add(new LeafView(rect(at), leaf, (d) => this.turn(d))), zoom = phone ? PAGE_ZOOM : 1;
     view.setZoom(zoom);
     view.bar = BAR;

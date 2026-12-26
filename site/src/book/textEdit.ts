@@ -11,7 +11,7 @@ import { bookSession } from '../edit/mode.ts';
 import { loadRaw } from '../edit/raw.ts';
 import { langValue } from '../edit/lang.ts';
 import type { Ink } from './ink.ts';
-import { inkOf, type Block, type Room } from './leaf.ts';
+import { inkOf, LeafPanel, type Block, type LeafView, type Room } from './leaf.ts';
 import { addMessage, Paint } from './parts.ts';
 
 export interface PageEdit {
@@ -31,6 +31,7 @@ export function editable(b: Block, slot: string, env: Room & { edit?: PageEdit |
   const ink = inkOf(env);
   return {
     h: b.h + 2,
+    slot,
     draw(gfx, mx, my) {
       gfx.push();
       gfx.translate(0, 1);
@@ -107,6 +108,15 @@ export class TextEditor {
   close() {
     this.editing?.field.unfocus();
     this.editing = null;
+  }
+
+  /** Keeps the place being typed at in sight in the page under the field. */
+  follow(view: LeafView<unknown>) {
+    const e = this.editing, panel = view.children[0];
+    const at = e && panel instanceof LeafPanel ? panel.placeOf(e.slot) : null;
+    if (!e || !at) return;
+    const y = at.y + (at.h * e.field.selectionEnd) / Math.max(1, e.field.text.length), { ry, rh } = view.window;
+    if (y < ry + 12 || y > ry + rh - 12) view.setScrollY(Math.max(0, y - rh / 2));
   }
 
   /** The field over the page, and what is left of the page under it; `typed` redraws the page. */
