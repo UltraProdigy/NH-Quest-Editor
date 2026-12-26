@@ -20,6 +20,7 @@ import { canEditBook, describers, kit, locators, openers } from '../edit/mode.ts
 import { loadEditData, type GuideEdit } from '../edit/editData.ts';
 import { pageFile } from './editing.ts';
 import type { SourceEditor, Place } from './sourceEdit.ts';
+import type { PagePreview } from './previewKit.ts';
 import { isPhone } from '../phoneMenu.ts';
 import { creditsOf } from './credits.ts';
 import { keepButton, keepPlace, layoutPage, reveal, type Box, type Env, type Op, type PageLayout } from './layout.ts';
@@ -58,6 +59,9 @@ const SPLIT = 440;
 
 /** The list as it was left: which pages show their children, how far it is scrolled, and whether it is open beside the page. */
 const nav = { expanded: new Set<string>(), scroll: 0, open: true };
+
+/** The live preview's code, loaded when a page's source is first opened (dev only). */
+let previewKit: Promise<typeof import('./previewKit.ts')> | null = null;
 
 /** The tabs picked, and the details opened (1) or closed (0), for as long as their page is loaded. */
 const picked = new WeakMap<GuideNode, number>();
@@ -463,7 +467,7 @@ export class GuideScreen extends Screen {
   private panel: DocPanel | null = null;
   private bar: Bar | null = null;
   private docHeight = 0;
-  private laid: { width: number; ready: boolean; page: GuidePage | null; state: string; out: PageLayout } | null = null;
+  private laid: { width: number; ready: boolean; page: GuidePage | null; note: string; state: string; out: PageLayout } | null = null;
   /** The list over the page, on narrow screens. */
   private overlay = false;
   /** Set on a page that lists the pages about an item or a quest. */
@@ -475,6 +479,8 @@ export class GuideScreen extends Screen {
   private source: SourceEditor | null = null;
   /** On narrow screens: the page shown in place of its source. */
   private peek = false;
+  /** With the source open: the page made from it. */
+  private preview: PagePreview | null = null;
 
   constructor(parent: Screen | null, args: readonly string[] = [], anchor?: string) {
     super(parent);
@@ -557,18 +563,28 @@ export class GuideScreen extends Screen {
         tag('ul', this.links.map((l) => tag('li', [tag('a', [text(titleOf(g.byId.get(l.page!)!))], { href: l.page! + (l.anchor ? `#${l.anchor}` : '') })]))),
       ];
     }
-    if (this.state !== 'ready' || !g || !this.page) return [tag('h1', [text('This page could not load')]), ...say(this.state.replace(/&/g, '\\&'))];
-    const { error, source, tree } = this.page;
-    if (error === undefined) return tree.children ?? [];
+    const page = this.shown;
+    if (this.state !== 'ready' || !g || !page) return [tag('h1', [text('This page could not load')]), ...say(this.state.replace(/&/g, '\\&'))];
+    const { error, source, tree } = page;
+    const note = this.note ? [tag('p', [tag('Color', [text(this.note.replace(/&/g, '\\&'))], { id: 'RED' })])] : [];
+    if (error === undefined) return [...note, ...(tree.children ?? [])];
     return [
       tag('p', [tag('Color', [text(`This page has a mistake in it, so here is its source. ${error}`)], { id: 'RED' })]),
       tag('pre', [text(source ?? '')], { lang: 'md' }),
     ];
   }
 
+  /** The page as it is, or with its source open as it is in the source. */
+  private get shown(): GuidePage | null {
+    return (this.source && this.preview?.good) || this.page;
+  }
+  private get note() {
+    return (this.source && this.preview?.note) || '';
+  }
+
   private layoutAt(width: number): PageLayout {
     const old = this.laid;
-    if (old && old.width === width && old.ready === itemsReady && old.page === this.page && old.state === this.state) return old.out;
+    if (old && old.width === width && old.ready === itemsReady && old.page === this.shown && old.note === this.note && old.state === this.state) return old.out;
     const g = guide;
     const env: Env = {
       width: textWidth,
@@ -591,10 +607,16 @@ export class GuideScreen extends Screen {
     try {
       out = layoutPage(this.content(g), [], width, env);
     } catch (e) {
+      const p = this.preview;
+      if (this.source && p && this.shown !== this.page) {
+        // An edit the reader can't lay out: the page before it stays, with what went wrong.
+        p.failed(e, old && old.page !== this.shown ? old.page : null);
+        return this.layoutAt(width);
+      }
       console.error('Guide page:', this.id, e);
       out = layoutPage([tag('p', [text('This page can\'t be shown.')])], [], width, env);
     }
-    this.laid = { width, ready: itemsReady, page: this.page, state: this.state, out };
+    this.laid = { width, ready: itemsReady, page: this.shown, note: this.note, state: this.state, out };
     return out;
   }
 
@@ -627,13 +649,29 @@ export class GuideScreen extends Screen {
     const file = this.file;
     if (!file || !this.id) return;
     this.peek = false;
-    this.source = new (kit().SourceEditor)(this.id, file, () => this.host?.screen === this && this.host.refresh());
+    this.preview = null;
+    this.source = new (kit().SourceEditor)(this.id, file, () => this.host?.screen === this && this.host.refresh(), () => this.previewNow());
     this.host.refresh();
   }
   private closeSource() {
     this.source?.close();
     this.source = null;
+    this.preview = null;
     this.host.refresh();
+  }
+  /** The page made again from the source as it is now. */
+  private previewNow() {
+    const s = this.source;
+    if (!s || s.text === null) return;
+    void (previewKit ??= import('./previewKit.ts')).then((m) => {
+      const text = s.text;
+      if (this.source !== s || text === null) return;
+      this.preview ??= new m.PagePreview(this.editData, this.page, () => this.previewNow());
+      if (this.preview.update(text) && this.host?.screen === this) this.host.refresh();
+    }, (e) => {
+      previewKit = null;
+      console.warn('Guide preview:', e);
+    });
   }
 
   /** The words above the page: Edit source and Edits, or what can be done with the source open. */

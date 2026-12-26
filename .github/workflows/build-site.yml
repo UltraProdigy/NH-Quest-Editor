@@ -130,6 +130,17 @@ jobs:
             echo "No guide in the game data."
           fi
 
+      - name: Check the guide preview against the export
+        # The edit preview reads pages' Markdown itself: every page at the export's tag must give the exporter's tree.
+        if: github.ref == 'refs/heads/dev' && steps.gamedata.outputs.found == 'true' && hashFiles('site/public/data/latest/books/guide/index.json') != ''
+        continue-on-error: true
+        run: |
+          tag=$(node -e "console.log(JSON.parse(require('fs').readFileSync('../game-data/books/guide/guide.json', 'utf8')).pack?.version ?? '')")
+          if [ -z "$tag" ]; then echo "The guide names no pack version."; exit 0; fi
+          git -c advice.detachedHead=false clone -q --depth 1 --branch "$tag" --filter=blob:none --sparse https://github.com/GTNewHorizons/GTNH-Guide-Pack.git "$RUNNER_TEMP/guide-pack"
+          git -C "$RUNNER_TEMP/guide-pack" sparse-checkout set --no-cone '/assets/*/guidenh/_en_us/**/*.md'
+          GUIDE_PACK="$RUNNER_TEMP/guide-pack" GUIDE_EXPORT=../game-data/books/guide GUIDE_BUILT=public/data/latest/books/guide node --test scripts/guide-markdown.test.ts
+
       - name: Build recipe data
         if: steps.gamedata.outputs.found == 'true' && steps.nei.outputs.cache-hit != 'true'
         env:

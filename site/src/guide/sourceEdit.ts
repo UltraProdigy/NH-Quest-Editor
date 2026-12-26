@@ -72,11 +72,14 @@ export class SourceEditor {
   private wasChanged = false;
   /** Something shown around the field changed (loaded, failed, changed or back to the base). */
   private update: () => void;
+  /** The text changed: loaded, typed (a moment after), reverted or put back. */
+  private edited: () => void;
 
-  constructor(page: string, at: At, update: () => void) {
+  constructor(page: string, at: At, update: () => void, edited: () => void = () => {}) {
     this.page = page;
     this.at = at;
     this.update = update;
+    this.edited = edited;
     if (!styled) {
       const s = document.createElement('style');
       s.textContent = CSS;
@@ -147,6 +150,7 @@ export class SourceEditor {
     }
     this.show();
     this.update();
+    this.edited();
   }
   /** Back from the Edits list, where this page's edit may have been reverted. */
   sync() {
@@ -157,6 +161,7 @@ export class SourceEditor {
     this.wasChanged = this.changed;
     this.numbers();
     this.show();
+    this.edited();
   }
   retry() {
     if (this.base === null) void this.load();
@@ -193,6 +198,7 @@ export class SourceEditor {
     this.timer = 0;
     const text = this.text;
     if (text === null) return;
+    this.edited();
     const session = bookSession('guide'), n = session.edits.length, flagged = !!session.flag({ ...this.at, key: undefined }), failed = session.saveFailed;
     void session.set({ ...this.at, base: this.base, text }).then(() => session.saveFailed !== failed && this.update());
     if (session.edits.length !== n || flagged) this.update();
@@ -207,6 +213,7 @@ export class SourceEditor {
     this.wasChanged = false;
     this.numbers();
     this.show();
+    this.edited();
   }
 
   setView(v: SourceEditor['view']) {
