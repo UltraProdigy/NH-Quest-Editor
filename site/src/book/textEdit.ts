@@ -142,8 +142,10 @@ export class TextEditor {
       root.add(e.field);
       e.field.onChange = (s) => {
         if (e.base === null) return;
+        const flagged = !!session.flag(textAt(e.where));
         void session.set(editAt(e.where, e.base, s.replace(/\r?\n/g, this.br)));
         typed();
+        if (flagged) this.screen.host.refresh();
       };
     }
     root.add(new PanelButton(new Rect(page.x, y, 60, 16), { text: 'Done', onClick: () => {

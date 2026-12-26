@@ -187,9 +187,9 @@ export class SourceEditor {
     this.timer = 0;
     const text = this.text;
     if (text === null) return;
-    const session = bookSession('guide'), n = session.edits.length;
+    const session = bookSession('guide'), n = session.edits.length, flagged = !!session.flag({ ...this.at, key: undefined });
     void session.set({ ...this.at, base: this.base, text });
-    if (session.edits.length !== n) this.update();
+    if (session.edits.length !== n || flagged) this.update();
   }
 
   revert() {
