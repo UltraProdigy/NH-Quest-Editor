@@ -306,7 +306,7 @@ public final class ThaumRights {
 
     /** A research name, shown in any case; key: the lang key it would have. */
     void name(JsonObject into, String key, String shown) {
-        if (ThaumFiles.isLangKey(key) && shown != null && !shown.isEmpty()) names.add(new Name(into, key, shown));
+        if (ThaumFiles.isLangKey(key) && shown != null && !shown.isEmpty() && !shown.equals(key)) names.add(new Name(into, key, shown));
     }
 
     /** Once all texts are added: puts into each either the text and its mod, or who withheld it. */
@@ -391,6 +391,10 @@ public final class ThaumRights {
     /** The key of a name only when exactly one allowed mod has it with this text and no other mod has it at all. */
     private void name(Name n) {
         Jar owner = null;
+        boolean anywhere = false;
+        for (Jar jar : jars) anywhere |= jar.lang.containsKey(n.key);
+        // A key no mod has hides nothing.
+        if (!anywhere) return;
         for (Jar jar : jars) {
             if (!jar.lang.containsKey(n.key)) continue;
             if (owner != null || !open.contains(jar)) {

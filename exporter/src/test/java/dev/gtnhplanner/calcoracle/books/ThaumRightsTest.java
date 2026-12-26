@@ -224,11 +224,13 @@ class ThaumRightsTest {
         jars.get(6).put("tc.research_name.WIZARD", "Wizard");
         JsonObject kettle = page("tt.raw", "Copper kettles whistle a song for every passing baker."), code = page("gt.research.page.1.MADEUP", "Boil the made up ore twice.");
         JsonObject wizard = page("tc.page", WIZARD), automagy = page("Automagy.page", "Hourglasses drip sideways.");
-        JsonObject named = new JsonObject(), other = new JsonObject();
+        JsonObject named = new JsonObject(), other = new JsonObject(), untranslated = new JsonObject();
         named.addProperty("name", "Kettle");
         other.addProperty("name", "Wizard");
+        untranslated.addProperty("name", "tc.research_name.NONE");
         rights.name(named, "tc.research_name.KETTLE", "Kettle");
         rights.name(other, "tc.research_name.WIZARD", "Wizard");
+        rights.name(untranslated, "tc.research_name.NONE", "tc.research_name.NONE");
         rights.decide();
         assertEquals(json("{'t':'text','lang':'tt.raw','text':'Copper kettles whistle a song for every passing baker.','by':'ThaumicTinkerer','file':0,'raw':'" + raw + "'}"), kettle);
         assertTrue(code.get("code").getAsBoolean());
@@ -248,6 +250,7 @@ class ThaumRightsTest {
         research.add("pages", pages);
         research.add("named", named);
         research.add("other", other);
+        research.add("untranslated", untranslated);
         String good = "{'langFiles':" + rights.langFiles() + ",'research':[" + research + "]}";
         File folder = dir.resolve("thaum").toFile();
         rights.write(folder, "thaum.json", JsonParser.parseString(good).getAsJsonObject(), NOTICE);
