@@ -1,9 +1,9 @@
-// The one edit mode switch for the questbook and the books (dev only, latest version only).
+// The one edit mode switch (questbook settings) covers the questbook and the books; dev only, latest version only.
 
 import { canChange } from '../version.ts';
 import { loadPrefs } from '../prefs.ts';
 import type { BookId } from '../routes.ts';
-import { editing, startEditing, stopEditing } from './session.ts';
+import { startEditing } from './session.ts';
 import { bookStore, EDIT_BOOKS, type EditBook } from './bookStore.ts';
 import { idbStore } from './storage.ts';
 
@@ -18,13 +18,4 @@ export function resumeEditMode() {
   if (!canChange() || !loadPrefs().editMode) return;
   editMode.on = true;
   void startEditing();
-}
-
-/** The switch on a book's settings (the caller saves prefs.editMode): the questbook follows. */
-export async function setEditMode(on: boolean) {
-  if (!canChange()) return;
-  editMode.on = on;
-  if (on) {
-    if (!editing.on) await startEditing();
-  } else if (editing.on) stopEditing();
 }

@@ -11,7 +11,7 @@ import { book, view, type QuestState } from '../store.ts';
 import { mapSettings } from './questCanvas.ts';
 import { loadPrefs, savePrefs } from '../prefs.ts';
 import { editing, startEditing, stopEditing } from '../edit/session.ts';
-import { editMode, isEditBook, setEditMode } from '../edit/mode.ts';
+import { editMode } from '../edit/mode.ts';
 import { EditsScreen } from './edits.ts';
 import { CompareScreen, compareUi } from './compare.ts';
 import { reviewHooks } from '../review/hooks.ts';
@@ -119,14 +119,6 @@ export class SettingsScreen extends Screen {
         else void startEditing().then(() => this.host.refresh());
       },
     ).tooltipLines = ['Change the questbook here and download the changes', 'for a pull request. Edits are saved in this browser.'];
-    const shown = bookOf(this.parent);
-    if (isEditBook(shown) && canChange()) row(
-      () => `Edit mode: ${editMode.on ? tr('gui.yes') : tr('gui.no')}`,
-      () => {
-        prefs.editMode = !editMode.on;
-        void setEditMode(prefs.editMode).then(() => this.host.refresh());
-      },
-    );
     if (questbook && editing.on) row(() => 'Edits...', () => this.host.show(new EditsScreen(this)));
     if (questbook && canChange()) row(() => (reviewHooks.active() ? `Reviewing: ${reviewHooks.label()}...` : 'Review a pull request...'), () => reviewHooks.open(this)).tooltipLines = [
       'See what a modpack pull request changes in the',
