@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parsePage } from '../src/guide/markdown.ts';
-import { knownOf, previewPage } from '../src/guide/preview.ts';
+import { knownOf, previewPage, say } from '../src/guide/preview.ts';
 import { templateOf } from '../src/guide/expand.ts';
 import { attr, plain, type GuideNode, type GuidePage } from '../src/guide/model.ts';
 
@@ -55,6 +55,30 @@ test('tables: spans, headerless, attributes', () => {
   const [h] = kids('|---|---|\n| x | y |\n');
   assert.equal(attr(h, 'header'), 'false');
   assert.equal(h.children!.length, 1);
+});
+
+test('preview error notes: plain words and the source line', () => {
+  const note = (src: string) => {
+    try {
+      parsePage(src);
+    } catch (e) {
+      return say(e);
+    }
+    assert.fail('no error');
+  };
+  const notes = [
+    note('---\nnavigation:\n  title: A\n  parent: b.md\nitem_ids:\n  - x\n---\n\nText\n</Stray>\n'),
+    note('a </Stray> b\n'),
+    note('Note[^1] and[^2] here\n\n[^1]: The note\n[^2]: Another\n\n|---|---|\n| x | y |\n\n</Stray>\n'),
+    note('---\na: [b\n---\n'),
+    note('---\n- a\n- b\n---\n'),
+  ];
+  assert.equal(notes[0], "Line 10: </Stray> closes a tag that isn't open");
+  assert.equal(notes[1], "Line 1: </Stray> closes a tag that isn't open");
+  assert.equal(notes[2], "Line 9: </Stray> closes a tag that isn't open");
+  assert.match(notes[3], /^Line 2: front matter: /);
+  assert.equal(notes[4], 'Line 2: front matter has to be names with values');
+  for (const n of notes) assert.doesNotMatch(n, /mdxJsx|\(\d+:\d+/, n);
 });
 
 test('details with its summary, raw HTML tables', () => {

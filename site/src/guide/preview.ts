@@ -79,6 +79,14 @@ function annotate(nodes: GuideNode[], k: Known): GuideNode[] {
   });
 }
 
+/** The preview's short note about what went wrong, with its line when there is one. */
+export function say(e: unknown): string {
+  let s = String((e as Error)?.message ?? e).split('\n')[0].trim();
+  const at = /\((\d+):\d+/.exec(s);
+  if (!/^Line \d+:/.test(s) && at) s = `Line ${at[1]}: this line can't be read`;
+  return s.length > 90 ? s.slice(0, 87) + '...' : s;
+}
+
 export interface Preview {
   page: GuidePage;
   parsed: ParsedPage;

@@ -5,17 +5,11 @@ import { loadRaw } from '../edit/raw.ts';
 import type { GuideEdit } from '../edit/editData.ts';
 import { templateOf } from './expand.ts';
 import { parsePage } from './markdown.ts';
-import { knownOf, previewPage, type Known } from './preview.ts';
+import { knownOf, previewPage, say, type Known } from './preview.ts';
 import type { GuideNode, GuidePage } from './model.ts';
 
 const templates = new Map<string, GuideNode[] | null>();
 const loading = new Set<string>();
-
-/** A short line about what went wrong. */
-const say = (e: unknown) => {
-  const s = String((e as Error)?.message ?? e).split('\n')[0].trim();
-  return s.length > 90 ? s.slice(0, 87) + '...' : s;
-};
 
 export class PagePreview {
   private known: Known;

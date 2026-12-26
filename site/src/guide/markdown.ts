@@ -15,7 +15,7 @@ import { resolveAll } from 'micromark-util-resolve-all';
 import { htmlBlockNames, htmlRawNames } from 'micromark-util-html-tag-name';
 import type { Code, Construct, Event, Extension, State, Token } from 'micromark-util-types';
 import { load, YAML11_SCHEMA } from 'js-yaml';
-import { mdxJsx, mdxJsxFromMarkdown, type JsxAttribute } from './mdx.ts';
+import { mdxJsx, mdxJsxFromMarkdown, TagError, type JsxAttribute } from './mdx.ts';
 import type { GuideNode } from './model.ts';
 
 /** An mdast node, or one of the MDX tags it turns into. */
@@ -894,6 +894,15 @@ function navigationOf(fm: Record<string, unknown>): ParsedPage['navigation'] {
   };
 }
 
+/** The source line holding `text` nearest to `line`: footnotes, headerless tables and formulas move lines before parsing. */
+function sourceLine(source: string, text: string, line: number): number {
+  let best = line, gap = Infinity;
+  source.replace(/\r\n?/g, '\n').split('\n').forEach((l, i) => {
+    if (l.includes(text) && Math.abs(i + 1 - line) < gap) [best, gap] = [i + 1, Math.abs(i + 1 - line)];
+  });
+  return best;
+}
+
 /** Throws on what GuideNH would show as a broken page, and on what this reader can't follow. */
 export function parsePage(source: string): ParsedPage {
   let src = source.replace(/\r\n?/g, '\n');
@@ -902,7 +911,12 @@ export function parsePage(source: string): ParsedPage {
   const formulas: string[] = [];
   let masked = normalized.replace(LATEX, (_, f: string) => `$$${placeholder(formulas.push(f) - 1)}$$`);
   masked = maskComments(masked);
-  const root = fromMarkdown(masked, PARSE) as unknown as Md;
+  let root: Md;
+  try {
+    root = fromMarkdown(masked, PARSE) as unknown as Md;
+  } catch (e) {
+    throw e instanceof TagError ? new TagError(sourceLine(source, e.tag, e.line), e.tag, e.why) : e;
+  }
   if (formulas.length) {
     const restore = (s: string) => s.replace(/\ue000GUIDENH_LATEX_(\d+)_\ue001/g, (m, i: string) => formulas[+i] ?? m);
     const walk = (n: Md) => {
@@ -922,9 +936,15 @@ export function parsePage(source: string): ParsedPage {
   let fm: Record<string, unknown> = {};
   const yaml = root.children!.find((c) => c.type === 'yaml');
   if (yaml) {
-    const got = load(yaml.value ?? '', { schema: YAML11_SCHEMA });
+    let got: unknown;
+    try {
+      got = load(yaml.value ?? '', { schema: YAML11_SCHEMA });
+    } catch (e) {
+      const { mark, reason } = e as { mark?: { line: number }; reason?: string };
+      throw mark && reason ? new Error(`Line ${mark.line + 2}: front matter: ${reason}`) : e;
+    }
     if (got !== null && got !== undefined) {
-      if (typeof got !== 'object' || Array.isArray(got)) throw new Error('Frontmatter root has to be a map');
+      if (typeof got !== 'object' || Array.isArray(got)) throw new Error('Line 2: front matter has to be names with values');
       fm = javaDates(got) as Record<string, unknown>;
     }
   }

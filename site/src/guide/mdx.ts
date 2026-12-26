@@ -461,6 +461,19 @@ export interface JsxAttribute { type: 'mdxJsxAttribute' | 'mdxJsxExpressionAttri
 interface Tag { name?: string; attributes: JsxAttribute[]; close: boolean; selfClosing: boolean; tokenType: string }
 interface State_ { tag?: Tag; stack: Tag[] }
 
+/** A tag that can't be placed; `line` is of the text given to the reader. */
+export class TagError extends Error {
+  line: number;
+  tag: string;
+  why: string;
+  constructor(line: number, tag: string, why: string) {
+    super(`Line ${line}: ${tag} ${why}`);
+    this.line = line;
+    this.tag = tag;
+    this.why = why;
+  }
+}
+
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 
 /** &amp; and the like in a quoted value. */
@@ -513,7 +526,12 @@ export function mdxJsxFromMarkdown(): FromMarkdownExtension {
       stack.pop();
     } else if (t.close) {
       stack.pop();
-      this.exit(token, unwind);
+      try {
+        this.exit(token, unwind);
+      } catch (e) {
+        if (String((e as Error)?.message).startsWith('Cannot close')) throw new TagError(token.start.line, `</${t.name ?? ''}>`, "closes a tag that isn't open");
+        throw e;
+      }
     } else if (t.selfClosing) this.exit(token, unwind);
     else stack.push(t);
   };
