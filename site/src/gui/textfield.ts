@@ -467,7 +467,7 @@ export class PanelTextField extends BasePanel {
       for (let i = 0; i < Math.min(shownLines.length, plain.length); i++) {
         const line = plain[i];
         if (i >= first && i <= last) {
-          drawString(gfx, shownLines[i], ox, oy + i * FONT_HEIGHT, col('text_aux_0').argb(), false);
+          drawString(gfx, shownLines[i], ox, oy + i * FONT_HEIGHT, this.colors?.text ?? col('text_aux_0').argb(), false);
           const i1 = Math.max(idx, a) - idx, i2 = Math.min(idx + line.length, b) - idx;
           if (this.focused && i1 < i2 && i1 >= 0 && i2 <= line.length) {
             const x1 = stringWidth(fmt + line.slice(0, i1)), x2 = stringWidth(fmt + line.slice(0, i2));

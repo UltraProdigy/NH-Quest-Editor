@@ -450,6 +450,8 @@ export class LexicaScreen extends Screen {
     const field = new PanelTextField(new Rect(0, 0, 0, 0));
     field.wrap = true;
     field.displayFormatter = highlight;
+    field.background = false;
+    field.colors = { text: INK.text, watermark: INK.dim };
     const e: Editing = (this.editing = { slot, leaf: this.leaves[this.leaf].number, where, base: null, error: '', field });
     this.host.refresh();
     loadRaw(where.file.repo, where.file.ref, where.file.path).then((text) => {
@@ -457,7 +459,10 @@ export class LexicaScreen extends Screen {
       if (base === null) throw new Error(`${where.key} is not in ${where.file.path} at ${where.file.ref}`);
       e.base = base;
       field.setText(bookSession('lexica').find({ repo: where.file.repo, path: where.file.path, key: where.key })?.text ?? base);
-      if (this.editing === e) queueMicrotask(() => field.focus());
+      if (this.editing === e) queueMicrotask(() => {
+        field.focus();
+        field.setSelection(field.text.length, field.text.length);
+      });
     }, (err: Error) => (e.error = err.message)).finally(() => this.editing === e && this.update());
   }
   private store(e: Editing, text: string) {
@@ -471,18 +476,21 @@ export class LexicaScreen extends Screen {
   /** The field over the page, and what is left of the page under it. */
   private buildEditor(e: Editing, page: Box): Box {
     const h = Math.max(70, Math.floor(page.h * 0.4)), y = page.y + h - 18;
-    const changed = e.base !== null && !!bookSession('lexica').find({ repo: e.where.file.repo, path: e.where.file.path, key: e.where.key });
     if (e.base === null) {
       addMessage(this.root, new Rect(page.x, page.y, page.w, h - 20), e.error || 'Loading...', e.error ? () => this.openEdit(e.slot) : undefined, INK);
     } else {
-      e.field.transform = new Rect(page.x, page.y + 2, page.w - 4, h - 24);
+      const r = (e.field.transform = new Rect(page.x, page.y + 2, page.w - 4, h - 24));
+      this.root.add(new Paint(r, (gfx) => {
+        gfx.fill(r.rx, r.ry, r.rw, r.rh, INK.line);
+        gfx.fill(r.rx + 1, r.ry + 1, r.rw - 2, r.rh - 2, e.field.focused ? 0xc0ffffff : 0x80ffffff);
+      }));
       this.root.add(e.field);
     }
     this.root.add(new PanelButton(new Rect(page.x, y, 60, 16), { text: 'Done', onClick: () => {
       this.closeEdit();
       this.host.refresh();
     } }));
-    this.root.add(new PanelButton(new Rect(page.x + 64, y, 60, 16), { text: 'Revert', active: changed, onClick: () => {
+    this.root.add(new PanelButton(new Rect(page.x + 64, y, 60, 16), { text: 'Revert', active: e.base !== null, onClick: () => {
       e.field.setText(e.base!);
       void bookSession('lexica').revert({ repo: e.where.file.repo, path: e.where.file.path, key: e.where.key });
       this.host.refresh();
