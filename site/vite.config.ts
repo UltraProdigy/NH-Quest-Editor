@@ -1,11 +1,13 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { thirdParty } from './scripts/third-party.ts';
 
 // Served at the root: pages have paths of their own (/quest/<id>), so assets can't be relative.
 export default defineConfig(({ command }) => ({
   base: '/',
   // Pages for checking work on the dev site (routes.ts "dev"); left out of production builds.
   define: { __DEV_PAGES__: JSON.stringify(command === 'serve' || process.env.DEV_PAGES === '1') },
-  plugins: [{
+  plugins: [thirdParty(fileURLToPath(new URL('.', import.meta.url)).replace(/\/$/, '')), {
     name: 'chunk-report',
     generateBundle(_: unknown, bundle: Record<string, { type: string; imports?: string[]; modules?: Record<string, { renderedLength: number }> }>) {
       for (const [file, c] of Object.entries(bundle)) {

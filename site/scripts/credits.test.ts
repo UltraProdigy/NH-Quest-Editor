@@ -25,6 +25,7 @@ function whole(all: Credit[], sources: Source[], notice?: string) {
   assert.match(words(all.at(-1)!)[0], /^Not affiliated with .*Mojang or Microsoft\.$/);
   assert.ok(!links(all).some((l) => l.includes('/issues')));
   assert.equal(links(all).includes('notice'), notice !== undefined);
+  assert.ok(links(all).includes('/third-party.txt'));
 }
 
 test('the Lexica: Botania, its icons and addons, an addon\'s entry first', () => {

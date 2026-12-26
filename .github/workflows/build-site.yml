@@ -276,7 +276,12 @@ jobs:
         env:
           # The dev site's own pages (routes.ts "dev"), only in its builds.
           DEV_PAGES: ${{ github.ref == 'refs/heads/dev' && '1' || '' }}
-        run: npm run build
+        run: |
+          set -o pipefail
+          npm run build | tee "$RUNNER_TEMP/build.log"
+
+      - name: Check third-party licences
+        run: BUILD_LOG="$RUNNER_TEMP/build.log" SITE_DIST=dist node --test scripts/third-party.test.ts
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
