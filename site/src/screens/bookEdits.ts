@@ -61,7 +61,7 @@ export class BookEditsScreen extends Screen {
     if (say) inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, top, 0, -top - 12]), say).setColor(col('text_main')));
     const list = inner.add(new CanvasScrolling(new Transform(Align.FULL_BOX, [0, listTop, 16, 24])));
     const w = list.transform.w(), describe = this.describe ?? ((e: BookEdit) => ({ group: e.key ?? e.path, part: '' }));
-    const rows = edits.map((e) => ({ e, ...describe(e) })).sort((a, b) => a.group.localeCompare(b.group));
+    const rows = edits.map((e) => ({ e, ...describe(e) })).sort((a, b) => a.group.localeCompare(b.group) || a.part.localeCompare(b.part, undefined, { numeric: true }));
     rows.forEach(({ e, group, part }, i) => {
       const ry = i * 26, head = trim(part ? `${group}: ${part}` : group, w - 70), what = trim(e.text.replace(/[&§][0-9a-fk-or]/gi, '').replace(/<br\s*\/?>/gi, ' '), w - 70);
       list.add(new Paint(new Rect(0, ry, w - 64, 24), (gfx: Gfx) => {
