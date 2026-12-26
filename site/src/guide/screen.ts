@@ -928,7 +928,10 @@ export class GuideScreen extends Screen {
     const i = rows.rows.findIndex((r) => r.page.id === this.id);
     if (i >= 0 && this.shownIn !== this.id) {
       const y = i * ROW, vis = lh / z;
-      if (y < at || y + ROW > at + vis) list.setScrollY(Math.max(0, y - vis / 2));
+      if (y < at || y + ROW > at + vis) {
+        list.setScrollY(Math.max(0, y - vis / 2));
+        nav.scroll = list.getScrollY();
+      }
       this.shownIn = this.id;
     }
     return !wide && open ? null : src;
