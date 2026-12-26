@@ -285,7 +285,7 @@ export class StructureTabPage implements StructurePage {
       guiButton(gfx, { x: kx, y: row.r.y, w: 8, h: ROW }, '', Btn.NORMAL);
       // A long channel name gives way to its value.
       const tail = `: ${row.value}`;
-      const t = trim(row.name, row.r.w - 4 - stringWidth(tail)) + tail;
+      const t = trim(row.name, row.r.w - 20 - stringWidth(tail)) + tail;
       drawString(gfx, t, row.r.x + Math.trunc(row.r.w / 2) - Math.trunc(stringWidth(t) / 2), row.r.y + 2, hover ? 0xffffffa0 : 0xffe0e0e0, true);
     });
     if (l.hatch) guiButton(gfx, l.hatch, 'H', this.hatches || inside(l.hatch, mx, my) ? Btn.HOVER : Btn.NORMAL);
