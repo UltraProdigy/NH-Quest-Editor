@@ -4,6 +4,7 @@ import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.ModContainer;
 import net.minecraft.util.StringTranslate;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,6 +45,30 @@ final class ModJars implements LexicaRights.Jars {
     }
 
     @Override
+    public Map<String, String[]> files(String mod) throws Exception {
+        Map<String, String[]> files = new HashMap<String, String[]>();
+        File source = mod(mod).getSource();
+        if (source != null && source.isFile()) {
+            try (ZipFile zip = new ZipFile(source)) {
+                for (Enumeration<? extends ZipEntry> all = zip.entries(); all.hasMoreElements();) {
+                    ZipEntry entry = all.nextElement();
+                    if (!entry.getName().matches("assets/[^/]+/lang/en_US\\.lang")) continue;
+                    try (InputStream in = zip.getInputStream(entry)) {
+                        LangFiles.read(in, entry.getName(), files);
+                    }
+                }
+            }
+        }
+        return files;
+    }
+
+    @Override
+    public String ref(String mod) {
+        File source = mod(mod).getSource();
+        return LangFiles.ref(source == null ? null : source.getName(), version(mod));
+    }
+
+    @Override
     public boolean elsewhere(String key, Set<String> these) throws Exception {
         if (others == null) {
             Set<File> known = new HashSet<File>();
@@ -77,6 +102,7 @@ final class ModJars implements LexicaRights.Jars {
             ThaumRights.Jar jar = jars.get(source);
             if (jar == null) {
                 jars.put(source, jar = new ThaumRights.Jar());
+                jar.name = source.getName();
                 read(source, mod.getModId(), jar);
             }
             jar.versions.put(mod.getModId(), String.valueOf(mod.getVersion()));
@@ -89,9 +115,9 @@ final class ModJars implements LexicaRights.Jars {
             for (Enumeration<? extends ZipEntry> all = zip.entries(); all.hasMoreElements();) {
                 ZipEntry entry = all.nextElement();
                 if (!entry.getName().matches("(?i)assets/[^/]+/lang/en_US\\.lang")) continue;
-                try (InputStream in = zip.getInputStream(entry)) {
-                    for (Map.Entry<String, String> e : StringTranslate.parseLangFile(in).entrySet()) jar.put(e.getKey(), e.getValue());
-                }
+                byte[] bytes = read(zip, entry);
+                for (Map.Entry<String, String> e : StringTranslate.parseLangFile(new ByteArrayInputStream(bytes)).entrySet()) jar.put(e.getKey(), e.getValue());
+                LangFiles.read(new ByteArrayInputStream(bytes), entry.getName(), jar.files);
             }
         } catch (IOException | RuntimeException e) {
             throw new ThaumFiles.Problem(mod + ": its jar could not be read (" + e.getClass().getSimpleName() + ")");

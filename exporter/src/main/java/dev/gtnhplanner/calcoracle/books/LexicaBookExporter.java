@@ -109,6 +109,7 @@ public final class LexicaBookExporter implements LexicaBook.Game {
         if (rights != null) {
             root.add("sources", rights.sources());
             root.add("pictures", rights.pictures(LexicaRights.named(built.getAsJsonArray("categories"), built.getAsJsonArray("entries"))));
+            root.add("langFiles", rights.langFiles());
             for (String note : rights.notes) book.warn(note);
         }
         root.add("categories", built.get("categories"));
@@ -147,6 +148,9 @@ public final class LexicaBookExporter implements LexicaBook.Game {
             info.put("textsPerMod", rights.textsPerMod);
             info.put("withheldTexts", Integer.valueOf(rights.withheld));
             info.put("editedTexts", Integer.valueOf(rights.edited));
+            info.put("editablePerMod", rights.editable);
+            info.put("editableNamesPerMod", rights.editableNames);
+            info.put("langFiles", Integer.valueOf(rights.langFiles().size()));
             info.put("pictures", Integer.valueOf(rights.pictures));
             info.put("picturesLeftOut", rights.picturesLeftOut);
         }

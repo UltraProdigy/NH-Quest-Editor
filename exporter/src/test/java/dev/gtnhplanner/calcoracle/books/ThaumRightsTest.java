@@ -215,6 +215,59 @@ class ThaumRightsTest {
     }
 
     @Test
+    void onlyTextsLetThroughSayWhereTheyAreWritten() throws Exception {
+        ThaumRights.Jar tt = jars.get(1);
+        tt.name = "ThaumicTinkerer-2.0.1-GTNH.jar";
+        String path = "assets/ttinkerer/lang/en_US.lang", raw = "Copper kettles whistle<IMG>made:up.png:0:0:9:9:1</IMG> a song for every passing baker.";
+        tt.put(path, "tt.raw", raw);
+        tt.put(path, "tc.research_name.KETTLE", "Kettle");
+        jars.get(6).put("tc.research_name.WIZARD", "Wizard");
+        JsonObject kettle = page("tt.raw", "Copper kettles whistle a song for every passing baker."), code = page("gt.research.page.1.MADEUP", "Boil the made up ore twice.");
+        JsonObject wizard = page("tc.page", WIZARD), automagy = page("Automagy.page", "Hourglasses drip sideways.");
+        JsonObject named = new JsonObject(), other = new JsonObject();
+        named.addProperty("name", "Kettle");
+        other.addProperty("name", "Wizard");
+        rights.name(named, "tc.research_name.KETTLE", "Kettle");
+        rights.name(other, "tc.research_name.WIZARD", "Wizard");
+        rights.decide();
+        assertEquals(json("{'t':'text','lang':'tt.raw','text':'Copper kettles whistle a song for every passing baker.','by':'ThaumicTinkerer','file':0,'raw':'" + raw + "'}"), kettle);
+        assertTrue(code.get("code").getAsBoolean());
+        assertFalse(code.has("file"));
+        withheld("Thaumcraft", wizard);
+        withheld("Automagy", automagy);
+        assertEquals(json("{'name':'Kettle','nameLang':'tc.research_name.KETTLE','nameFile':0}"), named);
+        assertEquals(json("{'name':'Wizard'}"), other);
+        assertEquals(JsonParser.parseString("[{\"mod\":\"ThaumicTinkerer\",\"repo\":\"GTNewHorizons/ThaumicTinkerer\",\"path\":\"src/main/resources/" + path
+            + "\",\"ref\":\"2.0.1-GTNH\"}]"), rights.langFiles());
+        assertEquals("{ThaumicTinkerer=1}", rights.editable.toString());
+        assertEquals("{gregtech=1}", rights.inCode.toString());
+
+        JsonObject research = new JsonObject();
+        com.google.gson.JsonArray pages = new com.google.gson.JsonArray();
+        for (JsonObject o : new JsonObject[] { kettle, code, wizard, automagy }) pages.add(o);
+        research.add("pages", pages);
+        research.add("named", named);
+        research.add("other", other);
+        String good = "{'langFiles':" + rights.langFiles() + ",'research':[" + research + "]}";
+        File folder = dir.resolve("thaum").toFile();
+        rights.write(folder, "thaum.json", JsonParser.parseString(good).getAsJsonObject(), NOTICE);
+        assertEquals(Collections.emptyList(), rights.problems(folder, "thaum.json", NOTICE));
+        String[] bad = { "{'t':'text','withheld':'Thaumcraft','raw':'" + WIZARD + "'}", "{'t':'text','withheld':'Thaumcraft','lang':'tc.page'}",
+            "{'name':'Wizard','nameLang':'tc.research_name.WIZARD'}", "{'t':'text','withheld':'unknown','file':0}", "{'list':['Automagy.page']}",
+            "{'tc.page':1}", "{'raw':'" + raw + "'}", "{'name':'Hourglasses drip upwards on Tuesdays.'}", "{'name':'Kettle','nameRaw':'Wizard'}" };
+        for (String leak : bad) {
+            JsonObject root = JsonParser.parseString(good.replace('\'', '"')).getAsJsonObject();
+            root.getAsJsonArray("research").add(json(leak));
+            ThaumFiles.Problem problem = assertThrows(ThaumFiles.Problem.class, () -> rights.write(folder, "thaum.json", root, NOTICE), leak);
+            assertFalse(problem.getMessage().contains("wizard") || problem.getMessage().contains("tc.page") || problem.getMessage().contains("Hourglasses"), leak);
+            assertFalse(folder.exists(), leak);
+        }
+        JsonObject root = JsonParser.parseString(good.replace('\'', '"')).getAsJsonObject();
+        root.getAsJsonArray("langFiles").add(json("{'mod':'Thaumcraft','repo':'GTNewHorizons/Thaumcraft','path':'p','ref':'1'}"));
+        assertThrows(ThaumFiles.Problem.class, () -> rights.write(folder, "thaum.json", root, NOTICE));
+    }
+
+    @Test
     void theNoticeNamesEveryMod() throws Exception {
         String notice = new String(BookFiles.resource("thaum-notice.txt"), StandardCharsets.UTF_8);
         for (LexicaRights.Mod mod : ThaumRights.MODS) {

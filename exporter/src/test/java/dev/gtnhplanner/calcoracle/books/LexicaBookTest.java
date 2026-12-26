@@ -501,7 +501,10 @@ class LexicaBookTest {
     }
 
     private int write(JsonObject built, boolean withText) throws Exception {
-        if (withText) return rights.write(folder(), "lexica.json", built, LexicaRightsTest.NOTICE, book.textsRead());
+        if (withText) {
+            built.add("langFiles", rights.langFiles());
+            return rights.write(folder(), "lexica.json", built, LexicaRightsTest.NOTICE, book.textsRead());
+        }
         return ThaumFiles.write(folder(), "lexica.json", built, LexicaBook.TEXT, false, book.textsRead());
     }
 
@@ -659,7 +662,7 @@ class LexicaBookTest {
         Entry pond = new Entry("pond", new PageText("madeup.page.pond1"), new PageImage("madeup.page.pond1"));
         JsonObject built = book.build(Collections.singletonList(new Category("madeup.category.a", 1, pond)), Collections.singletonList(pond));
         assertEquals("Avaritia", built.getAsJsonArray("entries").get(0).getAsJsonObject().get("by").getAsString());
-        assertEquals(json("{'t':'text','lang':'madeup.page.pond1','length':8,'text':'Caption.','by':'Avaritia'}"), page(built, 0));
+        assertEquals(json("{'t':'text','lang':'madeup.page.pond1','length':8,'text':'Caption.','by':'Avaritia','file':0}"), page(built, 0));
         assertEquals(Arrays.asList("somemod:textures/gui/1.png", "somemod:textures/gui/entries/pond.png"),
             LexicaRights.named(built.getAsJsonArray("categories"), built.getAsJsonArray("entries")));
         write(built, true);

@@ -204,7 +204,10 @@ final class LexicaBook {
         o.addProperty("key", key);
         o.addProperty("cat", Integer.valueOf(category));
         o.addProperty("name", name(key));
-        if (rights != null) rights.by(o, key);
+        if (rights != null) {
+            rights.by(o, key);
+            rights.name(o, key, o.get("name").getAsString());
+        }
         Object tagline = call(entry, "getTagline");
         if (tagline != null) {
             JsonObject text = text(String.valueOf(tagline));

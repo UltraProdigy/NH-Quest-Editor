@@ -189,6 +189,7 @@ public final class ThaumBookExporter {
             rights.decide();
             root.add("sources", rights.sources());
             root.add("leftOut", rights.leftOut());
+            root.add("langFiles", rights.langFiles());
         }
         root.add("tabs", tabs);
         root.add("research", research);
@@ -209,6 +210,10 @@ public final class ThaumBookExporter {
             info.put("withheldReasons", rights.reasons);
             info.put("likeUnlistedMods", rights.unlisted);
             info.put("blankTexts", Integer.valueOf(rights.blank));
+            info.put("editablePerMod", rights.editable);
+            info.put("inCodePerMod", rights.inCode);
+            info.put("editableNamesPerMod", rights.editableNames);
+            info.put("langFiles", Integer.valueOf(rights.langFiles().size()));
             info.put("modsWithoutJar", String.join(" ", noJar));
         }
         info.put("tabs", Integer.valueOf(perTab.size()));
@@ -257,6 +262,7 @@ public final class ThaumBookExporter {
         at.add((Number) field(item, "displayRow"));
         o.add("at", at);
         o.addProperty("name", name(String.valueOf(call(item, "getName")), label(key)));
+        if (rights != null) rights.name(o, "tc.research_name." + key, o.get("name").getAsString());
         // A copy's subtitle is its original's.
         if (original(item) == null) {
             String about = (String) safeCall(item, "getText");

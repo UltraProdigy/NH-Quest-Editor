@@ -620,6 +620,9 @@ jobs:
             (.withheldPerMod // {} | table("Texts withheld per mod"; "Mod")),
             (.withheldReasons // {} | table("Why texts were withheld"; "Reason")),
             (.likeUnlistedMods // {} | table("Texts like one of a mod that isn'"'"'t listed"; "Mod")),
+            (.editablePerMod // {} | table("Texts in a lang file, by the file'"'"'s mod"; "Mod")),
+            (.inCodePerMod // {} | table("Texts made in code"; "Mod")),
+            (.editableNamesPerMod // {} | table("Names in a lang file"; "Mod")),
             (.entryClasses + .pageClasses + .unknownRecipes | table("Classes that aren'"'"'t Thaumcraft'"'"'s own"; "Class"))' \
             "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
 
@@ -638,6 +641,8 @@ jobs:
             (.deadPerType | table("Recipes the game no longer has"; "Type")),
             (.textCodes | table("Pages and taglines with a code"; "Code")),
             (.textsPerMod // {} | table("Texts written per mod"; "Mod")),
+            (.editablePerMod // {} | table("Texts in a lang file"; "Mod")),
+            (.editableNamesPerMod // {} | table("Names in a lang file"; "Mod")),
             (.picturesLeftOut // {} | table("Pictures named but not exported"; "Picture")),
             (.entryClasses + .pageClasses + .unknownRecipes | table("Classes of entries, and of pages and recipes that aren'"'"'t Botania'"'"'s own"; "Class"))' \
             "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"

@@ -35,20 +35,27 @@ final class LexicaRights {
     static final class Mod {
 
         final String id, name, author, license, licenseUrl, url;
+        /** "owner/name" on GitHub of the source the pack's jar is built from. */
+        final String repo;
 
         Mod(String id, String name, String author, String license, String licenseUrl, String url) {
+            this(id, name, author, license, licenseUrl, url, LangFiles.repo(url));
+        }
+
+        Mod(String id, String name, String author, String license, String licenseUrl, String url, String repo) {
             this.id = id;
             this.name = name;
             this.author = author;
             this.license = license;
             this.licenseUrl = licenseUrl;
             this.url = url;
+            this.repo = repo;
         }
     }
 
     /** The mods whose licenses allow this; read at the versions the pack ships. */
     static final List<Mod> MODS = Arrays.asList(
-        new Mod(BOTANIA, "Botania", "Vazkii", "Botania License", "https://botaniamod.net/license.html", "https://botaniamod.net"),
+        new Mod(BOTANIA, "Botania", "Vazkii", "Botania License", "https://botaniamod.net/license.html", "https://botaniamod.net", "GTNewHorizons/Botania"),
         new Mod("botanichorizons", "Botanic Horizons", "Marcel \"(com)buster\" Sondaar", "CC BY-NC-SA 4.0",
             "https://creativecommons.org/licenses/by-nc-sa/4.0/", "https://github.com/GTNewHorizons/Botanic-horizons"),
         new Mod("MagicBees", "Magic Bees", "MysteriousAges", "WTFPL 2", "http://www.wtfpl.net/txt/copying/", "https://github.com/GTNewHorizons/MagicBees"),
@@ -87,6 +94,12 @@ final class LexicaRights {
 
         /** Null when the jar has no such file. */
         byte[] file(String mod, String path) throws Exception;
+
+        /** Lang key -> {path of its English lang file in the jar, value as written}. */
+        Map<String, String[]> files(String mod) throws Exception;
+
+        /** The tag of the mod's source that the jar is built from. */
+        String ref(String mod);
     }
 
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
@@ -101,15 +114,25 @@ final class LexicaRights {
     /** Lang key -> the text let through. */
     private final Map<String, String> allowed = new HashMap<String, String>();
     private final Map<String, byte[]> files = new LinkedHashMap<String, byte[]>();
+    private final Map<String, Map<String, String[]>> sources = new HashMap<String, Map<String, String[]>>();
+    private final LangFiles langFiles = new LangFiles();
+    /** Raw values written beside what was let through; keys and values of the texts withheld. */
+    private final Set<String> allowedRaw = new HashSet<String>(), hidden = new HashSet<String>(), withheldRaw = new HashSet<String>();
 
     final Map<String, Integer> textsPerMod = new TreeMap<String, Integer>();
     final Map<String, Integer> picturesLeftOut = new TreeMap<String, Integer>();
+    /** Per mod: texts and names that can be changed in its lang file. */
+    final Map<String, Integer> editable = new TreeMap<String, Integer>(), editableNames = new TreeMap<String, Integer>();
     final List<String> notes = new ArrayList<String>();
     int withheld, edited, pictures;
 
     LexicaRights(Jars jars) throws Exception {
         this.jars = jars;
-        for (Mod mod : MODS) if (jars.version(mod.id) != null) langs.put(mod.id, jars.lang(mod.id));
+        for (Mod mod : MODS) {
+            if (jars.version(mod.id) == null) continue;
+            langs.put(mod.id, jars.lang(mod.id));
+            sources.put(mod.id, jars.files(mod.id));
+        }
         if (jars.version(THAUMCRAFT) != null) {
             Map<String, String> lang = jars.lang(THAUMCRAFT);
             langs.put(THAUMCRAFT, lang);
@@ -135,6 +158,15 @@ final class LexicaRights {
         boolean changed = owner != null && !text.equals(langs.get(owner).get(key));
         if (owner == null || likeThaumcraft(text) || (changed && jars.elsewhere(key, langs.keySet()))) {
             o.addProperty("withheld", Boolean.TRUE);
+            if (o.has("lang")) {
+                o.remove("lang");
+                hidden.add(key);
+                for (Map.Entry<String, Map<String, String>> e : langs.entrySet()) {
+                    if (e.getValue().containsKey(key)) withheldRaw.add(e.getValue().get(key));
+                    Map<String, String[]> f = sources.get(e.getKey());
+                    if (f != null && f.containsKey(key)) withheldRaw.add(f.get(key)[1]);
+                }
+            }
             withheld++;
             return;
         }
@@ -143,9 +175,36 @@ final class LexicaRights {
         if (changed) {
             o.addProperty("edited", Boolean.TRUE);
             edited++;
+        } else if (where(o, owner, key, text, "file", "raw")) {
+            ThaumFiles.count(editable, owner);
         }
         allowed.put(key, text);
         ThaumFiles.count(textsPerMod, owner);
+    }
+
+    /** An entry's name: where it is written, when its key is one allowed mod's and the game shows it as written. */
+    void name(JsonObject o, String key, String name) {
+        String owner = owner(key);
+        if (owner != null && name.equals(langs.get(owner).get(key)) && where(o, owner, key, name, "nameFile", "nameRaw")) ThaumFiles.count(editableNames, owner);
+    }
+
+    private boolean where(JsonObject o, String owner, String key, String shown, String fileField, String rawField) {
+        Map<String, String[]> f = sources.get(owner);
+        String repo = null;
+        for (Mod mod : MODS) if (mod.id.equals(owner)) repo = mod.repo;
+        if (repo == null || f == null || !f.containsKey(key)) return false;
+        String[] at = f.get(key);
+        o.addProperty(fileField, Integer.valueOf(langFiles.add(owner, repo, at[0], jars.ref(owner))));
+        if (!at[1].equals(shown)) {
+            o.addProperty(rawField, at[1]);
+            allowedRaw.add(at[1]);
+        }
+        return true;
+    }
+
+    /** The lang files that "file" and "nameFile" count in. */
+    JsonArray langFiles() {
+        return langFiles.json();
     }
 
     /** Says whose the key is, unless it is Botania's. */
@@ -227,9 +286,14 @@ final class LexicaRights {
                     found.add(file + ": not JSON inside");
                     continue;
                 }
-                texts(file, json, found);
+                int count = json.isJsonObject() && json.getAsJsonObject().has("langFiles") ? langFiles(file, json.getAsJsonObject().get("langFiles"), found) : 0;
+                Set<String> keys = new HashSet<String>(hidden);
+                keys.removeAll(allowed.keySet());
+                texts(file, json, keys, count, found);
+                List<String> read = new ArrayList<String>(texts);
+                read.addAll(withheldRaw);
                 // What is left without the texts let through must hold no text at all.
-                ThaumFiles.values(file, json, LexicaBook.TEXT, texts, found);
+                ThaumFiles.values(file, json, LexicaBook.TEXT, read, found);
             } else if (file.equals(NOTICE)) {
                 if (!Arrays.equals(bytes, notice)) found.add(file + ": not the notice");
             } else if (!listed.contains(file)) {
@@ -252,22 +316,61 @@ final class LexicaRights {
         return out;
     }
 
-    /** Takes every "text" that was let through out of the tree; whatever stays is for the check of a book without text. */
-    private void texts(String where, JsonElement e, List<String> found) {
+    /** The table of lang files may only name the listed mods' repos; returns its size. */
+    private int langFiles(String where, JsonElement e, List<String> found) {
+        if (!e.isJsonArray()) {
+            found.add(where + ".langFiles: not a list");
+            return 0;
+        }
+        int i = 0;
+        for (JsonElement x : e.getAsJsonArray()) {
+            JsonObject o = x.isJsonObject() ? x.getAsJsonObject() : new JsonObject();
+            String mod = BookFiles.string(o, "mod"), repo = BookFiles.string(o, "repo");
+            boolean listed = false;
+            for (Mod m : MODS) listed |= m.id.equals(mod) && m.repo != null && m.repo.equals(repo) && langs.containsKey(mod);
+            if (!listed) found.add(where + ".langFiles[" + i + "]: not a file of a listed mod");
+            i++;
+        }
+        return i;
+    }
+
+    /** Takes every "text" and raw value that was let through out of the tree; whatever stays is for the check of a book without text. */
+    private void texts(String where, JsonElement e, Set<String> keys, int files, List<String> found) {
         if (e.isJsonArray()) {
             int i = 0;
-            for (JsonElement x : e.getAsJsonArray()) texts(where + "[" + i++ + "]", x, found);
+            for (JsonElement x : e.getAsJsonArray()) texts(where + "[" + i++ + "]", x, keys, files, found);
         } else if (e.isJsonObject()) {
             JsonObject o = e.getAsJsonObject();
             String key = BookFiles.string(o, "lang"), text = BookFiles.string(o, "text");
+            boolean let = false;
             if (text != null && key != null && text.equals(allowed.get(key))) {
                 String owner = owner(key), by = o.has("by") ? BookFiles.string(o, "by") : BOTANIA;
                 if (!String.valueOf(owner).equals(by)) found.add(where + ": a text without its mod's name");
-                else o.remove("text");
+                else {
+                    o.remove("text");
+                    let = true;
+                }
             }
-            for (Map.Entry<String, JsonElement> x : o.entrySet()) texts(where + "." + (ThaumFiles.words(x.getKey()) > 4 ? "(long key)" : x.getKey()), x.getValue(), found);
-        } else if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() && likeThaumcraft(e.getAsString())) {
-            found.add(where + ": words of Thaumcraft");
+            for (String field : new String[] { "raw", "nameRaw" }) {
+                if (!o.has(field)) continue;
+                String raw = BookFiles.string(o, field);
+                if (raw == null || !allowedRaw.contains(raw) || (field.equals("raw") && !let) || likeThaumcraft(raw)) found.add(where + ": a raw value not let through");
+                else o.remove(field);
+            }
+            for (String field : new String[] { "file", "nameFile" }) {
+                if (!o.has(field)) continue;
+                JsonElement f = o.get(field);
+                boolean number = f.isJsonPrimitive() && f.getAsJsonPrimitive().isNumber();
+                if (!number || f.getAsInt() < 0 || f.getAsInt() >= files || (field.equals("file") && !let)) found.add(where + ": a lang file without its text");
+            }
+            for (Map.Entry<String, JsonElement> x : o.entrySet()) {
+                if (keys.contains(x.getKey())) found.add(where + ": the key of a withheld text");
+                String at = keys.contains(x.getKey()) ? "(key)" : ThaumFiles.words(x.getKey()) > 4 ? "(long key)" : x.getKey();
+                texts(where + "." + at, x.getValue(), keys, files, found);
+            }
+        } else if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) {
+            if (likeThaumcraft(e.getAsString())) found.add(where + ": words of Thaumcraft");
+            if (keys.contains(e.getAsString())) found.add(where + ": the key of a withheld text");
         }
     }
 

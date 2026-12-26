@@ -35,6 +35,8 @@ class LexicaRightsTest {
 
         final Map<String, Map<String, String>> langs = new HashMap<String, Map<String, String>>();
         final Map<String, byte[]> files = new HashMap<String, byte[]>();
+        /** Values as written where they differ from the game's: "mod/key" -> value. */
+        final Map<String, String> raw = new HashMap<String, String>();
         String elsewhere;
 
         FakeJars put(String mod, String... keysAndTexts) {
@@ -64,6 +66,21 @@ class LexicaRightsTest {
         public byte[] file(String mod, String path) {
             return files.get(mod + "/" + path);
         }
+
+        @Override
+        public Map<String, String[]> files(String mod) {
+            Map<String, String[]> out = new HashMap<String, String[]>();
+            for (Map.Entry<String, String> e : langs.get(mod).entrySet()) {
+                String value = raw.containsKey(mod + "/" + e.getKey()) ? raw.get(mod + "/" + e.getKey()) : e.getValue();
+                out.put(e.getKey(), new String[] { "assets/" + mod.toLowerCase(java.util.Locale.ROOT) + "/lang/en_US.lang", value });
+            }
+            return out;
+        }
+
+        @Override
+        public String ref(String mod) {
+            return "1.0-GTNH";
+        }
     }
 
     @TempDir
@@ -90,24 +107,60 @@ class LexicaRightsTest {
     @Test
     void onlyTextsOfTheListedModsAreLetThrough() throws Exception {
         LexicaRights rights = new LexicaRights(jars);
-        assertEquals(json("{'lang':'b.page','text':'A made up pond.'}"), add(rights, "b.page", "A made up pond."));
-        assertEquals(json("{'lang':'m.page','text':'Made up bees fly.','by':'MagicBees'}"), add(rights, "m.page", "Made up bees fly."));
+        assertEquals(json("{'lang':'b.page','text':'A made up pond.','file':0}"), add(rights, "b.page", "A made up pond."));
+        assertEquals(json("{'lang':'m.page','text':'Made up bees fly.','by':'MagicBees','file':1}"), add(rights, "m.page", "Made up bees fly."));
         assertEquals(json("{'lang':'b.page','text':'The pack says this.','edited':true}"), add(rights, "b.page", "The pack says this."));
         // Unknown, in two mods, Thaumcraft's key, Thaumcraft's words under Botania's key, and words without a key.
-        assertEquals(json("{'lang':'x.page','withheld':true}"), add(rights, "x.page", "Whose is this?"));
-        assertEquals(json("{'lang':'b.both','withheld':true}"), add(rights, "b.both", "Both say this."));
-        assertEquals(json("{'lang':'t.page','withheld':true}"), add(rights, "t.page", "Something short."));
+        assertEquals(json("{'withheld':true}"), add(rights, "x.page", "Whose is this?"));
+        assertEquals(json("{'withheld':true}"), add(rights, "b.both", "Both say this."));
+        assertEquals(json("{'withheld':true}"), add(rights, "t.page", "Something short."));
         assertTrue(add(rights, "b.page", "So: the MADE up&l wizard<br>walks nine times around, they say.").has("withheld"));
         assertEquals(json("{'literal':true,'withheld':true}"), add(rights, "Words where a key belongs", "Words where a key belongs"));
         assertEquals(json("{'literal':true}"), add(rights, " ", " "));
         // Another mod's text over Botania's key.
         jars.elsewhere = "b.page";
         assertTrue(add(rights, "b.page", "Another mod says this.").has("withheld"));
-        assertEquals(json("{'lang':'b.page','text':'A made up pond.'}"), add(rights, "b.page", "A made up pond."));
+        assertEquals(json("{'lang':'b.page','text':'A made up pond.','file':0}"), add(rights, "b.page", "A made up pond."));
         assertEquals(6, rights.withheld);
         assertEquals(1, rights.edited);
         assertEquals("{Botania=3, MagicBees=1}", rights.textsPerMod.toString());
         assertEquals("[Botania, MagicBees]", rights.sources().keySet().toString());
+    }
+
+    @Test
+    void onlyTextsLetThroughSayWhereTheyAreWritten() throws Exception {
+        jars.put("Botania", "b.entry.pond", "The Pond", "b.raw", "A made up %s pond.").put("Thaumcraft", "t.entry", "The Wizard");
+        jars.raw.put("Botania/b.raw", "A made up %d pond.");
+        LexicaRights rights = new LexicaRights(jars);
+        JsonObject raw = add(rights, "b.raw", "A made up %s pond."), thaum = add(rights, "t.page", FORBIDDEN);
+        JsonObject entry = new JsonObject(), wizard = new JsonObject();
+        rights.name(entry, "b.entry.pond", "The Pond");
+        rights.name(wizard, "t.entry", "The Wizard");
+        assertEquals(json("{'lang':'b.raw','text':'A made up %s pond.','file':0,'raw':'A made up %d pond.'}"), raw);
+        assertEquals(json("{'withheld':true}"), thaum);
+        assertEquals(json("{'nameFile':0}"), entry);
+        assertEquals(new JsonObject(), wizard);
+        assertEquals(JsonParser.parseString("[{\"mod\":\"Botania\",\"repo\":\"GTNewHorizons/Botania\",\"path\":\"src/main/resources/assets/botania/lang/en_US.lang\",\"ref\":\"1.0-GTNH\"}]"),
+            rights.langFiles());
+        assertEquals("{Botania=1}", rights.editable.toString());
+        assertEquals("{Botania=1}", rights.editableNames.toString());
+
+        List<String> read = Arrays.asList("A made up %s pond.", FORBIDDEN);
+        String good = "{'langFiles':" + rights.langFiles() + ",'entries':[{'key':'b.entry.pond','nameFile':0,'pages':[" + raw + "," + thaum + "]}]}";
+        rights.write(folder(), "lexica.json", json(good.replace('"', '\'')), NOTICE, read);
+        BookFiles.deleteTree(folder());
+        String[] bad = { "{'withheld':true,'lang':'t.page'}", "{'withheld':true,'raw':'Something else.'}", "{'withheld':true,'file':0}", "{'list':['t.page']}",
+            "{'t.page':1}", "{'raw':'A made up %d pond.'}", "{'nameFile':3}" };
+        for (String leak : bad) {
+            JsonObject root = json(good.replace('"', '\''));
+            root.getAsJsonArray("entries").add(json(leak));
+            ThaumFiles.Problem problem = assertThrows(ThaumFiles.Problem.class, () -> rights.write(folder(), "lexica.json", root, NOTICE, read), leak);
+            assertFalse(problem.getMessage().contains("t.page") || problem.getMessage().contains("wizard"), leak);
+            assertFalse(folder().exists(), leak);
+        }
+        JsonObject root = json(good.replace('"', '\''));
+        root.getAsJsonArray("langFiles").add(json("{'mod':'Thaumcraft','repo':'GTNewHorizons/Thaumcraft','path':'p','ref':'1'}"));
+        assertThrows(ThaumFiles.Problem.class, () -> rights.write(folder(), "lexica.json", root, NOTICE, read));
     }
 
     @Test
