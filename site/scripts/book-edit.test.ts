@@ -312,7 +312,9 @@ test('guide source: line endings kept, the diff numbered, find around the end', 
   const rows = diffRows(base, base.replace('line 5\n', 'line five\nmore\n'));
   assert.deepEqual(rows[0], { kind: '@', text: '@@ -2,7 +2,8 @@' });
   assert.deepEqual(rows.filter((r) => r.kind !== ' ').slice(1), [
-    { kind: '-', text: 'line 5', old: 5 }, { kind: '+', text: 'line five', now: 5 }, { kind: '+', text: 'more', now: 6 },
+    { kind: '-', text: 'line 5', old: 5, parts: [['line ', false], ['5', true]] },
+    { kind: '+', text: 'line five', now: 5, parts: [['line ', false], ['five', true]] },
+    { kind: '+', text: 'more', now: 6 },
   ]);
   assert.deepEqual(rows.at(-1), { kind: ' ', text: 'line 8', old: 8, now: 9 });
   assert.deepEqual(diffRows(crlf, 'a\nb\n'), []);

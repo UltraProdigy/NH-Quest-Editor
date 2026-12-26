@@ -17,13 +17,17 @@ const CSS = `
 #source .find{display:flex;gap:6px;align-items:center;padding:3px 6px;border-bottom:1px solid #2a2a2a;color:#8a8a92}
 #source .find[hidden]{display:none}
 #source .find input{flex:1;min-width:0;font:inherit;color:inherit;background:#1c1c20;border:1px solid #3a3a42;padding:1px 4px;outline:0}
-#source .body{flex:1;display:flex;min-height:0}
+#source .body{flex:1;display:flex;min-height:0;position:relative;overflow:hidden}
+#source .hit{position:absolute;background:rgba(255,200,60,.4);pointer-events:none}
 #source .gutter{overflow:hidden;white-space:pre;text-align:right;color:#5c5c66;padding:4px 6px 4px 4px;user-select:none;-webkit-user-select:none;border-right:1px solid #222}
 #source textarea{flex:1;min-width:0;resize:none;border:0;outline:0;margin:0;background:transparent;color:inherit;font:inherit;white-space:pre;overflow:auto;padding:4px 6px;tab-size:4}
 #source textarea::selection{background:#3a4a6a}
-#source .diff{flex:1;overflow:auto;white-space:pre;padding:4px 0}
-#source .diff div{padding:0 6px}
-#source .diff b{display:inline-block;font-weight:normal;color:#5c5c66;text-align:right;user-select:none;-webkit-user-select:none}
+#source .diff{flex:1;overflow:auto;padding:4px 0}
+#source .diff div{display:flex;padding:0 6px}
+#source .diff b{flex:none;font-weight:normal;color:#5c5c66;text-align:right;user-select:none;-webkit-user-select:none}
+#source .diff span{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#source .diff .a mark{background:#2f6e38;color:inherit}
+#source .diff .d mark{background:#7c3232;color:inherit}
 #source .diff .a{background:#16301a;color:#b8ecb8}
 #source .diff .d{background:#341a1a;color:#f0b8b8}
 #source .diff .h{color:#7fa7d8}
@@ -57,6 +61,9 @@ export class SourceEditor {
   private gutter = document.createElement('div');
   private area = document.createElement('textarea');
   private diff = document.createElement('div');
+  private hit = document.createElement('div');
+  /** The found text: start and length. */
+  private found: [number, number] | null = null;
   private say = document.createElement('div');
   private lines = 0;
   private timer = 0;
@@ -92,10 +99,15 @@ export class SourceEditor {
     this.area.setAttribute('autocomplete', 'off');
     this.diff.className = 'diff';
     this.say.className = 'say';
-    body.append(this.gutter, this.area, this.diff);
+    this.hit.className = 'hit';
+    this.hit.hidden = true;
+    body.append(this.gutter, this.area, this.diff, this.hit);
     this.box.append(this.bar, this.say, body);
     this.area.addEventListener('input', () => this.typed());
-    this.area.addEventListener('scroll', () => (this.gutter.scrollTop = this.area.scrollTop));
+    this.area.addEventListener('scroll', () => {
+      this.gutter.scrollTop = this.area.scrollTop;
+      this.mark();
+    });
     this.area.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
@@ -109,10 +121,14 @@ export class SourceEditor {
       } else if (e.key === 'Escape') {
         e.preventDefault();
         this.bar.hidden = true;
+        this.unmark();
         this.area.focus({ preventScroll: true });
       }
     });
-    this.query.addEventListener('input', () => (this.count.textContent = ''));
+    this.query.addEventListener('input', () => {
+      this.count.textContent = '';
+      this.unmark();
+    });
     this.show();
     void this.load();
   }
@@ -156,6 +172,7 @@ export class SourceEditor {
   }
 
   private typed() {
+    this.unmark();
     this.numbers();
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.save(), 300);
@@ -209,6 +226,7 @@ export class SourceEditor {
     this.diff.hidden = !ready || this.view !== 'changes' || !this.changed;
     if (source) this.numbers();
     if (!this.diff.hidden) this.drawDiff();
+    this.mark();
   }
 
   private drawDiff() {
@@ -229,7 +247,15 @@ export class SourceEditor {
         b.textContent = num(n);
         d.append(b);
       }
-      d.append(` ${r.kind} ${r.text}`);
+      const b = document.createElement('b');
+      b.style.width = '3ch';
+      b.textContent = r.kind;
+      const t = document.createElement('span');
+      for (const [piece, changed] of r.parts ?? [[r.text, false]]) {
+        if (!changed) t.append(piece);
+        else t.append(Object.assign(document.createElement('mark'), { textContent: piece }));
+      }
+      d.append(b, t);
       return d;
     }));
   }
@@ -256,11 +282,30 @@ export class SourceEditor {
     }
     this.count.textContent = `${at}/${n}`;
     this.area.setSelectionRange(i, i + q.length);
+    this.found = [i, q.length];
     const st = getComputedStyle(this.area), lh = parseFloat(st.lineHeight) || 16, line = lineOf(v, i);
     const col = i - (v.lastIndexOf('\n', i - 1) + 1), cw = charWidth(st.font);
     this.area.scrollTop = Math.max(0, line * lh - this.area.clientHeight / 3);
     const x = col * cw;
     if (x < this.area.scrollLeft || x + q.length * cw > this.area.scrollLeft + this.area.clientWidth - 12) this.area.scrollLeft = Math.max(0, x - this.area.clientWidth / 3);
+    this.mark();
+  }
+
+  /** The found text marked in the field, which shows no selection while the find box has the focus. */
+  private mark() {
+    const f = this.found;
+    if (!f || this.area.hidden) return void (this.hit.hidden = true);
+    const v = this.area.value, st = getComputedStyle(this.area), lh = parseFloat(st.lineHeight) || 16, cw = charWidth(st.font);
+    const col = f[0] - (v.lastIndexOf('\n', f[0] - 1) + 1), pad = parseFloat(st.paddingLeft) || 0, top = parseFloat(st.paddingTop) || 0;
+    Object.assign(this.hit.style, {
+      left: `${this.area.offsetLeft + pad + col * cw - this.area.scrollLeft}px`, top: `${top + lineOf(v, f[0]) * lh - this.area.scrollTop}px`,
+      width: `${f[1] * cw}px`, height: `${lh}px`,
+    });
+    this.hit.hidden = false;
+  }
+  private unmark() {
+    this.found = null;
+    this.hit.hidden = true;
   }
 
   /** Over the GUI at `p` (GUI pixels), or out of sight with null. */
