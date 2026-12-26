@@ -18,13 +18,15 @@ import { addMark, creditsRow } from '../book/credits.ts';
 import { Press } from '../book/parts.ts';
 import { canEditBook, describers, kit, locators, openers } from '../edit/mode.ts';
 import { loadEditData, type GuideEdit } from '../edit/editData.ts';
-import { pageFile } from './editing.ts';
+import { idOfPath, isNewPage, navOf, newEntries, newPage, pageFile } from './editing.ts';
 import type { SourceEditor, Place } from './sourceEdit.ts';
+import type { NewPageForm } from './newPageForm.ts';
+import type { BookEdit } from '../edit/bookStore.ts';
 import type { PagePreview } from './previewKit.ts';
 import { isPhone } from '../phoneMenu.ts';
 import { creditsOf } from './credits.ts';
 import { keepButton, keepPlace, layoutPage, reveal, type Box, type Env, type Op, type PageLayout } from './layout.ts';
-import { ancestors, argsOf, categoryPages, guideRoute, idOf, titleOf, type GuideLink, type GuideNode, type GuidePage, type PageEntry } from './model.ts';
+import { ancestors, argsOf, categoryPages, guideRoute, idOf, navTree, titleOf, type GuideLink, type GuideNode, type GuidePage, type PageEntry } from './model.ts';
 import { clickOf, listOf } from './lookup.ts';
 import { lookUp, recipesOf } from './recipeData.ts';
 import { cycles, drawRecipeBox, inRecipe, stackTip, type Over } from './recipeBox.ts';
@@ -36,14 +38,27 @@ describers.set('guide', async () => {
   const ids = new Map(Object.entries(data?.pages ?? {}).map(([id, path]) => [path, id]));
   return (e) => {
     const p = g.byId.get(ids.get(e.path) ?? '');
-    return { group: p ? titleOf(p) : e.path, part: '' };
+    return { group: p ? titleOf(p) : (e.base === null && navOf(e.text)?.title) || e.path, part: '' };
   };
 });
 locators.set('guide', async () => ((d) => d && kit().guideLocate(d))(await loadEditData('guide')));
 openers.set('guide', async (from, e) => {
-  const data = await loadEditData('guide'), page = data && Object.keys(data.pages).find((id) => data.pages[id] === e.path);
+  const data = await loadEditData('guide'), page = data && (Object.keys(data.pages).find((id) => data.pages[id] === e.path) ?? (isNewPage(data, e) ? idOfPath(e.path) : null));
   if (page) openPage(from, { page });
 });
+
+/** The guide's own pages, before new ones (dev only) were put among them. */
+const builtPages = new WeakMap<Guide, PageEntry[]>();
+/** The new pages among the edits go into the list. */
+function placeNewPages(g: Guide, data: GuideEdit | null, edits: BookEdit[]) {
+  const own = builtPages.get(g) ?? g.index.pages;
+  builtPages.set(g, own);
+  const added = data ? newEntries(data, edits, own) : [];
+  if (!added.length && g.index.pages === own) return;
+  g.index = { ...g.index, pages: [...own, ...added] };
+  Object.assign(g, navTree(g.index));
+}
+const EMPTY: GuidePage = { frontmatter: {}, tree: { type: 'root', children: [] } };
 
 /** Narrower than this (GUI pixels), the list of pages opens over the page. */
 const WIDE = 420;
@@ -479,8 +494,12 @@ export class GuideScreen extends Screen {
   private source: SourceEditor | null = null;
   /** On narrow screens: the page shown in place of its source. */
   private peek = false;
-  /** With the source open: the page made from it. */
+  /** With the source open, or on a new page: the page made from it. */
   private preview: PagePreview | null = null;
+  private form: NewPageForm | null = null;
+  private pageBox: Rect | null = null;
+  /** Opens the page's source once it has loaded. */
+  editOnLoad = false;
 
   constructor(parent: Screen | null, args: readonly string[] = [], anchor?: string) {
     super(parent);
@@ -494,14 +513,15 @@ export class GuideScreen extends Screen {
   }
 
   private async load() {
-    if (canEditBook('guide')) {
-      void Promise.all([loadEditData('guide'), kit().bookSession('guide').load()]).then(([d]) => {
-        this.editData = d;
-        this.again();
-      });
-    }
+    const editing = canEditBook('guide') ? Promise.all([loadEditData('guide'), kit().bookSession('guide').load()]).then(([d]) => {
+      this.editData = d;
+      if (guide) placeNewPages(guide, d, kit().bookSession('guide').edits);
+      this.again();
+    }) : null;
     try {
       const g = guide ?? (await loadGuide());
+      if (editing && this.id && !g.byId.has(this.id)) await editing.catch(() => null);
+      if (this.editData) placeNewPages(g, this.editData, kit().bookSession('guide').edits);
       if (!this.args.length) {
         const first = g.roots.find((p) => p.id === 'gregtech:index.md') ?? g.roots[0];
         if (first) this.args = argsOf(first.id);
@@ -516,7 +536,17 @@ export class GuideScreen extends Screen {
       } else {
         this.again();
         this.page = id ? await loadPage(g, id) : null;
+        if (!this.page && editing) await editing.catch(() => null);
+        if (!this.page && this.newEdit) {
+          this.page = EMPTY;
+          this.previewNow();
+        }
         this.state = this.page ? 'ready' : 'missing';
+        if (this.page && this.editOnLoad) {
+          this.editOnLoad = false;
+          await editing?.catch(() => null);
+          this.openSource();
+        }
       }
     } catch (e) {
       console.warn('Guide:', e);
@@ -576,10 +606,10 @@ export class GuideScreen extends Screen {
 
   /** The page as it is, or with its source open as it is in the source. */
   private get shown(): GuidePage | null {
-    return (this.source && this.preview?.good) || this.page;
+    return ((this.source || this.page === EMPTY) && this.preview?.good) || this.page;
   }
   private get note() {
-    return (this.source && this.preview?.note) || '';
+    return ((this.source || this.page === EMPTY) && this.preview?.note) || '';
   }
 
   private layoutAt(width: number): PageLayout {
@@ -608,7 +638,7 @@ export class GuideScreen extends Screen {
       out = layoutPage(this.content(g), [], width, env);
     } catch (e) {
       const p = this.preview;
-      if (this.source && p && this.shown !== this.page) {
+      if (p && this.shown !== this.page) {
         // An edit the reader can't lay out: the page before it stays, with what went wrong.
         p.failed(e, old && old.page !== this.shown ? old.page : null);
         return this.layoutAt(width);
@@ -629,12 +659,26 @@ export class GuideScreen extends Screen {
     const src = this.buildPage();
     if (!this.overlay) addMark(this, this.credits);
     this.source?.place(this.host, src);
+    const b = this.pageBox;
+    if (this.form && b) this.form.place(this.host, { x: b.rx + 8, y: b.ry + 8, w: Math.min(b.rw - 16, 260), h: b.rh - 16 });
   }
   left() {
     this.source?.close();
+    this.form?.close();
+    this.form = null;
   }
   resumed() {
+    const g = guide;
+    if (g && this.canEdit) placeNewPages(g, this.editData, kit().bookSession('guide').edits);
+    if (this.page === EMPTY && !this.newEdit) {
+      // Deleted in Edits.
+      this.closeSource();
+      this.page = null;
+      this.state = 'missing';
+      return;
+    }
     this.source?.sync();
+    if (this.page === EMPTY && !this.source) this.previewNow();
   }
 
   // ---------------------------------------------------------------- editing the source (dev only)
@@ -642,36 +686,86 @@ export class GuideScreen extends Screen {
   private get canEdit() {
     return canEditBook('guide') && !!this.editData;
   }
+  /** This page's edit when it is a new page. */
+  private get newEdit(): BookEdit | null {
+    const data = this.editData, id = this.id;
+    if (!canEditBook('guide') || !data || !id) return null;
+    return kit().bookSession('guide').edits.find((e) => isNewPage(data, e) && idOfPath(e.path) === id) ?? null;
+  }
   private get file() {
-    return this.canEdit && this.page && this.id ? pageFile(this.editData, this.id) : null;
+    if (!this.canEdit || !this.page || !this.id) return null;
+    const e = this.page === EMPTY ? this.newEdit : null;
+    return e ? { repo: e.repo, ref: e.ref, path: e.path } : pageFile(this.editData, this.id);
   }
   private openSource() {
     const file = this.file;
     if (!file || !this.id) return;
     this.peek = false;
-    this.preview = null;
-    this.source = new (kit().SourceEditor)(this.id, file, () => this.host?.screen === this && this.host.refresh(), () => this.previewNow());
-    this.host.refresh();
+    this.closeForm();
+    const fresh = this.page === EMPTY;
+    if (!fresh) this.preview = null;
+    this.source = new (kit().SourceEditor)(this.id, file, () => this.host?.screen === this && this.host.refresh(), () => this.previewNow(), fresh);
+    this.host?.refresh();
   }
   private closeSource() {
     this.source?.close();
     this.source = null;
-    this.preview = null;
-    this.host.refresh();
+    if (this.page !== EMPTY) this.preview = null;
+    this.host?.refresh();
   }
-  /** The page made again from the source as it is now. */
+  /** The page made again from the source as it is now, or a new page from its edit. */
   private previewNow() {
-    const s = this.source;
-    if (!s || s.text === null) return;
+    const s = this.source, text = () => (s ? s.text : (this.newEdit?.text ?? null));
+    if (text() === null) return;
     void (previewKit ??= import('./previewKit.ts')).then((m) => {
-      const text = s.text;
-      if (this.source !== s || text === null) return;
+      const t = text();
+      if (this.source !== s || t === null) return;
+      if (this.page === EMPTY && guide) placeNewPages(guide, this.editData, kit().bookSession('guide').edits);
       this.preview ??= new m.PagePreview(this.editData, this.page, () => this.previewNow());
-      if (this.preview.update(text) && this.host?.screen === this) this.host.refresh();
+      if (this.preview.update(t) && this.host?.screen === this) this.host.refresh();
     }, (e) => {
       previewKit = null;
       console.warn('Guide preview:', e);
     });
+  }
+
+  /** The form for a new page, under this page or the one above it. */
+  private openForm() {
+    const g = guide, data = this.editData, session = kit().bookSession('guide');
+    if (this.form) return this.closeForm();
+    if (!g || !data) return;
+    const choices: { id: string; title: string; depth: number }[] = [];
+    const add = (pages: PageEntry[], depth: number) => {
+      for (const p of pages) {
+        const kids = g.children.get(p.id) ?? [];
+        if (!kids.length || depth > 32) continue;
+        choices.push({ id: p.id, title: titleOf(p), depth });
+        add(kids, depth + 1);
+      }
+    };
+    add(g.roots, 0);
+    if (!choices.length) return;
+    const id = this.id ?? '', here = g.children.get(id)?.length ? id : g.byId.get(id)?.parent;
+    const start = choices.some((c) => c.id === here) ? here! : choices[0].id;
+    const make = (parent: string, title: string) => newPage(data, g.index.pages, parent, title);
+    this.form = new (kit().NewPageForm)(choices, start, make, (parent, title) => {
+      const p = make(parent, title);
+      if (typeof p === 'string') return;
+      void session.set({ repo: data.repo, ref: data.ref, path: p.path, base: null, text: p.text }).then(() => this.host?.refresh());
+      placeNewPages(g, data, session.edits);
+      for (const a of ancestors(g, p.id)) nav.expanded.add(a);
+      this.closeForm();
+      const next = new GuideScreen(this, argsOf(p.id));
+      next.editOnLoad = true;
+      this.host.show(next);
+    }, () => this.closeForm());
+    this.host.refresh();
+  }
+  private closeForm() {
+    if (!this.form) return;
+    this.form.close();
+    this.form = null;
+    this.host?.refresh();
   }
 
   /** The words above the page: Edit source and Edits, or what can be done with the source open. */
@@ -701,6 +795,7 @@ export class GuideScreen extends Screen {
     if (!s) {
       if (this.file) word('Edit source', () => this.openSource(), true);
       if (flag?.kind === 'changed') word('§cChanged upstream', () => this.openSource(), true);
+      word('New page', () => this.openForm(), true, !!this.form);
       return;
     }
     if (flag?.kind === 'changed' && kit().keepMine(mine!, flag)) word('Keep mine', () => {
@@ -710,7 +805,7 @@ export class GuideScreen extends Screen {
     }, true);
     word('Done', () => this.closeSource(), true);
     if (session.saveFailed) word('§cSaving failed', () => {}, true);
-    if (s.changed) word('Revert', () => {
+    if (s.changed && !s.fresh) word('Revert', () => {
       s.revert();
       this.host.refresh();
     }, true);
@@ -763,6 +858,7 @@ export class GuideScreen extends Screen {
       } else if (this.source && !this.peek) src = { x: box.rx, y: box.ry, w: box.rw, h: box.rh };
     }
     this.root.add(new Fill(box, 0xe0101010, 0xff5a5a5a));
+    this.pageBox = box;
     const vw = box.rw - 2 - 6, vh = box.rh - 2;
     const cw = Math.floor(vw / z);
     const layout = this.layoutAt(Math.max(40, cw - PAD * 2));

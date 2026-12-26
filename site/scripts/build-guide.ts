@@ -17,6 +17,9 @@ import { questPages } from '../src/guide/lookup.ts';
 import { titleOf, type GuideNode, type PageEntry } from '../src/guide/model.ts';
 import type { QuestPages } from '../src/guideEntry.ts';
 import type { GuideEdit } from '../src/edit/editData.ts';
+import { packPath } from '../src/guide/editing.ts';
+
+export { packPath };
 
 export const FORMAT = 'nh-quest-editor.guide.v1';
 /** Pictures wider than this are scaled down: about twice the reader's page width. */
@@ -31,11 +34,6 @@ const SCENE = /\.(snbt|json)$/i;
 const LICENSE_URL = 'https://creativecommons.org/licenses/by-nc-sa/4.0/';
 export const PACK_REPO = 'GTNewHorizons/GTNH-Guide-Pack';
 
-/** "ns:path.md" -> its English file in the pack's repo. */
-export const packPath = (id: string) => {
-  const m = /^([a-z0-9_.-]+):([\w./-]+\.md)$/.exec(id);
-  return m && !m[2].split('/').includes('..') ? `assets/${m[1]}/guidenh/_en_us/${m[2]}` : null;
-};
 
 interface Nav {
   title?: string;

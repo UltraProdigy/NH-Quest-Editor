@@ -85,7 +85,7 @@ export class BookEditsScreen extends Screen {
       const d = session.drift.get(e), head = trim(part ? `${group}: ${part}` : group, w - 70);
       const lines: [string, string][] = !d ? [['', e.key === undefined ? fileSays(e) : plain(e.text)]]
         : d.kind !== 'changed' ? [['§4', d.kind === 'gone' ? `${d.why} upstream` : d.why], ['', e.key === undefined ? fileSays(e) : plain(e.text)]]
-        : e.key === undefined ? [['§4', 'Changed upstream'], ['', `Upstream  ${fileSays({ ...e, text: d.theirs })}`], ['', `Mine  ${fileSays(e)}`]]
+        : e.key === undefined ? [['§4', e.base === null ? 'Added upstream' : 'Changed upstream'], ['', `Upstream  ${fileSays({ ...e, base: e.base ?? '', text: d.theirs })}`], ['', `Mine  ${fileSays(e)}`]]
         : [['§4', 'Changed upstream'], ['', `Was  ${plain(e.base ?? '')}`], ['', `Now  ${plain(d.theirs)}`], ['', `Mine  ${plain(e.text)}`]];
       const top = ry, tw = d ? w - 8 : w - 70;
       list.add(new Paint(new Rect(0, top, tw, 13 + lines.length * 11), (gfx: Gfx) => {
@@ -93,7 +93,7 @@ export class BookEditsScreen extends Screen {
         lines.forEach(([c, t], i) => drawString(gfx, c + trim(t, tw), 0, top + 13 + i * 11, col('text_watermark').argb()));
       }));
       ry += 13 + lines.length * 11;
-      const done = () => this.host.refresh();
+      const done = () => this.host.refresh(), undo = e.base === null ? 'Delete' : 'Revert';
       if (d?.kind === 'changed') {
         const fits = keepMine(e, d) !== null;
         list.add(new PanelButton(new Rect(0, ry + 1, 76, 18), { text: 'Keep mine', active: fits, onClick: () => (session.keep(e), done()) }));
@@ -102,9 +102,9 @@ export class BookEditsScreen extends Screen {
         if (open) list.add(new PanelButton(new Rect(160, ry + 1, 56, 18), { text: 'Edit', onClick: () => void open(this, { ...e, ...d.at }) }));
         ry += 22;
       } else if (d) {
-        list.add(new PanelButton(new Rect(0, ry + 1, 56, 18), { text: 'Revert', onClick: () => void session.revert(e).then(done) }));
+        list.add(new PanelButton(new Rect(0, ry + 1, 56, 18), { text: undo, onClick: () => void session.revert(e).then(done) }));
         ry += 22;
-      } else list.add(new PanelButton(new Rect(w - 60, top + 2, 56, 18), { text: 'Revert', onClick: () => void session.revert(e).then(done) }));
+      } else list.add(new PanelButton(new Rect(w - 60, top + 2, 56, 18), { text: undo, onClick: () => void session.revert(e).then(done) }));
       ry += 2;
     }
     const sb = inner.add(new PanelVScrollBar(new Transform(Align.RIGHT_EDGE, [-8, listTop, 0, 24])));

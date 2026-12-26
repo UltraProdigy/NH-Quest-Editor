@@ -51,6 +51,8 @@ function charWidth(font: string) {
 export class SourceEditor {
   readonly page: string;
   readonly at: At;
+  /** A new page: no file upstream, so its changes are the whole page. */
+  readonly fresh: boolean;
   /** The file at its tag; null until loaded. */
   base: string | null = null;
   error = '';
@@ -75,9 +77,10 @@ export class SourceEditor {
   /** The text changed: loaded, typed (a moment after), reverted or put back. */
   private edited: () => void;
 
-  constructor(page: string, at: At, update: () => void, edited: () => void = () => {}) {
+  constructor(page: string, at: At, update: () => void, edited: () => void = () => {}, fresh = false) {
     this.page = page;
     this.at = at;
+    this.fresh = fresh;
     this.update = update;
     this.edited = edited;
     if (!styled) {
@@ -141,7 +144,7 @@ export class SourceEditor {
     this.error = '';
     this.show();
     try {
-      const base = await loadRaw(this.at.repo, this.at.ref, this.at.path);
+      const base = this.fresh ? '' : await loadRaw(this.at.repo, this.at.ref, this.at.path);
       this.base = base;
       this.area.value = this.start(base);
       this.wasChanged = this.changed;
@@ -200,12 +203,12 @@ export class SourceEditor {
     if (text === null) return;
     this.edited();
     const session = bookSession('guide'), n = session.edits.length, flagged = !!session.flag({ ...this.at, key: undefined }), failed = session.saveFailed;
-    void session.set({ ...this.at, base: this.base, text }).then(() => session.saveFailed !== failed && this.update());
+    void session.set({ ...this.at, base: this.fresh ? null : this.base, text }).then(() => session.saveFailed !== failed && this.update());
     if (session.edits.length !== n || flagged) this.update();
   }
 
   revert() {
-    if (this.base === null) return;
+    if (this.base === null || this.fresh) return;
     clearTimeout(this.timer);
     this.area.value = forField(this.base);
     this.area.readOnly = false;

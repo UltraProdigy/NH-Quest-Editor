@@ -5,3 +5,4 @@ export { BookEditsScreen, addEditsLink, editsRow } from '../screens/bookEdits.ts
 export { TextEditor } from '../book/textEdit.ts';
 export { SourceEditor } from '../guide/sourceEdit.ts';
 export { guideLocate, keepMine, lexicaLocate, thaumLocate } from './drift.ts';
+export { NewPageForm } from '../guide/newPageForm.ts';

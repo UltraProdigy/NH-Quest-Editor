@@ -5,6 +5,7 @@ import type { BookEdit } from './bookStore.ts';
 import type { GuideEdit, LangFile, LexicaEdit, ThaumEdit } from './editData.ts';
 import { langValue } from './lang.ts';
 import { RawError } from './raw.ts';
+import { isNewFile } from '../guide/editing.ts';
 
 export type Here = Pick<BookEdit, 'repo' | 'ref' | 'path'>;
 /** Where an edit's text is written now; null when the export no longer has it. */
@@ -38,6 +39,11 @@ export async function rebase(edits: BookEdit[], locate: Locate, load: (repo: str
         return e;
       }
     }
+    if (theirs === null && e.base === null && e.key === undefined) {
+      // A new file upstream still hasn't.
+      moved = true;
+      return { ...e, ...at };
+    }
     if (theirs === null) {
       drift.set(e, { kind: 'gone', why: e.key === undefined ? 'File gone' : 'Key gone' });
       return e;
@@ -51,10 +57,12 @@ export async function rebase(edits: BookEdit[], locate: Locate, load: (repo: str
   return { edits: out.filter((e): e is BookEdit => e !== null), drift, moved };
 }
 
-/** Mine on the new upstream: a key keeps its text; a file gets its changes made again on theirs, null when they don't fit. */
+/**
+ * Mine on the new upstream: a key keeps its text; a file gets its changes made again on theirs, null when they don't fit;
+ * a new file upstream now has too takes the place of theirs.
+ */
 export function keepMine(e: BookEdit, d: Extract<Drift, { kind: 'changed' }>): BookEdit | null {
-  if (e.key !== undefined) return { ...e, ...d.at, base: d.theirs };
-  if (e.base === null) return null;
+  if (e.key !== undefined || e.base === null) return { ...e, ...d.at, base: d.theirs };
   const text = applyPatch(d.theirs, structuredPatch('a', 'b', e.base, e.text, '', '', { context: 3 }));
   return text === false ? null : { ...e, ...d.at, base: d.theirs, text };
 }
@@ -97,5 +105,6 @@ export function thaumLocate(data: ThaumEdit, keptOut: readonly string[]): Locate
 }
 export function guideLocate(data: GuideEdit): Locate {
   const paths = new Set(Object.values(data.pages));
-  return (e) => (e.key === undefined && paths.has(e.path) ? { repo: data.repo, ref: data.ref, path: e.path } : null);
+  const here = (e: BookEdit) => e.key === undefined && (paths.has(e.path) || (e.base === null && isNewFile(data, e.path)));
+  return (e) => (here(e) ? { repo: data.repo, ref: data.ref, path: e.path } : null);
 }
