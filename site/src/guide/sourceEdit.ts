@@ -193,8 +193,8 @@ export class SourceEditor {
     this.timer = 0;
     const text = this.text;
     if (text === null) return;
-    const session = bookSession('guide'), n = session.edits.length, flagged = !!session.flag({ ...this.at, key: undefined });
-    void session.set({ ...this.at, base: this.base, text });
+    const session = bookSession('guide'), n = session.edits.length, flagged = !!session.flag({ ...this.at, key: undefined }), failed = session.saveFailed;
+    void session.set({ ...this.at, base: this.base, text }).then(() => session.saveFailed !== failed && this.update());
     if (session.edits.length !== n || flagged) this.update();
   }
 

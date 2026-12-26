@@ -4,6 +4,7 @@ import type { Screen } from '../gui/screen.ts';
 import { Rect } from '../gui/core.ts';
 import { PanelTextField } from '../gui/textfield.ts';
 import { PanelButton } from '../gui/widgets.ts';
+import { drawString, stringWidth } from '../gui/font.ts';
 import { highlight } from '../screens/editor/textEditor.ts';
 import type { BookEdit, EditBook } from '../edit/bookStore.ts';
 import type { LangFile } from '../edit/editData.ts';
@@ -67,12 +68,17 @@ export class TextEditor {
       const base = langValue(text, where.key);
       if (base === null) throw new Error(`${where.key} is not in ${where.file.path} at ${where.file.ref}`);
       e.base = base;
-      field.setText(this.find(where)?.text ?? base);
+      field.setText(this.toField(this.find(where)?.text ?? base));
       if (this.editing === e) queueMicrotask(() => {
         field.focus();
         field.setSelection(field.text.length, field.text.length);
       });
     }, (err: Error) => (e.error = err.message)).finally(() => this.editing === e && this.update());
+  }
+
+  /** A written line break shows as one in the field, as a typed one does. */
+  private toField(value: string) {
+    return value.split(this.br).join('\n');
   }
 
   close() {
@@ -104,8 +110,8 @@ export class TextEditor {
       root.add(e.field);
       e.field.onChange = (s) => {
         if (e.base === null) return;
-        const flagged = !!session.flag(textAt(e.where));
-        void session.set(editAt(e.where, e.base, s.replace(/\r?\n/g, this.br)));
+        const flagged = !!session.flag(textAt(e.where)), failed = session.saveFailed;
+        void session.set(editAt(e.where, e.base, s.replace(/\r?\n/g, this.br))).then(() => session.saveFailed !== failed && this.screen.host.refresh());
         typed();
         if (flagged) this.screen.host.refresh();
       };
@@ -115,7 +121,7 @@ export class TextEditor {
       this.screen.host.refresh();
     } }));
     root.add(new PanelButton(new Rect(page.x + 64, y, 60, 16), { text: 'Revert', active: e.base !== null, onClick: () => {
-      e.field.setText(e.base!);
+      e.field.setText(this.toField(e.base!));
       void session.revert(textAt(e.where));
       this.screen.host.refresh();
     } }));
@@ -124,6 +130,10 @@ export class TextEditor {
       session.keep(mine);
       this.screen.host.refresh();
     } }));
+    if (session.saveFailed) {
+      const w = stringWidth('Saving failed'), r = new Rect(page.x + page.w - w - 4, y + 4, w, 9);
+      root.add(new Paint(r, (gfx) => drawString(gfx, 'Saving failed', r.rx, r.ry, 0xffc03030)));
+    }
     return { ...page, y: page.y + h, h: page.h - h };
   }
 }

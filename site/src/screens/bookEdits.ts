@@ -24,9 +24,9 @@ type Describe = (e: BookEdit) => { group: string; part: string };
 
 /** A whole file: its path and how many lines came and went. */
 function fileSays(e: BookEdit) {
-  if (e.base === null) return `${e.path} (new)`;
+  if (e.base === null) return `new  ${e.path}`;
   const rows = diffRows(e.base, e.text), n = (k: string) => rows.filter((r) => r.kind === k).length;
-  return `${e.path}  +${n('+')} -${n('-')}`;
+  return `+${n('+')} -${n('-')}  ${e.path}`;
 }
 
 export class BookEditsScreen extends Screen {
@@ -131,9 +131,12 @@ export class BookEditsScreen extends Screen {
 /** The way to a book's Edits from the book: a word by the credits mark, or a row of the phone's menu. */
 export function addEditsLink(screen: Screen, book: EditBook) {
   if (isPhone()) return;
-  const n = bookSession(book).edits.length, s = n ? `Edits (${n})` : 'Edits', w = stringWidth(s) + 4;
+  const said = () => ((n) => (n ? `Edits (${n})` : 'Edits'))(bookSession(book).edits.length), w = stringWidth('Edits (999)') + 4;
   const r = new Rect(screen.width - 12 - w, screen.height - 10, w, 10);
-  screen.root.add(new Press(r, (gfx, mx, my) => drawString(gfx, s, r.rx + 2, r.ry + 1, contains(r, mx, my) ? 0xffe6e6ea : 0xff7c7c86), () => screen.host.show(new BookEditsScreen(screen, book))));
+  screen.root.add(new Press(r, (gfx, mx, my) => {
+    const s = said();
+    drawString(gfx, s, r.rx + w - 2 - stringWidth(s), r.ry + 1, contains(r, mx, my) ? 0xffe6e6ea : 0xff7c7c86);
+  }, () => screen.host.show(new BookEditsScreen(screen, book))));
 }
 export const editsRow = (screen: Screen, book: EditBook): MenuRow => ({
   name: 'Edits', here: false, icon: () => {}, pick: () => screen.host.show(new BookEditsScreen(screen, book)),

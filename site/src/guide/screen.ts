@@ -671,6 +671,7 @@ export class GuideScreen extends Screen {
       this.host.refresh();
     }, true);
     word('Done', () => this.closeSource(), true);
+    if (session.saveFailed) word('§cSaving failed', () => {}, true);
     if (s.changed) word('Revert', () => {
       s.revert();
       this.host.refresh();
