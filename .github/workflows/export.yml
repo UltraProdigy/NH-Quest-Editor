@@ -926,6 +926,17 @@ jobs:
             unzip -o -q "$jar" 'assets/nei/textures/*' 'assets/gregtech/textures/gui/*' \
               'assets/modularui/textures/gui/*' -d "$dir" 2>/dev/null || true
           done
+          # GregTech's font pages and glyph widths, which the game draws over the vanilla ones (glyphs some translations
+          # write in private-use characters, and 鿫). Under gregtech/, so the site's vanilla textures stay its own.
+          find "$WORK/client/.minecraft/mods" -name '*.jar' -print0 | while IFS= read -r -d '' jar; do
+            unzip -l "$jar" 'assets/gregtech/lang/en_US.lang' 'assets/minecraft/font/glyph_sizes.bin' 2>/dev/null | grep -q ' 2 files' || continue
+            font="$dir/assets/gregtech/font"
+            mkdir -p "$font"
+            unzip -o -q -j "$jar" 'assets/minecraft/textures/font/unicode_page_*.png' 'assets/minecraft/font/glyph_sizes.bin' -d "$font" || true
+            (cd "$font" && ls unicode_page_*.png 2>/dev/null | sed 's/^unicode_page_\(..\)\.png$/\1/' | jq -Rn '[inputs]') > "$font/pages.json"
+            echo "GregTech font pages: $(jq -c . "$font/pages.json")" >> "$GITHUB_STEP_SUMMARY"
+            break
+          done
           if [ -d "$dir/assets" ]; then
             tar -C "$dir" -czf "$WORK/gui-textures.tar.gz" assets
             echo "GUI textures: $(find "$dir/assets" -type f | wc -l) files" >> "$GITHUB_STEP_SUMMARY"

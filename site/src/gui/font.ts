@@ -4,9 +4,11 @@
 // measures text with GTNHLib's FontRendering helpers. Both use the vanilla glyph data (ascii.png,
 // glyph_sizes.bin, unicode_page_XX.png) with the vanilla metrics, plus extra formatting:
 // "&" codes converted to "§" codes, §x RGB colours, §g gradients, §q rainbow, §z wave,
-// §v upside-down and §u shadow toggles.
+// §v upside-down and §u shadow toggles. GregTech's glyph widths and unicode pages go over the vanilla ones, as in game,
+// when the version ships them (gregtech:font/, from the export).
 
 import { resourceUrl, loadImage, tinted, image } from './assets.ts';
+import { versionAssets } from '../version.ts';
 import type { Gfx } from './core.ts';
 import { animating } from './frame.ts';
 
@@ -41,10 +43,28 @@ let glyphWidth = new Uint8Array(65536);
 let asciiImg: HTMLImageElement | null = null;
 let ready = false;
 
+/** The unicode pages GregTech ships, as two hex digits. */
+let gtPages = new Set<string>();
+
+async function gtFont(): Promise<ArrayBuffer | null> {
+  if (!versionAssets('gregtech')) return null;
+  try {
+    const [pages, sizes] = await Promise.all([
+      fetch(resourceUrl('gregtech:font/pages.json')).then((r) => (r.ok ? (r.json() as Promise<string[]>) : null)),
+      fetch(resourceUrl('gregtech:font/glyph_sizes.bin')).then((r) => (r.ok ? r.arrayBuffer() : null)),
+    ]);
+    if (!pages || !sizes || sizes.byteLength < 65536) return null;
+    gtPages = new Set(pages);
+    return sizes;
+  } catch {
+    return null;
+  }
+}
+
 export async function loadFont() {
   const [img, sizes] = await Promise.all([
     loadImage(resourceUrl('minecraft:textures/font/ascii.png')),
-    fetch(resourceUrl('minecraft:font/glyph_sizes.bin')).then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(65536))),
+    gtFont().then((gt) => gt ?? fetch(resourceUrl('minecraft:font/glyph_sizes.bin')).then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(65536)))),
   ]);
   asciiImg = img;
   glyphWidth = new Uint8Array(sizes.byteLength >= 65536 ? sizes : new ArrayBuffer(65536));
@@ -268,8 +288,10 @@ export function sizeStringToWidth(str: string, wrapWidth: number): number {
 
 // ---------------------------------------------------------------- drawing
 
-const unicodePage = (page: number) =>
-  image(resourceUrl(`minecraft:textures/font/unicode_page_${page.toString(16).padStart(2, '0')}.png`));
+function unicodePage(page: number) {
+  const hex = page.toString(16).padStart(2, '0');
+  return image(resourceUrl(gtPages.has(hex) ? `gregtech:font/unicode_page_${hex}.png` : `minecraft:textures/font/unicode_page_${hex}.png`));
+}
 
 const RAINBOW: number[] = [];
 for (let i = 0; i < 24; i++) {
