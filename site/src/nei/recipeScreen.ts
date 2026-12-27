@@ -254,6 +254,7 @@ export class RecipeScreen extends Screen {
       this.pendingRecipe = undefined;
     }
     this.page = Math.min(this.page, Math.max(0, this.pages.length - 1));
+    this.scrollY = Math.min(this.scrollY, this.overflow());
     if (this.tabPage < 0) this.tabPage = Math.floor(this.type / this.tabsPerPage());
   }
 
@@ -280,6 +281,7 @@ export class RecipeScreen extends Screen {
     const n = this.list.length;
     this.type = ((i % n) + n) % n;
     this.page = 0;
+    this.scrollY = 0;
     this.tabPage = Math.floor(this.type / this.tabsPerPage());
     this.paginate();
     this.layoutOverlay();
@@ -289,6 +291,7 @@ export class RecipeScreen extends Screen {
     const n = this.pages.length;
     if (n <= 1) return;
     this.page = (((this.page + d) % n) + n) % n;
+    this.scrollY = 0;
     this.host.notify(this);
   }
 
@@ -440,7 +443,7 @@ export class RecipeScreen extends Screen {
     const w = Math.max(166, h.width ?? 166);
     const cw = Math.max(c.w, h.width ?? 166);
     const { top, gap } = this.gaps[this.page] ?? { top: 0, gap: 0 };
-    let y = c.y + top;
+    let y = c.y + top - this.scrollY;
     for (const r of this.pages[this.page] ?? []) {
       const rh = recipeHeight(h, null, r) + h.yShift;
       out.push({ recipe: r, x: c.x + Math.trunc((cw - w) / 2), y, h: rh });
@@ -449,10 +452,57 @@ export class RecipeScreen extends Screen {
     return out;
   }
 
+  /** How far a page taller than the recipe area is scrolled down (NEI's ScrollContainer). */
+  private scrollY = 0;
+  /** How much of the page does not fit the recipe area. */
+  private overflow(): number {
+    const h = this.handler();
+    const page = this.pages[this.page];
+    if (!h || !page || this.structurePage()) return 0;
+    const used = page.reduce((n, r) => n + recipeHeight(h, null, r) + h.yShift, 0);
+    return Math.max(0, used - this.container().h);
+  }
+  private scrollTo(y: number) {
+    const v = Math.max(0, Math.min(this.overflow(), Math.round(y)));
+    if (v === this.scrollY) return false;
+    this.scrollY = v;
+    this.host.invalidate();
+    return true;
+  }
+  /** Whether the mouse is where the recipes show: a scrolled page's stacks outside its area are hidden. */
+  private inRecipes(mx: number, my: number) {
+    return this.scrollY === 0 && this.overflow() === 0 ? true : inside(this.container(), mx, my);
+  }
+  private scroller: TouchView = (() => {
+    let y0 = 0, x0 = 0, s0 = 0, turned = false;
+    return {
+      zoomable: false,
+      beginDrag: (mx: number, my: number) => {
+        x0 = mx;
+        y0 = my;
+        s0 = this.scrollY;
+        turned = false;
+      },
+      dragTo: (mx: number, my: number) => {
+        if (turned) return;
+        const dx = mx - x0, dy = my - y0;
+        if (Math.abs(dx) > 24 && Math.abs(dx) > 2 * Math.abs(dy)) {
+          turned = true;
+          this.changePage(dx < 0 ? 1 : -1);
+        } else this.scrollTo(s0 - dy);
+      },
+      endDrag: () => {},
+      stopFling: () => {},
+      pointAt: (): [number, number] => [0, 0],
+      zoomLevel: () => 1,
+      pinchTo: () => {},
+    };
+  })();
+
   /** The quest whose name is under the mouse, in BetterQuesting's tab. */
   private questAt(mx: number, my: number): string | null {
     const h = this.handler();
-    if (h?.kind !== 'quest') return null;
+    if (h?.kind !== 'quest' || !this.inRecipes(mx, my)) return null;
     for (const p of this.placed()) {
       const rec = getRecipe(this.list[this.type].handler, p.recipe);
       if (!rec?.q) continue;
@@ -468,7 +518,7 @@ export class RecipeScreen extends Screen {
    */
   private focusedRecipe(mx: number, my: number) {
     const h = this.handler();
-    if (!h) return null;
+    if (!h || !this.inRecipes(mx, my)) return null;
     const w = Math.max(166, h.width ?? 166);
     for (const p of this.placed()) {
       if (inside({ x: p.x, y: p.y, w, h: p.h }, mx, my)) return this.recipeStacks(p.recipe);
@@ -528,7 +578,7 @@ export class RecipeScreen extends Screen {
   /** The stack under the mouse: in a recipe or in the catalyst panel. */
   private hovered(mx: number, my: number): { item: number; ps?: PlacedSlot; h?: NeiHandler; px?: number; py?: number } | null {
     const h = this.handler();
-    if (h) {
+    if (h && this.inRecipes(mx, my)) {
       for (const p of this.placed()) {
         const rec = getRecipe(this.list[this.type].handler, p.recipe);
         if (!rec) continue;
@@ -719,7 +769,7 @@ export class RecipeScreen extends Screen {
       const rec = getRecipe(hi, p.recipe);
       if (!rec) continue;
       const ox = p.x, oy = p.y + h.yShift;
-      drawRecipeWidget(gfx, h, rec, ox, oy, now, mx, my);
+      drawRecipeWidget(gfx, h, rec, ox, oy, now, mx, my, tall ? [c.y, c.y + c.h] : undefined);
       this.drawRecipeButtons(gfx, p, mx, my);
       // Which recipe "Bookmark Recipe" saves, when the page shows more than one.
       if (placed.length > 1 && p === placed[0] && this.overlay.overTopButton(mx, my)) {
@@ -821,7 +871,7 @@ export class RecipeScreen extends Screen {
 
   /** The placed recipe whose share button (NEI's overlay button) is under the mouse. */
   private shareAt(mx: number, my: number): Placed | null {
-    if (!this.handler() || this.structurePage()) return null;
+    if (!this.handler() || this.structurePage() || !this.inRecipes(mx, my)) return null;
     for (const p of this.placed()) if (inside(this.recipeButtons(p).overlay, mx, my) && this.recipeLink(p.recipe)) return p;
     return null;
   }
@@ -858,7 +908,7 @@ export class RecipeScreen extends Screen {
 
   /** The placed recipe whose favourite button is under the mouse. */
   private favoriteAt(mx: number, my: number): Placed | null {
-    if (!this.handler() || this.structurePage()) return null;
+    if (!this.handler() || this.structurePage() || !this.inRecipes(mx, my)) return null;
     for (const p of this.placed()) if (inside(this.recipeButtons(p).favorite, mx, my)) return p;
     return null;
   }
@@ -955,6 +1005,7 @@ export class RecipeScreen extends Screen {
       if (opts && inside(opts.button, mx, my)) {
         toggleFavoritesFirst();
         this.page = 0;
+        this.scrollY = 0;
         this.paginate();
         this.host.notify(this);
         return true;
@@ -1006,7 +1057,8 @@ export class RecipeScreen extends Screen {
     if (pinch) return undefined;
     const v = this.overlay.touchDrag(mx, my);
     if (v) return v;
-    return inside(this.container(), mx, my) ? this.pager : undefined;
+    if (!inside(this.container(), mx, my)) return undefined;
+    return this.overflow() > 0 ? this.scroller : this.pager;
   }
 
   scroll(mx: number, my: number, d: number) {
@@ -1036,6 +1088,7 @@ export class RecipeScreen extends Screen {
       this.setType(this.type + (d > 0 ? 1 : -1));
       return true;
     }
+    if (inside(this.container(), mx, my) && this.scrollTo(this.scrollY + (d > 0 ? 18 : -18))) return true;
     if (inside(this.container(), mx, my) || inside(this.pageArea(), mx, my)) {
       this.changePage(d > 0 ? 1 : -1);
       return true;

@@ -73,6 +73,6 @@ test('a recipe\'s share button links to that recipe on the public site, preview 
   assert.equal(shareLink(recipeRoute('recipe', ITEM, 'crafting.shaped', 0), '', 'https://example.test'), `https://example.test/recipe/${ITEM}/crafting.shaped/r0`);
   const at = matchPath(`/recipe/${ITEM}/crafting.shaped/r40`);
   assert.equal(recipeOfPage(at?.args[2]), 40);
-  for (const page of ['3', 'r', 'r1x', 'x12', undefined]) assert.equal(recipeOfPage(page), undefined, page);
+  for (const page of ['3', 'r', 'r1x', 'x12', undefined]) assert.equal(recipeOfPage(page), undefined, String(page));
   assert.equal(previewParams(new URL(`https://questbook.gtnh.app/recipe/${ITEM}/crafting.shaped/r40`))?.get('page'), 'r40');
 });

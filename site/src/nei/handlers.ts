@@ -149,12 +149,28 @@ function progressBar(
   else gfx.image(img, tx, ty + h - v, w, v, x, y + h - v, w, v);
 }
 
+/** Rows of the inventory's slots (Items Containing Aspect's SLOT_ROW), only those within `view`. */
+function slotRows(gfx: Gfx, x: number, y: number, rows: number, view?: View) {
+  const tex = texture('minecraft:textures/gui/container/inventory.png');
+  if (!tex) return;
+  const k = tex.width / 256;
+  const first = view ? Math.max(0, Math.floor((view[0] - y) / 18)) : 0;
+  const last = view ? Math.min(rows - 1, Math.floor((view[1] - y) / 18)) : rows - 1;
+  for (let i = first; i <= last; i++) gfx.image(tex, 7 * k, 83 * k, 162 * k, 18 * k, x, y + i * 18, 162, 18);
+}
+
+/** The screen rows a tall recipe shows: [top, bottom]; what is outside is not drawn. */
+export type View = [number, number];
+
 /** drawBackground: the handler's texture behind the stacks. mouse: relative to the recipe, null for none. */
-export function drawRecipeBackground(gfx: Gfx, h: NeiHandler, r: NeiRecipe, x: number, y: number, now: number, mouse: [number, number] | null = null) {
+export function drawRecipeBackground(
+  gfx: Gfx, h: NeiHandler, r: NeiRecipe, x: number, y: number, now: number, mouse: [number, number] | null = null, view?: View,
+) {
   if (h.kind === 'gt') return drawGtBackground(gfx, h, r, x, y, now);
   if (h.kind === 'generic') {
     drawGenericLayer(gfx, h, r, x, y, 0, now);
     if (r.mob !== undefined) drawMob(gfx, r.mob, x, y, mouse);
+    if (r.sr) slotRows(gfx, x + r.sr[0], y + r.sr[1], r.sr[2], view);
     return;
   }
   if (h.kind === 'quest') {
@@ -218,13 +234,14 @@ export function formatChance(c: number) {
  * and badges, then its foreground. (ox, oy) is the recipe's origin; stacks under (mx, my) are
  * highlighted (pass -1, -1 for none).
  */
-export function drawRecipeWidget(gfx: Gfx, h: NeiHandler, rec: NeiRecipe, ox: number, oy: number, now: number, mx = -1, my = -1) {
-  drawRecipeBackground(gfx, h, rec, ox, oy, now, mx < 0 && my < 0 ? null : [mx - ox, my - oy]);
+export function drawRecipeWidget(gfx: Gfx, h: NeiHandler, rec: NeiRecipe, ox: number, oy: number, now: number, mx = -1, my = -1, view?: View) {
+  drawRecipeBackground(gfx, h, rec, ox, oy, now, mx < 0 && my < 0 ? null : [mx - ox, my - oy], view);
   for (const ps of recipeSlots(h, rec, now)) {
+    const x = ox + ps.x, y = oy + ps.y;
+    if (view && (y + (ps.h ?? 16) < view[0] || y > view[1])) continue;
     const item = slotItem(ps.slot, now);
     const o = typeof ps.slot === 'object' ? ps.slot : null;
     const n = slotAmount(ps.slot);
-    const x = ox + ps.x, y = oy + ps.y;
     if (ps.hidden) {
       if (inside({ x, y, w: ps.w ?? 16, h: ps.h ?? 16 }, mx, my)) gfx.fill(x, y, ps.w ?? 16, ps.h ?? 16, 0x80ffffff);
       continue;

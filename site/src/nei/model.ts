@@ -54,6 +54,8 @@ export interface NeiRecipe {
   ln?: [number, number, number, number, number, number][];
   /** Generic handlers: areas with a tooltip of their own, [x, y, w, h, lines]. */
   tp?: [number, number, number, number, string[]][];
+  /** Rows of inventory slots drawn under the stacks: x, y, rows (Items Containing Aspect). */
+  sr?: [number, number, number];
   /** Generic handlers: pictures (NeiHandlers.pics) drawn under and over the stacks. */
   bg?: number;
   fg?: number;

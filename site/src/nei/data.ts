@@ -360,6 +360,25 @@ export function recipe(h: number, r: number): NeiRecipe | null {
   return null;
 }
 
+/** A recipe, once its chunk has loaded. */
+export async function loadRecipe(h: number, r: number): Promise<NeiRecipe | null> {
+  const now = recipe(h, r);
+  if (now) return now;
+  let start = 0;
+  for (const [file, count] of handlers[h]?.chunks ?? []) {
+    if (r < start + count) {
+      try {
+        await chunks.get(file);
+      } catch {
+        return null;
+      }
+      return recipe(h, r);
+    }
+    start += count;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- recipes the site adds
 
 /**

@@ -36,6 +36,7 @@ import type {
 import { standardLines } from '../src/nei/text.ts';
 import { ICON_CELLS, INDEX_SHARDS, plainIndexKey, shardOf } from '../src/nei/model.ts';
 import { gtLookup, type GtLookupExport } from './gtLookup.ts';
+import { aspectItems, aspectSlot, aspectRows, aspectRecipeHeight, ASPECT_RESULT, ASPECT_ROWS_AT, type ObjectAspects } from './aspect-items.ts';
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -297,6 +298,7 @@ type KRecipe =
       mob?: number;
       ln?: [number, number, number, number, number, number][];
       tp?: [number, number, number, number, string[]][];
+      sr?: [number, number, number];
     };
 
 interface KHandler {
@@ -420,6 +422,55 @@ function gtRecipe(r: Record<string, Json>) {
   currentMap.recipes.push(rec);
 }
 
+// Thaumcraft's essentia smelting (domain "thaumcraft"): what each object holds, for Items Containing Aspect.
+const objectAspects: ObjectAspects[] = [];
+function essentiaRecipe(v: Json) {
+  const r = v as unknown as { type?: string; input?: Res; aspects?: { tag?: string; amount?: number }[] };
+  if (r.type !== 'essentiaSmelting' || !r.input) return;
+  const key = itemKeyOf(r.input);
+  if (!key) return;
+  const aspects = (r.aspects ?? []).filter((a) => a.tag && typeof a.amount === 'number').map((a) => ({ tag: a.tag!, amount: a.amount! }));
+  if (aspects.length) objectAspects.push({ key, aspects });
+}
+
+const ASPECT_ITEMS_HANDLER = 'com.gtnewhorizons.aspectrecipeindex.nei.ItemsContainingAspectHandler';
+const ASPECT_COMBINATION_HANDLER = 'com.gtnewhorizons.aspectrecipeindex.nei.AspectCombinationHandler';
+
+/**
+ * Items Containing Aspect shows what the player has scanned, so the export captures nothing; its
+ * recipes are made from the essentia smelting data instead, as with showUnscannedItems. The result's
+ * backdrop is Aspect Combination's (both are TemplateThaumHandler's), from its single-stack recipes.
+ */
+function aspectItemsRecipes(): KRecipe[] {
+  const aspectKey = (tag: string) => {
+    const key = `aspectrecipeindex:aspect@0#${nbtHash(`{Aspect:"${tag}"}`)}`;
+    return items.has(key) ? key : null;
+  };
+  const combination = neiExport.find((e) => e.className === ASPECT_COMBINATION_HANDLER);
+  const captured = combination ? genericByIndex.get(combination.index)?.recipes ?? [] : [];
+  const single = captured.find((r) => r.s?.length === 1 && r.s[0].x === ASPECT_RESULT.x && r.s[0].y === ASPECT_RESULT.y && r.bg !== undefined);
+  const order = captured.flatMap((r) => (r.s ?? []).filter((x) => x.r === 1).flatMap((x) => (x.i ?? []).map((i) => /^\{Aspect:"(\w+)"\}$/.exec(genericExport?.items?.[i]?.nbt ?? '')?.[1] ?? '')));
+  const out: KRecipe[] = [];
+  for (const { tag, items: list } of aspectItems(objectAspects, order.filter(Boolean))) {
+    const key = aspectKey(tag);
+    if (!key) continue;
+    out.push({
+      t: 'generic',
+      s: [
+        { ...ASPECT_RESULT, r: 1, k: { k: [key] } },
+        ...list.map((it, i) => ({ ...aspectSlot(i), r: 2, k: it.n !== 1 ? { k: [it.key], n: it.n } : { k: [it.key] } })),
+      ],
+      ...(single?.bg !== undefined ? { bg: single.bg } : {}),
+      // NEI lists it under the aspect's recipes; the site under its uses too.
+      for: [key],
+      use: [key],
+      rh: aspectRecipeHeight(list.length),
+      sr: [ASPECT_ROWS_AT.x, ASPECT_ROWS_AT.y, aspectRows(list.length)],
+    });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- read the export
 
 let modNames: Record<string, string> = {};
@@ -439,7 +490,7 @@ await parseJsonFile(resolve(exportArg), {
       if (id === 'nei' && ['handlers', 'fuels', 'gtLookup', 'itemList', 'generic'].includes(String(path[2]))) return 'keep';
       return 'scan';
     }
-    if ((id === 'crafting' || id === 'smelting') && path[2] === 'recipes') return n === 4 ? 'scan' : 'keep';
+    if ((id === 'crafting' || id === 'smelting' || id === 'thaumcraft') && path[2] === 'recipes') return n === 4 ? 'scan' : 'keep';
     if (id === 'gregtech' && path[2] === 'recipeMaps') {
       if (n === 4) return 'scan'; // a map: its scalars plus the kept members below
       if (n === 5) {
@@ -460,6 +511,7 @@ await parseJsonFile(resolve(exportArg), {
     if (path.length === 4 && path[2] === 'recipes' && !Array.isArray(v)) {
       if (id === 'crafting') craftingRecipe(v);
       else if (id === 'smelting') smeltingRecipe(v);
+      else if (id === 'thaumcraft') essentiaRecipe(v);
     } else if (path.length === 6 && id === 'gregtech' && path[4] === 'recipes' && !Array.isArray(v)) {
       gtRecipe(v);
     } else if (path.length === 2 && id === 'nei') {
@@ -613,6 +665,10 @@ if (neiExport.length) {
         id: e.id ?? e.map, orderId: e.id ?? e.map, name: e.name ?? e.map, kind: 'gt', catalysts: [], recipes,
         layout, height: 135, yShift: 8, multiple: true,
       };
+    } else if (e.className === ASPECT_ITEMS_HANDLER && objectAspects.length) {
+      const recipes = aspectItemsRecipes();
+      if (!recipes.length) continue;
+      h = { id: e.id ?? e.handlerId ?? e.className, orderId: e.id ?? e.className, name: e.name ?? e.className, kind: 'generic', catalysts: [], recipes, height: 65, yShift: 0, multiple: true };
     } else if (e.kind === 'other' && genericByIndex.has(e.index)) {
       const g = genericByIndex.get(e.index)!;
       let id = e.id ?? e.handlerId ?? e.className;
@@ -768,6 +824,7 @@ function numberRecipe(r: KRecipe, amperage = 1): NeiRecipe {
       if (r.mob !== undefined) g.mob = mobNo(r.mob);
       if (r.ln) g.ln = r.ln;
       if (r.tp) g.tp = r.tp;
+      if (r.sr) g.sr = r.sr;
       return g;
     }
   }
