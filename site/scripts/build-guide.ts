@@ -4,7 +4,8 @@
 // pages that use them, previews.json has what the Worker says about a page in link previews, and quests.json
 // the pages bound to each quest.
 // With --edit (dev builds), edit.json has each page's file in the guide pack's repo at the pack's tag.
-// Usage: node scripts/build-guide.ts <books/guide dir> <out dir> [--edit] [--summary]
+// --files writes where each file a page names went, for the languages' guides (build-lang.ts); keep it out of the site.
+// Usage: node scripts/build-guide.ts <books/guide dir> <out dir> [--edit] [--files <json>] [--summary]
 
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -139,8 +140,25 @@ export interface Stats {
   bytes: number;
 }
 
-export async function buildGuide(src: string, out: string, edit = false): Promise<Stats> {
+/** A language's pages over the English guide (build-lang.ts). */
+export interface Overlay {
+  /** The language's books/guide dir: its guide.json lists only its own pages, its files go over the English ones. */
+  dir: string;
+  /** The English build's files (Built.files): those are not written again. */
+  known: Record<string, Node | null>;
+  /** Put before the name of a file written here, so that it is found from the English guide's dir. */
+  prefix: string;
+}
+
+export async function buildGuide(src: string, out: string, edit = false, files?: Record<string, Node | null>, overlay?: Overlay): Promise<Stats> {
   const guide = JSON.parse(readFileSync(join(src, 'guide.json'), 'utf8')) as GuideJson;
+  const own = overlay ? (JSON.parse(readFileSync(join(overlay.dir, 'guide.json'), 'utf8')) as GuideJson) : null;
+  if (own) {
+    const ids = new Set(own.pages.map((p) => p.id));
+    guide.pages = [...guide.pages.filter((p) => !ids.has(p.id)), ...own.pages];
+  }
+  const at = (rel: string) => (overlay && existsSync(join(overlay.dir, rel)) ? join(overlay.dir, rel) : join(src, rel));
+  const mine = (rel: string) => !!overlay && existsSync(join(overlay.dir, rel));
   if (guide.format !== 'nh-quest-editor.books.guide.v1') throw new Error(`unknown guide format ${guide.format}`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'pages'), { recursive: true });
@@ -156,7 +174,9 @@ export async function buildGuide(src: string, out: string, edit = false): Promis
   const done = new Map<string, Node | null>();
   const fileFor = async (from: string, kind: 'picture' | 'latex', page: string): Promise<Node | null> => {
     if (done.has(from)) return done.get(from)!;
-    const path = join(src, from);
+    if (overlay && !mine(from) && Object.hasOwn(overlay.known, from)) return overlay.known[from];
+    const path = at(from);
+    const prefix = overlay?.prefix ?? '';
     let result: Node | null = null;
     if (!existsSync(path)) {
       stats.missing.push(from);
@@ -165,7 +185,7 @@ export async function buildGuide(src: string, out: string, edit = false): Promis
       const name = `latex/${sha1(data).slice(0, 20)}.png`;
       write(name, data);
       stats.latex++;
-      result = { src: name };
+      result = { src: prefix + name };
     } else {
       const input = readFileSync(path);
       const pic = await encodePicture(input).catch((e) => void stats.warnings.push(`${page}: picture ${from} can't be read: ${firstLine(e)}`));
@@ -175,16 +195,17 @@ export async function buildGuide(src: string, out: string, edit = false): Promis
         stats.pictures++;
         stats.pictureBytesIn += input.length;
         stats.pictureBytesOut += pic.data.length;
-        result = { src: name, size: [pic.width, pic.height] };
+        result = { src: prefix + name, size: [pic.width, pic.height] };
       }
     }
     done.set(from, result);
+    if (files) files[from] = result;
     return result;
   };
 
   const sorted = [...guide.pages].sort((a, b) => (a.guide === b.guide ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.guide < b.guide ? -1 : 1));
   const bodies: { entry: Entry; guide: string; body: Node; bytes: number }[] = [];
-  const read = (entry: Entry) => JSON.parse(readFileSync(join(src, entry.file), 'utf8')) as Node & { tree?: { children?: GuideNode[] }; formulas?: Drawn };
+  const read = (entry: Entry) => JSON.parse(readFileSync(at(entry.file), 'utf8')) as Node & { tree?: { children?: GuideNode[] }; formulas?: Drawn };
   const templates = new Map<string, GuideNode[]>();
   /** The formulas in templates, which the pages that use them don't list. */
   const drawn: Drawn = {};
@@ -195,11 +216,23 @@ export async function buildGuide(src: string, out: string, edit = false): Promis
     templates.set(name, page.tree?.children ?? []);
     Object.assign(drawn, page.formulas);
   }
-  const shown = sorted.filter((e) => !isMadeUp(e.id) && !templateOf(e.id));
+  const ownIds = own && new Set(own.pages.map((p) => p.id));
+  const shown = sorted.filter((e) => !isMadeUp(e.id) && !templateOf(e.id) && (!ownIds || ownIds.has(e.id)));
   const previews: Record<string, unknown[]> = {};
+  // A language's own scene isn't in the 3D data: the English page's scene in the same place stands in for it.
+  const sceneFrom = new Map<string, string>();
+  const scenesIn = (tree: unknown) => {
+    const list: string[] = [];
+    eachFileNode(tree, (n) => typeof n.asset === 'string' && /\.snbt$/i.test(n.asset) && list.push(n.asset));
+    return list;
+  };
   for (const entry of shown) {
     const page = read(entry);
     const warn = (what: string) => stats.warnings.push(`${entry.id}: ${what}`);
+    if (overlay && mine(entry.file) && existsSync(join(src, entry.file))) {
+      const ours = scenesIn(page.tree), en = scenesIn((JSON.parse(readFileSync(join(src, entry.file), 'utf8')) as Node).tree);
+      if (ours.length === en.length) ours.forEach((a, i) => mine(a) && sceneFrom.set(a, en[i]));
+    }
     // A copy, so that the templates' own nodes stay as they are.
     if (page.tree?.children) page.tree = structuredClone({ ...page.tree, children: expandPage(page.tree.children, (name) => templates.get(name), { ...drawn, ...page.formulas }, warn) });
     // A set: what a template is given may be in the page more than once.
@@ -219,7 +252,7 @@ export async function buildGuide(src: string, out: string, edit = false): Promis
         } else delete n.asset;
       } else {
         const from = n.asset as string;
-        const path = join(src, from);
+        const path = at(sceneFrom.get(from) ?? from);
         if (!SCENE.test(from)) warn(`unknown kind of file: ${from}`);
         else if (!existsSync(path)) stats.missing.push(from);
         else if (/\.snbt$/i.test(from)) {
@@ -288,6 +321,13 @@ export async function buildGuide(src: string, out: string, edit = false): Promis
       return p;
     }),
   };
+  if (own) {
+    // Only what the language's reader reads beside the English index.
+    write('index.json', JSON.stringify({ format: FORMAT, language: own.language ?? null, pack: index.pack, chunks: index.chunks, pages: index.pages }));
+    stats.pages = shown.length;
+    stats.chunks = chunkNames.length;
+    return stats;
+  }
   const entries = new Map((index.pages as unknown as PageEntry[]).map((p) => [p.id, p]));
   const quests: QuestPages = {};
   for (const [id, links] of questPages([...entries.values()])) quests[id] = links.map((l) => [l.page!, titleOf(entries.get(l.page!)!)]);
@@ -314,9 +354,11 @@ const mb = (n: number) => `${(n / 1048576).toFixed(1)} MiB`;
 
 async function main(argv: string[]) {
   const summary = argv.includes('--summary');
+  const fi = argv.indexOf('--files');
+  const filesOut = fi >= 0 ? argv.splice(fi, 2)[1] : undefined;
   const [src, out] = argv.filter((a) => a !== '--summary' && a !== '--edit');
   if (!src || !out) {
-    console.error('Usage: node scripts/build-guide.ts <books/guide dir> <out dir> [--edit] [--summary]');
+    console.error('Usage: node scripts/build-guide.ts <books/guide dir> <out dir> [--edit] [--files <json>] [--summary]');
     process.exit(2);
   }
   const say = (text: string) => {
@@ -324,7 +366,9 @@ async function main(argv: string[]) {
   };
   let s: Stats;
   try {
-    s = await buildGuide(resolve(src), resolve(out), argv.includes('--edit'));
+    const files: Record<string, Node | null> = {};
+    s = await buildGuide(resolve(src), resolve(out), argv.includes('--edit'), files);
+    if (filesOut) writeFileSync(resolve(filesOut), JSON.stringify(files));
   } catch (e) {
     // Nothing half-written stays, so the site has no guide rather than a broken one.
     rmSync(resolve(out), { recursive: true, force: true });
