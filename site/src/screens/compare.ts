@@ -27,7 +27,6 @@ import { addSideSwitch } from './sideSwitch.ts';
 const MAX_DETAILS = 6;
 /** Half the width of the controls' rows. */
 const HALF = 204;
-const STOP_W = 40;
 const KIND_NAME: Record<ChangeKind, string> = { changed: 'Changed', added: 'New', removed: 'Removed' };
 
 const ui = {
@@ -121,20 +120,32 @@ export class CompareScreen extends Screen {
     const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
     const inner = bg.add(new CanvasEmpty(new Transform(Align.FULL_BOX, [16, 16, 16, 16])));
     inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 0, 0, -12]), '§lCompare versions').setAlignment(1).setColor(col('text_header')));
-    const done = () =>
-      inner.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -100, -16, 200, 16), {
+    const from = reviewing.compare?.from ?? (version.vs || defaultFrom());
+    // Upright phones: the rows shrink to the width there is, and Stop goes beside Done.
+    const half = Math.min(HALF, Math.floor(inner.transform.w() / 2));
+    const narrow = half < HALF;
+    const pickW = narrow ? half - 12 : 150;
+    const stop = (t: Transform) =>
+      inner.add(new PanelButton(t, {
+        text: 'Stop',
+        tooltip: ['Stop comparing and show this version alone'],
+        onClick: () => {
+          stopReview();
+          version.vs = '';
+          this.host.back();
+        },
+      }));
+    const done = () => {
+      const w = narrow ? half - 1 : 200;
+      inner.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, narrow ? -half : -100, -16, w, 16), {
         text: tr('gui.done'),
         onClick: () => {
           this.keepScroll();
           this.host.back();
         },
       }));
-
-    const from = reviewing.compare?.from ?? (version.vs || defaultFrom());
-    // Upright phones: the controls' rows shrink to the width there is.
-    const half = Math.min(HALF, Math.floor(inner.transform.w() / 2));
-    const narrow = half < HALF;
-    const pickW = narrow ? Math.floor((2 * half - 20 - STOP_W - 6) / 2) : 150;
+      if (narrow) stop(Transform.at(Align.BOTTOM_CENTER, 1, -16, w, 16));
+    };
     let y = 16;
     const fromBtn: PanelButton = inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, -half, y, pickW, 16), {
       text: `From: ${labelOf(from)}`,
@@ -151,15 +162,7 @@ export class CompareScreen extends Screen {
       tooltip: ['The version after (the one the site shows)'],
       onClick: () => this.pick(toBtn, version.id, (id) => compare(id === from ? version.id : from, id)),
     }));
-    inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, narrow ? half - STOP_W : 122, y, narrow ? STOP_W : 82, 16), {
-      text: 'Stop',
-      tooltip: ['Stop comparing and show this version alone'],
-      onClick: () => {
-        stopReview();
-        version.vs = '';
-        this.host.back();
-      },
-    }));
+    if (!narrow) stop(Transform.at(Align.TOP_CENTER, 122, y, 82, 16));
     y += 20;
 
     if (!comparing() || !reviewing.data) {
@@ -195,7 +198,8 @@ export class CompareScreen extends Screen {
         this.keepScroll();
         this.host.refresh();
       });
-      inner.add(new PanelTextBox(Transform.at(Align.TOP_CENTER, -half, y + 4, Math.min(200, 2 * half - sw - 4), 10), 'Showing in the questbook:').setColor(col('text_main')));
+      const room = Math.min(200, 2 * half - sw - 4), label = 'Showing in the questbook:';
+      inner.add(new PanelTextBox(Transform.at(Align.TOP_CENTER, -half, y + 4, room, 10), stringWidth(label) > room ? 'Showing:' : label).setColor(col('text_main')));
       y += 22;
       this.buildQuests(inner, y, data.items, data.result.before.lines, data.result.after.lines);
     } else if (ui.tab === 'recipes') this.buildRecipes(inner, y, half);
