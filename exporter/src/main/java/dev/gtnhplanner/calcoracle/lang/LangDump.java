@@ -45,6 +45,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -167,12 +168,61 @@ public final class LangDump {
         return out;
     }
 
-    /** As the NEI list shows it: ItemStack.getTooltip, Chromatic Tooltips' placeholders put back. */
-    private static List<String> tooltip(ItemStack stack) {
+    /**
+     * As the NEI list shows it: ItemStack.getTooltip, Chromatic Tooltips' placeholders put back, without GuideNH's
+     * "hold G" line (added only once its index has loaded, so it comes and goes between reads).
+     */
+    private static List<String> tooltip(final ItemStack stack) {
+        List<?> lines = withoutGuideHint(new Supplier<List<?>>() {
+            @Override
+            public List<?> get() {
+                return stack.copy().getTooltip(Minecraft.getMinecraft().thePlayer, false);
+            }
+        });
         List<String> raw = new ArrayList<String>();
-        List<?> lines = stack.copy().getTooltip(Minecraft.getMinecraft().thePlayer, false);
-        if (lines != null) for (Object line : lines) raw.add(line == null ? "" : String.valueOf(line));
+        String hint = guideHint();
+        if (lines != null) {
+            for (Object line : lines) {
+                String l = line == null ? "" : String.valueOf(line);
+                if (!l.equals(hint)) raw.add(l);
+            }
+        }
         return TooltipComponents.expandPlain(raw);
+    }
+
+    private static final String GUIDE_HOTKEY = "com.hfstudio.guidenh.client.hotkey.OpenGuideHotkey";
+    private static Method withoutHints;
+    private static String hint;
+    private static boolean guideLookedUp;
+
+    private static void lookUpGuide() {
+        if (guideLookedUp) return;
+        guideLookedUp = true;
+        try {
+            Class<?> c = Class.forName(GUIDE_HOTKEY);
+            try {
+                withoutHints = c.getMethod("withoutTooltipHints", Supplier.class);
+            } catch (Throwable ignored) {
+            }
+            hint = String.valueOf(c.getMethod("renderHint", Float.TYPE).invoke(null, Float.valueOf(0f)));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String guideHint() {
+        lookUpGuide();
+        return hint;
+    }
+
+    private static List<?> withoutGuideHint(Supplier<List<?>> tooltip) {
+        lookUpGuide();
+        if (withoutHints != null) {
+            try {
+                return (List<?>) withoutHints.invoke(null, tooltip);
+            } catch (Throwable ignored) {
+            }
+        }
+        return tooltip.get();
     }
 
     /** Keyed as the site names handlers: overlay id, else handler id, else class; ".index" when taken. */
