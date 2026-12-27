@@ -12,6 +12,7 @@ import { openLookup } from './recipeScreen.ts';
 import { drawMultilineTip } from './draw.ts';
 import { itemKeyAt } from './data.ts';
 import { neiFull, toggleNeiFull } from './fullscreen.ts';
+import { word } from '../lib/gameWords.ts';
 
 const X_SIZE = 176, Y_SIZE = 166;
 
@@ -54,7 +55,7 @@ export class NeiInventoryScreen extends Screen {
       const k = img.width / 256;
       gfx.image(img, 0, 0, X_SIZE * k, Y_SIZE * k, this.gl, this.gt, X_SIZE, Y_SIZE);
       // GuiInventory.drawGuiContainerForegroundLayer.
-      drawString(gfx, 'Crafting', this.gl + 86, this.gt + 16, 0xff404040, false);
+      drawString(gfx, word('container.crafting'), this.gl + 86, this.gt + 16, 0xff404040, false);
     }
     this.overlay.draw(gfx, mx, my);
   }

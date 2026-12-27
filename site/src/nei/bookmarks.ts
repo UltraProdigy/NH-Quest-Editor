@@ -27,7 +27,8 @@ import {
   itemIndexOf, itemKeyAt, drawNeiItem, itemTooltipLines, handlerList, recipe as getRecipe, slotItems,
 } from './data.ts';
 import type { NeiHandler } from './model.ts';
-import { Btn, type Rect, inside, neiButton, nineSlice, hotkeyLines, LINESPACE } from './draw.ts';
+import { Btn, type Rect, inside, neiButton, nineSlice, hotkeyLines, holdAlt, LINESPACE } from './draw.ts';
+import { hotkey, word } from '../lib/gameWords.ts';
 import { drawRecipeWidget, recipeHeight, formatChance } from './handlers.ts';
 import { acceptsFollowing } from './recipeScreen.ts';
 
@@ -1169,7 +1170,7 @@ export class BookmarkPanel {
       const i = itemIndexOf(s.b.k);
       const lines: (string | TipLine)[] = i !== undefined ? itemTooltipLines(i) : [s.b.k];
       if (s.b.c !== undefined) {
-        lines.splice(1, 0, `§7${s.b.t === 'ingredient' ? 'Consume' : 'Output'} Chance: ${formatChance(s.b.c)}`);
+        lines.splice(1, 0, `§7${word(s.b.t === 'ingredient' ? 'nei.recipe.badge.chance.consume' : 'nei.recipe.badge.chance.output', formatChance(s.b.c))}`);
       }
       const group = groupOf(space(), s.b.g);
       const perms = s.b.t === 'ingredient' && s.b.r && s.b.p && s.b.p.length > 1
@@ -1182,18 +1183,18 @@ export class BookmarkPanel {
         if (tip) lines.push(tip);
       }
       const extra: [string, string][] = [
-        ['CTRL + Scroll', 'Change Quantity'],
-        ['CTRL + ALT + Scroll', 'Change Quantity with Multiplier'],
-        ['SHIFT + LMB + Drag', 'Move Position'],
+        ['CTRL + Scroll', word('nei.bookmark.change_quantity')],
+        ['CTRL + ALT + Scroll', word('nei.bookmark.change_quantity_step')],
+        ['SHIFT + LMB + Drag', word('nei.bookmark.item.sorting')],
       ];
-      if (group.collapsed) extra.push(['ALT + LMB', 'Toggle Collapse/Expand'], ['SHIFT + A', 'Remove Group']);
-      else if (!s.b.r || s.b.t === 'item') extra.push(['A', 'Remove Item']);
+      if (group.collapsed) extra.push(['ALT + LMB', word('nei.bookmark.group.toggle_collapse')], ['SHIFT + A', word('nei.bookmark.group.remove_recipe')]);
+      else if (!s.b.r || s.b.t === 'item') extra.push(['A', word('nei.bookmark.remove_item')]);
       else {
-        extra.push(['SHIFT + A', 'Remove Recipe']);
+        extra.push(['SHIFT + A', word('nei.bookmark.remove_recipe')]);
         const onlyResult = s.b.t === 'result' && !space().items.some((m) => m !== s.b && m.t === 'result' && sameRecipe(m, s.b.r, s.b.g));
-        extra.push(['A', s.b.t === 'ingredient' || !onlyResult ? 'Remove Item' : 'Remove Recipe']);
+        extra.push(['A', word(s.b.t === 'ingredient' || !onlyResult ? 'nei.bookmark.remove_item' : 'nei.bookmark.remove_recipe')]);
       }
-      if (perms.length > 1) extra.push(['SHIFT + Scroll', 'Change Item']);
+      if (perms.length > 1) extra.push(['SHIFT + Scroll', word('nei.recipe.accepts.scroll')]);
       lines.splice(1, 0, ...hotkeyLines(false, extra));
       if (typeof lines[0] === 'string') lines[0] += LINESPACE;
       return lines;
@@ -1201,17 +1202,18 @@ export class BookmarkPanel {
     const row = this.hoveredRow(mx, my, true);
     if (row !== -1 || inside(this.labelArea(), mx, my)) {
       const g = row !== -1 ? this.rowGroup(row) : 0;
-      const lines: string[] = ['Bookmarks Group'];
+      const lines: string[] = [word('nei.bookmark.group')];
       if (heldKeys.alt) {
-        const tips: [string, string][] = [['LMB + Drag', 'Create/Include Group'], ['SHIFT + A', 'Remove Group']];
+        const tips: [string, string][] = [['LMB + Drag', word('nei.bookmark.group.include_group')], ['SHIFT + A', word('nei.bookmark.group.remove_recipe')]];
         if (g !== 0 || row === -1) {
-          tips.push(['LMB', 'Toggle Group Mode'], ['ALT + LMB', 'Toggle Collapse/Expand'], ['CTRL + Scroll', 'Change Quantity']);
+          tips.push(['LMB', word('nei.bookmark.group.toggle_mode')], ['ALT + LMB', word('nei.bookmark.group.toggle_collapse')], ['CTRL + Scroll', word('nei.bookmark.change_quantity')]);
         }
-        if (g !== 0) tips.push(['RMB + Drag', 'Remove/Exclude Group'], ['SHIFT + LMB + Drag', 'Move Position']);
+        if (g !== 0) tips.push(['RMB + Drag', word('nei.bookmark.group.exclude_group')], ['SHIFT + LMB + Drag', word('nei.bookmark.group.sorting')]);
+        for (const t of tips) t[0] = hotkey(t[0]);
         tips.sort((a, b) => a[0].length - b[0].length || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
         lines[0] += LINESPACE;
         lines.push(...tips.map(([k, m]) => `§6${k}§8 - §7${m}§r`));
-      } else lines.push('§7Hold §6ALT§7 for hotkeys');
+      } else lines.push(holdAlt());
       return lines;
     }
     if (this.showsNamespaces() && (inside(this.nsPrev, mx, my) || inside(this.nsNext, mx, my))) return null;

@@ -19,6 +19,7 @@ import {
 import { getFilter, formatSearch, stripFormatting, setSubsets, type SearchItem } from './search.ts';
 import type { NeiTooltips } from './model.ts';
 import { Btn, type Rect, inside, neiButton, hotkeyLines, LINESPACE } from './draw.ts';
+import { word } from '../lib/gameWords.ts';
 import type { RecipeMode } from './recipeScreen.ts';
 import { BookmarkPanel, bookmarksHidden, toggleBookmarks, toggleItem } from './bookmarks.ts';
 import { fullLayout, type FullLayout } from './fullscreen.ts';
@@ -477,7 +478,7 @@ export class ItemPanelOverlay {
     const sub = this.subsets();
     if (sub) {
       const hover = inside(sub, mx, my);
-      neiButton(gfx, sub, hover ? Btn.HOVER : Btn.NORMAL, 'Item Subsets');
+      neiButton(gfx, sub, hover ? Btn.HOVER : Btn.NORMAL, word('nei.inventory.item_subsets'));
     }
 
     // Header: "<", page n/m, "G" (when there are groups), ">".
@@ -497,7 +498,7 @@ export class ItemPanelOverlay {
 
     // The grid.
     if (!list) {
-      const t = 'Loading Item List...';
+      const t = word('nei.itempanel.loading');
       drawString(gfx, t, this.grid.x + Math.trunc(this.grid.w / 2) - Math.trunc(stringWidth(t) / 2), this.grid.y + Math.trunc(this.grid.h / 2), 0xffffffff, true);
     } else if (this.perPage > 0) {
       const slots = this.slots();
@@ -532,14 +533,14 @@ export class ItemPanelOverlay {
     const q = this.quantityArea();
     neiButton(gfx, q.less, inside(q.less, mx, my) ? Btn.HOVER : Btn.NORMAL, '-');
     neiButton(gfx, q.more, inside(q.more, mx, my) ? Btn.HOVER : Btn.NORMAL, '+');
-    textBox(gfx, q.field, state.quantity > 0 ? String(state.quantity) : '', 'One stack', 0xff909090, false, 0, 0);
+    textBox(gfx, q.field, state.quantity > 0 ? String(state.quantity) : '', word('nei.itempanel.quantity.default'), 0xff909090, false, 0, 0);
 
     // Search field.
     const sa = this.searchArea();
     const empty = !!list && s.items.length === 0;
     const color = empty ? (state.focused ? 0xffcc3300 : 0xff993300) : state.focused ? 0xffe0e0e0 : 0xff909090;
     if (state.focused) animating();
-    textBox(gfx, sa, state.search, 'Search...', color, state.focused, state.cursor, state.selEnd, true);
+    textBox(gfx, sa, state.search, word('nei.inventory.search.placeholder'), color, state.focused, state.cursor, state.selEnd, true);
   }
 
   private iconButton(gfx: Gfx, r: Rect, u: number, mx: number, my: number) {
@@ -800,7 +801,7 @@ export class ItemPanelOverlay {
       const lines: (string | TipLine)[] = !s.forceExpand && sl.group >= 0 && !sl.extended && name ? [name] : itemTooltipLines(sl.item);
       // ItemPanel.handleHotkeys: Alt + left click opens or closes the group.
       const extra: [string, string][] = !s.forceExpand && sl.group >= 0 && sl.groupSize > 1
-        ? [['ALT + LMB', `${sl.extended ? 'Collapse' : 'Expand'} Group (${sl.groupSize} items)`]]
+        ? [['ALT + LMB', word(sl.extended ? 'nei.itempanel.collapsed.hint.collapse' : 'nei.itempanel.collapsed.hint.expand', sl.groupSize)]]
         : [];
       extra.push(...bookmarkHotkeys());
       lines.splice(1, 0, ...hotkeyLines(false, extra));
@@ -808,14 +809,14 @@ export class ItemPanelOverlay {
       return lines;
     }
     const b = this.pageButtons();
-    if (itemList()?.groups.length && shownItems().items.length && inside(b.groups, mx, my)) return ['Collapse/Expand All Collapsible Items'];
-    if (inside(this.options(), mx, my)) return ['NEI Options', '§7Only in game'];
+    if (itemList()?.groups.length && shownItems().items.length && inside(b.groups, mx, my)) return [word('nei.itempanel.collapsed.button.tip')];
+    if (inside(this.options(), mx, my)) return [word('nei.options'), '§7Only in game'];
     if (inside(this.bookmarks(), mx, my)) {
-      if (!this.toggleFull) return ['Toggle visibility of the Bookmark Panel'];
+      if (!this.toggleFull) return [word('nei.bookmark.toggle.tip')];
       return this.full ? ['Show the inventory and bookmarks'] : ['Fullscreen item list', '§7B hides the bookmarks'];
     }
     const sub = this.subsets();
-    if (sub && inside(sub, mx, my)) return ['Item Subsets', '§7Only in game'];
+    if (sub && inside(sub, mx, my)) return [word('nei.inventory.item_subsets'), '§7Only in game'];
     return null;
   }
 }
@@ -824,8 +825,8 @@ export class ItemPanelOverlay {
 
 /** The bookmark hotkeys NEI lists for a stack outside the bookmark panel. */
 export function bookmarkHotkeys(recipe = false): [string, string][] {
-  const out: [string, string][] = [['A', 'Add Bookmark'], ['CTRL + A', 'Add Bookmark with Count']];
-  if (recipe) out.push(['SHIFT + A', 'Add Bookmark with Recipe'], ['CTRL + SHIFT + A', 'Add Bookmark with Recipe & Count']);
+  const out: [string, string][] = [['A', word('nei.bookmark.add_item')], ['CTRL + A', word('nei.bookmark.add_item_with_count')]];
+  if (recipe) out.push(['SHIFT + A', word('nei.bookmark.add_item_with_recipe')], ['CTRL + SHIFT + A', word('nei.bookmark.add_item_with_recipe_and_count')]);
   return out;
 }
 

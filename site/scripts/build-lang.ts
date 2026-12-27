@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { buildGuide } from './build-guide.ts';
 import { shortKey } from './build-lexica.ts';
+import { HANDLER_WORDS, usesWord } from '../src/lib/gameWords.ts';
 
 export const FORMAT = 'nh-quest-editor.lang.v1';
 /** English name and the language's own, in the order a menu lists them. */
@@ -41,6 +42,8 @@ export interface LangFile {
   fluids: Texts;
   handlers: Texts;
   tabs: Texts;
+  /** Words of the game's screens by lang key; older files have none. */
+  words?: Texts;
   quests: Record<string, Named>;
   questLines: Record<string, Named>;
 }
@@ -303,12 +306,17 @@ export async function buildLanguage(code: string, file: LangFile, booksDir: stri
     entry.counts.tooltips = [Object.keys(tips).length, tipKeys.length];
     const nei = { handlers: {} as Texts, tabs: {} as Texts };
     for (const h of handlers) {
-      const n = file.handlers[h.id], t = file.tabs[h.id];
+      const n = file.handlers[h.id] ?? (HANDLER_WORDS[h.id] && file.words?.[HANDLER_WORDS[h.id]]), t = file.tabs[h.id];
       if (n !== undefined && n !== h.name) nei.handlers[h.id] = n;
       if (t !== undefined && t !== (h.tab ?? h.name) && t !== (n ?? h.name)) nei.tabs[h.id] = t;
     }
     put('nei', 'nei.json', nei);
     entry.counts.handlers = [Object.keys(nei.handlers).length, handlers.length];
+  }
+  const words = Object.fromEntries(Object.entries(file.words ?? {}).filter(([k]) => usesWord(k)));
+  if (Object.keys(words).length) {
+    put('words', 'words.json', { words: sorted(words) });
+    entry.counts.words = Object.keys(words).length;
   }
   if (en.quests) {
     const quests = questTexts(file.quests, en.quests.quests), lines = questTexts(file.questLines, en.quests.lines);
@@ -459,7 +467,7 @@ async function main(argv: string[]) {
     return;
   }
   const count = (c: [number, number] | number | undefined) => (c === undefined ? '-' : typeof c === 'number' ? String(c) : `${c[0]} of ${c[1]}`);
-  const parts = ['names', 'tooltips', 'handlers', 'quests', 'questLines', 'guide', 'thaum', 'lexica'];
+  const parts = ['names', 'tooltips', 'handlers', 'words', 'quests', 'questLines', 'guide', 'thaum', 'lexica'];
   const text = index
     ? [`**Translations**: ${index.languages.map((l) => l.code).join(', ')}`, '', `| Language | ${parts.join(' | ')} |`, `|---|${parts.map(() => '--:').join('|')}|`,
       ...index.languages.map((l) => `| ${l.code} | ${parts.map((p) => count(l.counts[p])).join(' | ')} |`), '', ...notes.map((n) => `- ${n}`)].join('\n')

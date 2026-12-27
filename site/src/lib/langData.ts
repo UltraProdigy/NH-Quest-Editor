@@ -3,7 +3,7 @@
 
 import type { Credit } from '../book/words.ts';
 
-export type LangPart = 'names' | 'tooltips' | 'nei' | 'quests' | 'guide' | 'thaum' | 'lexica';
+export type LangPart = 'names' | 'tooltips' | 'nei' | 'words' | 'quests' | 'guide' | 'thaum' | 'lexica';
 
 export interface LangCredit { name: string; url: string; by: string; byUrl: string; license: string; licenseUrl: string }
 export interface Language {
@@ -23,6 +23,8 @@ export interface LangNames { names: Record<string, string> }
 export interface LangTooltips { lines: Record<string, string[]> }
 /** nei.json: tab names and tab tooltips by handler id. */
 export interface LangNei { handlers: Record<string, string>; tabs: Record<string, string> }
+/** words.json: words of the game's screens by lang key (lib/gameWords.ts). */
+export interface LangWords { words: Record<string, string> }
 export interface LangNamed { name?: string; desc?: string }
 /** quests.json: quests and questlines by id, and the names of the questbook's items (items.json's keys). */
 export interface LangQuests { quests: Record<string, LangNamed>; lines: Record<string, LangNamed>; items: Record<string, string> }

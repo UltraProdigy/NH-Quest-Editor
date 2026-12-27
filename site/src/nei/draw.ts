@@ -4,6 +4,7 @@
 import { type Gfx, type TipLine, keys as heldKeys } from '../gui/core.ts';
 import { texture } from '../gui/assets.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
+import { hotkey, word } from '../lib/gameWords.ts';
 
 export const enum Btn { DISABLED = 0, NORMAL = 1, HOVER = 2 }
 
@@ -18,18 +19,22 @@ export const LINESPACE = '\u00a7h';
  * held the list (GuiContainerManager.collectHotkeyTips), otherwise how to show it.
  */
 export function hotkeyLines(cycling: boolean, extra: [string, string][] = []): string[] {
-  if (!heldKeys.alt) return ['§7Hold §6ALT§7 for hotkeys'];
+  if (!heldKeys.alt) return [holdAlt()];
   const tips: [string, string][] = [
-    ['R', 'Recipe to make this item'],
-    ['U', 'Recipes that use this item'],
+    ['R', word('nei.itempanel.open_crafting')],
+    ['U', word('nei.itempanel.open_usage')],
   ];
-  if (cycling) tips.push(['SHIFT + Scroll', 'Change Item']);
+  if (cycling) tips.push(['SHIFT + Scroll', word('nei.recipe.accepts.scroll')]);
   tips.push(...extra);
+  for (const t of tips) t[0] = hotkey(t[0]);
   tips.sort((a, b) => a[0].length - b[0].length || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   const out = tips.map(([k, m]) => `§6${k}§8 - §7${m}§r`);
   out[out.length - 1] += LINESPACE;
   return out;
 }
+
+/** "Hold ALT for hotkeys", as NEI colours it. */
+export const holdAlt = () => `§7${word('nei.showHotkeys', `§6${word('nei.key.alt')}§7`)}`;
 
 /**
  * CodeChickenLib's GuiDraw.drawMultilineTip, which NEI draws its tooltips with: no wrapping, 10 px

@@ -12,7 +12,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 export const FORMAT = 'nhqe-lang-1';
-const SECTIONS = { 'i:': 'items', 't:': 'tooltips', 'f:': 'fluids', 'h:': 'handlers', 'ht:': 'tabs' };
+const SECTIONS = { 'i:': 'items', 't:': 'tooltips', 'f:': 'fluids', 'h:': 'handlers', 'ht:': 'tabs', 'g:': 'words' };
 const QUESTS = { 'qn:': ['quests', 'name'], 'qd:': ['quests', 'desc'], 'ln:': ['questLines', 'name'], 'ld:': ['questLines', 'desc'] };
 
 /** Keys whose text changed between two reads in any boot (lists of keys or key -> both texts): random names, timers and the like. */
@@ -35,7 +35,7 @@ export function noiseByMod(noise) {
 
 /** A locale's dump against en_US's: only keys en_US has, that aren't noise and whose text differs. */
 export function translate(en, dump, noise, meta = {}) {
-  const out = { format: FORMAT, ...meta, items: {}, tooltips: {}, fluids: {}, handlers: {}, tabs: {}, quests: {}, questLines: {} };
+  const out = { format: FORMAT, ...meta, items: {}, tooltips: {}, fluids: {}, handlers: {}, tabs: {}, words: {}, quests: {}, questLines: {} };
   const counts = { kept: 0, same: 0, noise: 0, notInEnglish: 0 };
   for (const [key, text] of Object.entries(dump)) {
     if (noise.has(key)) counts.noise++;
@@ -270,12 +270,12 @@ function main([dir, statusFile, outDir, build, namesFile]) {
 
   const top = Object.entries(noiseByMod(noise)).slice(0, 8).map(([g, n]) => `${g} ${n}`).join(', ');
   md.push(`Noise (text that changed between two reads, left out everywhere): ${noise.size} keys${top ? `; most in ${top}` : ''}.`, '');
-  md.push('| Locale | Result | Boot (s) | Items | Tooltips | Fluids | NEI tabs | Quests | Questlines | gz size |', '|---|---|---|---|---|---|---|---|---|---|');
+  md.push('| Locale | Result | Boot (s) | Items | Tooltips | Fluids | NEI tabs | Screen words | Quests | Questlines | gz size |', '|---|---|---|---|---|---|---|---|---|---|---|');
   const pct = (c) => (c ? `${c.translated} (${Math.round((100 * c.translated) / Math.max(1, c.of))}%)` : '-');
   for (const s of status) {
     if (s.locale === 'en_US') {
       if (!s.ok) report.failed.en_US = s.reason;
-      md.push(`| en_US | ${s.ok ? 'reference' : `**failed**: ${s.reason}`} | ${s.seconds} | | | | | | | |`);
+      md.push(`| en_US | ${s.ok ? 'reference' : `**failed**: ${s.reason}`} | ${s.seconds} | | | | | | | | |`);
       continue;
     }
     if (s.ok && !en) {
@@ -284,7 +284,7 @@ function main([dir, statusFile, outDir, build, namesFile]) {
     }
     if (!s.ok) {
       report.failed[s.locale] = s.reason;
-      md.push(`| ${s.locale} | **failed**, not published: ${s.reason.replace(/\|/g, '\\|')} | ${s.seconds} | | | | | | | |`);
+      md.push(`| ${s.locale} | **failed**, not published: ${s.reason.replace(/\|/g, '\\|')} | ${s.seconds} | | | | | | | | |`);
       continue;
     }
     const { out, counts } = translate(en, dumps[s.locale], noise, { locale: s.locale, build });
@@ -301,7 +301,7 @@ function main([dir, statusFile, outDir, build, namesFile]) {
     report.locales[s.locale].books = books;
     bookRows.push(bookRow(s.locale, books));
     const tabs = (cov.handlers?.translated ?? 0) + (cov.tabs?.translated ?? 0);
-    md.push(`| ${s.locale} | done | ${s.seconds} | ${pct(cov.items)} | ${pct(cov.tooltips)} | ${pct(cov.fluids)} | ${tabs} | ${pct(cov.quests)} | ${pct(cov.questLines)} | ${(gz.length / 1048576).toFixed(2)} MB |`);
+    md.push(`| ${s.locale} | done | ${s.seconds} | ${pct(cov.items)} | ${pct(cov.tooltips)} | ${pct(cov.fluids)} | ${tabs} | ${pct(cov.words)} | ${pct(cov.quests)} | ${pct(cov.questLines)} | ${(gz.length / 1048576).toFixed(2)} MB |`);
   }
   md.push('', 'Quests and questlines count names and descriptions separately.');
   if (bookRows.length) md.push('', '| Locale | Guide pages unlike en_US (translated) | Own files | Thaumonomicon texts / names | Lexica texts / names | gz size |', '|---|---|---|---|---|---|', ...bookRows);

@@ -107,7 +107,7 @@ async function world(root: string, zhPack = 'P') {
   // English data as the earlier steps build it.
   write(join(data, 'nei/items.json'), { keys: ['A:b@0', 'A:c@0', 'fluid:water'], names: ['Bee', 'Cee', 'Water'] });
   write(join(data, 'nei/tooltips.json'), { lines: { 0: ['Buzz', '§7Line'], 1: ['Same'] } });
-  write(join(data, 'nei/handlers.json'), { handlers: [{ id: 'gt.recipe.macerator', name: 'Macerator' }, { id: 'crafting', name: 'Crafting' }] });
+  write(join(data, 'nei/handlers.json'), { handlers: [{ id: 'gt.recipe.macerator', name: 'Macerator' }, { id: 'crafting', name: 'Crafting' }, { id: 'crafting.shaped', name: 'Shaped Crafting' }] });
   write(join(data, 'questbook.json'), { quests: { 'AAAAAAAAAAAAAAAAAAAH5A==': { name: 'Box', desc: 'A box' } }, lines: [{ id: 'AAAAAAAAAAAAAAAAAAAAAA==', name: 'Start', desc: 'Go' }] });
   write(join(data, 'items.json'), { items: { 'A:b@0': { n: 'Bee' } } });
   // The English guide: two pages, a picture each, a scene on one.
@@ -128,6 +128,7 @@ async function world(root: string, zhPack = 'P') {
   write(join(lang, 'lang.stages.json'), { build: 'daily-2026-12-26+920', files: { 'lang.zh_CN.json.gz': 'x', 'lang.zh_CN.books.tar.gz': 'x', 'lang.pt_BR.json.gz': 'x', 'lang.ru_RU.json.gz': 'x' } });
   write(join(lang, 'lang.zh_CN.json.gz'), gzipSync(JSON.stringify(langFile('zh_CN', {
     items: { 'a:b': '蜜蜂', 'a:c': 'Cee' }, tooltips: { 'a:b': '嗡嗡\n§7线', 'a:c': 'Same' }, fluids: { water: '水' }, handlers: { 'gt.recipe.macerator': '研磨机', gone: 'x' },
+    words: { 'nei.recipe.shaped': '有序合成', 'bq_standard.task.retrieval': '物品提交任务', 'nei.options.inventory.cheatmode': '作弊模式' },
     quests: { AAAAAAAAAAAAAAAAAAAH5A: { name: '盒子' } }, questLines: { AAAAAAAAAAAAAAAAAAAAAA: { name: '开始', desc: 'Go' } },
   }))));
   write(join(lang, 'lang.pt_BR.json.gz'), gzipSync(JSON.stringify(langFile('pt_BR', { items: { 'a:b': 'Abelha' } }))));
@@ -153,11 +154,13 @@ test('build: per language and per tab, only what differs, the guide over the Eng
   assert.match(notes.join('\n'), /ru_RU: not in the game data/);
   assert.ok(!existsSync(join(data, 'lang', 'ja_JP')), 'a language the marker doesn\'t list');
   const zh = index.languages[0];
-  assert.deepEqual(zh.parts, ['names', 'tooltips', 'nei', 'quests', 'guide']);
-  assert.deepEqual(zh.counts, { names: [2, 3], tooltips: [1, 2], handlers: [1, 2], quests: [1, 1], questLines: [1, 1], guide: 1 });
+  assert.deepEqual(zh.parts, ['names', 'tooltips', 'nei', 'words', 'quests', 'guide']);
+  assert.deepEqual(zh.counts, { names: [2, 3], tooltips: [1, 2], handlers: [2, 3], words: 2, quests: [1, 1], questLines: [1, 1], guide: 1 });
   assert.deepEqual(read('zh_CN/names.json'), { names: { 'A:b@0': '蜜蜂', 'fluid:water': '水' } });
   assert.deepEqual(read('zh_CN/tooltips.json'), { lines: { 'A:b@0': ['嗡嗡', '§7线'] } });
-  assert.deepEqual(read('zh_CN/nei.json'), { handlers: { 'gt.recipe.macerator': '研磨机' }, tabs: {} });
+  // A tab the data build makes itself is named by NEI's word; a word only the game's options use stays out.
+  assert.deepEqual(read('zh_CN/nei.json'), { handlers: { 'gt.recipe.macerator': '研磨机', 'crafting.shaped': '有序合成' }, tabs: {} });
+  assert.deepEqual(read('zh_CN/words.json'), { words: { 'bq_standard.task.retrieval': '物品提交任务', 'nei.recipe.shaped': '有序合成' } });
   assert.deepEqual(read('zh_CN/quests.json'), { quests: { 'AAAAAAAAAAAAAAAAAAAH5A==': { name: '盒子' } }, lines: { 'AAAAAAAAAAAAAAAAAAAAAA==': { name: '开始' } }, items: { 'A:b@0': '蜜蜂' } });
   assert.deepEqual(index.languages[1].parts, ['names', 'tooltips', 'nei', 'quests']);
   // The guide: only the translated page; its own picture under the language's dir, found from the English guide's; the English picture
@@ -181,7 +184,7 @@ test('build: books of another guide pack are left out, the rest of the language 
   const { gd, data } = await world(root, 'OTHER');
   const notes: string[] = [];
   const index = (await buildLang(gd, data, notes))!;
-  assert.deepEqual(index.languages[0].parts, ['names', 'tooltips', 'nei', 'quests']);
+  assert.deepEqual(index.languages[0].parts, ['names', 'tooltips', 'nei', 'words', 'quests']);
   assert.match(notes.join('\n'), /zh_CN: books from guide pack OTHER, the English books from P; its books are left out/);
   assert.equal(existsSync(join(data, 'lang/zh_CN/guide')), false);
   rmSync(root, { recursive: true });

@@ -3,6 +3,7 @@
 
 import { type Gfx, type TipLine } from '../gui/core.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
+import { word } from '../lib/gameWords.ts';
 import { drawNeiItem, handlerList, itemKeyAt, itemName, itemTooltipLines, recipe, slotAmount, slotItem, slotItems, slotObj } from '../nei/data.ts';
 import { Btn, guiButton, hotkeyLines, inside, LINESPACE } from '../nei/draw.ts';
 import { drawRecipeWidget, formatChance, questTitle, recipeSlots, type PlacedSlot } from '../nei/handlers.ts';
@@ -101,8 +102,8 @@ export function stackTip({ ps, item, h }: NonNullable<Over['stack']>, hint: stri
   if (h.badges ?? h.kind === 'gt') {
     const o = slotObj(ps.slot);
     if (ps.fluid || itemKeyAt(item).startsWith('fluid:')) lines.splice(1, 0, `§7${slotAmount(ps.slot).toLocaleString('en-US')} L`);
-    if (o.nc) lines.push('§7Does not get consumed in the process');
-    else if (o.c !== undefined) lines.push(`§7${ps.input ? 'Consume' : 'Output'} Chance: ${formatChance(o.c)}`);
+    if (o.nc) lines.push(`§7${word('nei.recipe.badge.nc.tooltip')}`);
+    else if (o.c !== undefined) lines.push(`§7${word(ps.input ? 'nei.recipe.badge.chance.consume' : 'nei.recipe.badge.chance.output', formatChance(o.c))}`);
   }
   if (ps.tip) lines.push(...ps.tip);
   if (cycles(ps)) lines.push(acceptsFollowing(slotItems(ps.slot), item));

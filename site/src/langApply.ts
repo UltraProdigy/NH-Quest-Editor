@@ -1,12 +1,13 @@
 // Puts the shown language's texts over the English data as each part loads (see language.ts and lang.ts).
 
 import {
-  languages, langCredit, loadBook, loadBookPages, loadGuideIndex, loadNames, loadNeiNames, loadQuestTexts, loadTooltips, overlayPages,
+  languages, langCredit, loadBook, loadBookPages, loadGuideIndex, loadNames, loadNeiNames, loadQuestTexts, loadTooltips, loadWords, overlayPages,
   type LangNamed, type PagePatches,
 } from './lang.ts';
 import { language } from './language.ts';
 import { book, showTranslated } from './store.ts';
 import { renameItems } from './gui/items.ts';
+import { setGameWords } from './lib/gameWords.ts';
 import type { GuideIndex, PageEntry } from './guide/model.ts';
 import type { NeiHandler, NeiItems, NeiTooltips } from './nei/model.ts';
 
@@ -19,6 +20,7 @@ export async function start(wanted: string): Promise<boolean> {
   if (!index || !lang) return false;
   Object.assign(language, { code: wanted, parts: lang.parts, credit: langCredit(index.credit) });
   if (lang.parts.includes('quests')) void loadQuestTexts(wanted).catch(() => null);
+  if (lang.parts.includes('words')) setGameWords((await loadWords(wanted).catch(() => null))?.words ?? {});
   return true;
 }
 

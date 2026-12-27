@@ -20,6 +20,7 @@ import { Screen } from '../gui/screen.ts';
 import { type Gfx, type Tooltip, type TipLine, type TouchView, keys as heldKeys, SwipePager } from '../gui/core.ts';
 import { texture } from '../gui/assets.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
+import { word } from '../lib/gameWords.ts';
 import {
   handlerList, recipe as getRecipe, recipesFor, usagesFor, slotItem, slotItems, slotObj, slotAmount, drawNeiItem,
   itemTooltipLines, itemKeyAt, itemName, itemIndexOf, shiftSlot, questTab, extraRecipes, structureTab, type HandlerRecipes, type RecipeNote,
@@ -978,8 +979,8 @@ export class RecipeScreen extends Screen {
       if (hit.ps && (hit.h?.badges ?? hit.h?.kind === 'gt')) {
         const n = slotAmount(hit.ps.slot);
         if (hit.ps.fluid || itemKeyAt(hit.item).startsWith('fluid:')) lines.splice(1, 0, `§7${n.toLocaleString('en-US')} L`);
-        if (o?.nc) lines.push('§7Does not get consumed in the process');
-        else if (o?.c !== undefined) lines.push(`§7${hit.ps.input ? 'Consume' : 'Output'} Chance: ${formatChance(o.c)}`);
+        if (o?.nc) lines.push(`§7${word('nei.recipe.badge.nc.tooltip')}`);
+        else if (o?.c !== undefined) lines.push(`§7${word(hit.ps.input ? 'nei.recipe.badge.chance.consume' : 'nei.recipe.badge.chance.output', formatChance(o.c))}`);
       }
       const alts = hit.ps ? slotItems(hit.ps.slot) : [];
       const cycling = new Set(alts).size > 1;
@@ -1023,7 +1024,7 @@ export class RecipeScreen extends Screen {
  */
 export function acceptsFollowing(list: number[], active: number): TipLine {
   const SLOT = 18, MAX_COLUMNS = 11, MAX_ROWS = 4, LABEL_MARGIN = 15, MARGIN_TOP = 2;
-  const label = 'Accepts following';
+  const label = word('nei.recipe.accepts');
   const items = [...new Set(list)];
   const len = items.length;
   const cols = Math.min(MAX_COLUMNS, len);

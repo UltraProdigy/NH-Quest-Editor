@@ -3,7 +3,7 @@
 
 import { dataUrl, fetchJson } from './gui/assets.ts';
 import { version } from './version.ts';
-import type { LangBook, LangGuide, LangIndex, LangNames, LangNei, LangQuests, LangTooltips, PagePatches } from './lib/langData.ts';
+import type { LangBook, LangGuide, LangIndex, LangNames, LangNei, LangQuests, LangTooltips, LangWords, PagePatches } from './lib/langData.ts';
 
 export * from './lib/langData.ts';
 
@@ -28,6 +28,7 @@ export async function languages(): Promise<LangIndex | null> {
 export const loadNames = (code: string) => load<LangNames>(`${code}/names.json`);
 export const loadTooltips = (code: string) => load<LangTooltips>(`${code}/tooltips.json`);
 export const loadNeiNames = (code: string) => load<LangNei>(`${code}/nei.json`);
+export const loadWords = (code: string) => load<LangWords>(`${code}/words.json`);
 export const loadQuestTexts = (code: string) => load<LangQuests>(`${code}/quests.json`);
 export const loadGuideIndex = (code: string) => load<LangGuide>(`${code}/guide/index.json`);
 /** A chunk the language's guide index names: its pages, whose files are found from the English guide's dir. */

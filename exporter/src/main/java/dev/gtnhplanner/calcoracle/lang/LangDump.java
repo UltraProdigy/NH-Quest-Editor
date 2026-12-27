@@ -53,7 +53,8 @@ import java.util.regex.Pattern;
  * The lang stage: the strings the game shows in the language it booted in, as flat keys in
  * {@code <langDir>/<locale>/dump.json}. Keys: i: item name and t: tooltip (lines after the name) by the data
  * stage's resource id ("#nbt" added for stacks with a tag), f: fluid, h:/ht: NEI handler name and tab, qn:/qd:
- * quest name and description, ln:/ld: questline. The first boot writes the stacks it named to
+ * quest name and description, ln:/ld: questline, g: a word of BetterQuesting's, NEI's or GregTech's NEI screens by its
+ * lang key (as the game has it, unformatted). The first boot writes the stacks it named to
  * {@code gtnh.oracle.langStacks}; later boots name exactly those. Names and tooltips are read three times: the
  * first warms the caches some tooltips fill late, keys that differ between the other two go to noise.json
  * with both texts.
@@ -120,6 +121,11 @@ public final class LangDump {
         info.put("noise", Integer.valueOf(noise.size()));
 
         handlers(out);
+        try {
+            info.put("words", Integer.valueOf(words(out)));
+        } catch (Throwable t) {
+            info.put("wordsError", String.valueOf(t));
+        }
         try {
             quests(out);
         } catch (Throwable t) {
@@ -243,6 +249,44 @@ public final class LangDump {
             if (name != null) out.put("h:" + key, name.trim());
             if (tab != null && !tab.trim().equals(name == null ? null : name.trim())) out.put("ht:" + key, tab.trim());
         }
+    }
+
+    /** From the tables StatCollector and I18n read (I18n's wins); found by type, as the names are obfuscated. */
+    private static int words(Map<String, String> out) throws Exception {
+        Map<String, String> all = new TreeMap<String, String>();
+        Object translate = staticOfType(net.minecraft.util.StringTranslate.class, net.minecraft.util.StringTranslate.class);
+        Object locale = staticOfType(net.minecraft.client.resources.LanguageManager.class, net.minecraft.client.resources.Locale.class);
+        for (Object table : new Object[] {mapIn(translate), mapIn(locale)}) {
+            if (!(table instanceof Map)) continue;
+            for (Map.Entry<?, ?> e : new ArrayList<Map.Entry<?, ?>>(((Map<?, ?>) table).entrySet())) {
+                String k = String.valueOf(e.getKey());
+                if (e.getValue() != null && LangWords.isWord(k)) all.put(k, String.valueOf(e.getValue()));
+            }
+        }
+        if (all.isEmpty()) throw new IllegalStateException("no lang table found");
+        for (Map.Entry<String, String> e : all.entrySet()) out.put("g:" + e.getKey(), e.getValue());
+        return all.size();
+    }
+
+    private static Object staticOfType(Class<?> in, Class<?> type) throws Exception {
+        for (Field f : in.getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) && f.getType() == type) {
+                f.setAccessible(true);
+                return f.get(null);
+            }
+        }
+        return null;
+    }
+
+    private static Object mapIn(Object o) throws Exception {
+        if (o == null) return null;
+        for (Field f : o.getClass().getDeclaredFields()) {
+            if (!java.lang.reflect.Modifier.isStatic(f.getModifiers()) && Map.class.isAssignableFrom(f.getType())) {
+                f.setAccessible(true);
+                return f.get(o);
+            }
+        }
+        return null;
     }
 
     /** Through BetterQuesting's QuestTranslation, as the quest book shows them. */

@@ -1,6 +1,7 @@
 // Translation strings from Minecraft .lang files (QuestTranslation.translate / I18n.format).
 
 import { resourceUrl } from './assets.ts';
+import { format, gameWord } from '../lib/gameWords.ts';
 
 const strings = new Map<string, string>();
 
@@ -28,21 +29,11 @@ const VANILLA: Record<string, string> = {
   'container.inventory': 'Inventory',
 };
 
-/** java.lang.String.format subset: %s, %d, %n$s, %%. */
-export function format(pattern: string, args: unknown[]): string {
-  let auto = 0;
-  return pattern.replace(/%(?:(\d+)\$)?([sdfn%])/g, (m, pos: string | undefined, kind: string) => {
-    if (kind === '%') return '%';
-    if (kind === 'n') return '\n';
-    const idx = pos ? Number(pos) - 1 : auto++;
-    if (idx >= args.length) return m;
-    const v = args[idx];
-    return kind === 'd' ? String(Math.trunc(Number(v))) : String(v);
-  });
-}
+export { format };
 
+/** The game's text for a key: the language shown's where the lang stage has it, else English. */
 export function tr(key: string, ...args: unknown[]): string {
-  const s = strings.get(key) ?? VANILLA[key];
+  const s = gameWord(key) ?? strings.get(key) ?? VANILLA[key];
   if (s === undefined) return key;
   return format(s, args);
 }

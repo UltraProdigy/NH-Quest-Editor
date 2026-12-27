@@ -1,6 +1,8 @@
 // Text GregTech's NEI handler draws under a recipe, rebuilt from the recipe's numbers. Shared by
 // the site and the data build (which keeps only the lines this does not reproduce).
 
+import { word } from '../lib/gameWords.ts';
+
 const VN = ['ULV', 'LV', 'MV', 'HV', 'EV', 'IV', 'LuV', 'ZPM', 'UV', 'UHV', 'UEV', 'UIV', 'UMV', 'UXV', 'MAX', 'MAX+'];
 const TIER_COLORS = ['§c', '§2', '§6', '§e', '§8', '§9', '§d', '§b', '§2§n', '§4§n', '§5§n', '§1§l§n', '§c§l§n', '§4§l§n', '§f§l§n', '§f§l§n§o'];
 
@@ -20,16 +22,16 @@ const tierName = (v: number) => {
 /** EUNoOverclockDescriber.drawEnergyInfo and OverclockDescriber.drawDurationInfo: the standard lines. */
 export function standardLines(e: number, d: number, amperage = 1): string[] {
   const out: string[] = [];
-  if (d > 0 && e > 0) out.push(`Total: ${formatNumber(e * d)} EU`);
+  if (d > 0 && e > 0) out.push(word('GT5U.nei.display.total', formatNumber(e * d)));
   if (e > 0) {
     if (amperage !== 1) {
-      out.push(`Usage: ${formatNumber(e)} EU/t `);
+      out.push(word('GT5U.nei.display.usage', formatNumber(e), ''));
       const v = Math.floor(e / amperage);
-      out.push(`Voltage: ${formatNumber(v)} EU/t ${tierName(v)}`);
-      out.push(`Amperage: ${formatNumber(amperage)} A`);
-    } else out.push(`Usage: ${formatNumber(e)} EU/t ${tierName(e)}`);
+      out.push(word('GT5U.nei.display.voltage', formatNumber(v), tierName(v)));
+      out.push(word('GT5U.nei.display.amperage', formatNumber(amperage)));
+    } else out.push(word('GT5U.nei.display.usage', formatNumber(e), tierName(e)));
   }
-  if (d > 0) out.push(d / 20 > 1 ? `Time: ${formatNumber(d / 20)} seconds` : `Time: ${formatNumber(d)} ticks`);
+  if (d > 0) out.push(d / 20 > 1 ? word('GT5U.nei.display.duration.seconds', formatNumber(d / 20)) : word('GT5U.nei.display.duration.ticks', formatNumber(d)));
   return out;
 }
 

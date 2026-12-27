@@ -17,6 +17,8 @@ const en = {
   'qn:abc': 'Stone Age',
   'qd:abc': 'Hit a tree',
   'ln:xyz': 'Tier 0',
+  'g:bq_standard.task.retrieval': 'Retrieval Task',
+  'g:nei.recipe.shaped': 'Shaped Crafting',
 };
 const zh = {
   'i:gregtech:gt.blockmachines@1': '基础研磨机',
@@ -30,6 +32,8 @@ const zh = {
   'qd:abc': 'Hit a tree',
   'ln:xyz': '第0阶段',
   'i:only:here': 'x',
+  'g:bq_standard.task.retrieval': '物品提交任务',
+  'g:nei.recipe.shaped': 'Shaped Crafting',
 };
 
 test('noise is the union of every boot', () => {
@@ -52,9 +56,10 @@ test('keeps only text that differs from en_US, sorted into sections', () => {
   assert.deepEqual(out.fluids, { water: '水' });
   assert.deepEqual(out.handlers, { 'gt.recipe.macerator': '研磨' });
   assert.deepEqual(out.tabs, {});
+  assert.deepEqual(out.words, { 'bq_standard.task.retrieval': '物品提交任务' });
   assert.deepEqual(out.quests, { abc: { name: '石器时代' } });
   assert.deepEqual(out.questLines, { xyz: { name: '第0阶段' } });
-  assert.deepEqual(counts, { kept: 6, same: 3, noise: 1, notInEnglish: 1 });
+  assert.deepEqual(counts, { kept: 7, same: 4, noise: 1, notInEnglish: 1 });
 });
 
 test('coverage counts translated keys per section against English, noise left out', () => {
