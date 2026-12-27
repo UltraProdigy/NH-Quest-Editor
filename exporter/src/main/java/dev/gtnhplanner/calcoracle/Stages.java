@@ -23,7 +23,7 @@ public final class Stages {
         BOOKS("books", true),
         /** StructureLib multiblocks built in a dummy world: shapes per tier and channel, no textures. */
         STRUCTURES("structures", true),
-        /** Spike: names, tooltips, NEI handler names and quest texts per language; only when named, never published. */
+        /** Names, tooltips, NEI handler names and quest texts in the boot's language; only when named. */
         LANG("lang", true, false);
 
         public final String id;

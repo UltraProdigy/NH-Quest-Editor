@@ -196,7 +196,7 @@ public final class GtnhCalcOracleMod {
         }
     }
 
-    /** The lang spike: dumps under gtnh.oracle.langDir, never published. */
+    /** The lang stage: this boot's language under gtnh.oracle.langDir; the workflow boots once per language. */
     private static void exportLang(boolean client) {
         StageManifest.mark("langStarted");
         if (!client) {
@@ -206,7 +206,8 @@ public final class GtnhCalcOracleMod {
         try {
             LOG.info("GTNH lang stage started.");
             java.io.File dir = new java.io.File(System.getProperty("gtnh.oracle.langDir", "lang"));
-            java.util.Map<String, Object> info = new dev.gtnhplanner.calcoracle.lang.LangDump(dir).run();
+            java.io.File stacks = new java.io.File(System.getProperty("gtnh.oracle.langStacks", new java.io.File(dir, "stacks.json").getPath()));
+            java.util.Map<String, Object> info = new dev.gtnhplanner.calcoracle.lang.LangDump(dir, stacks).run();
             StageManifest.mark("langFinished");
             LOG.info("GTNH lang stage wrote {}: {}.", dir, info);
             StageManifest.finished(Stages.Stage.LANG.id);

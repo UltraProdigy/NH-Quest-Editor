@@ -16,8 +16,9 @@ name: Export game data
 # data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships, and the
 # Thaumonomicon without its pictures or Thaumcraft's own text and the Lexica Botania; dropped for a saved
 # version) and structures (StructureLib multiblocks built per tier and channel, with block meshes; latest only, so
-# dropped for a saved version too). "lang" is a spike, only run when named and never published: the
-# game's own strings in en_US and zh_CN, switched at runtime and from a second, zh_CN cold boot, as an artifact.
+# dropped for a saved version too). "lang" runs only when named: the game's own names, tooltips, NEI tab names and
+# quest texts per language in "lang_locales", one cold boot each after an en_US one, published as lang.<locale>.json.gz
+# (only what differs from en_US) with lang.stages.json; a locale that fails is left out and the others go.
 # The run writes stages.json to the results saying what it holds. A partial
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
@@ -65,6 +66,9 @@ on:
       enter_world:
         type: boolean
         default: true
+      lang_locales:
+        type: string
+        default: zh_CN pt_BR ko_KR tr_TR ru_RU ja_JP
   workflow_dispatch:
     inputs:
       daily_tag:
@@ -80,7 +84,7 @@ on:
         type: boolean
         default: false
       stages:
-        description: "Stages to run: all, or a list of data, items, quests, books, structures (lang: spike, only when named)"
+        description: "Stages to run: all, or a list of data, items, quests, books, structures (lang: only when named)"
         required: false
         default: all
       icon_size:
@@ -104,6 +108,10 @@ on:
         description: "Load into a singleplayer world before exporting"
         type: boolean
         default: true
+      lang_locales:
+        description: "Languages for the lang stage, besides en_US"
+        required: false
+        default: zh_CN pt_BR ko_KR tr_TR ru_RU ja_JP
 
 permissions:
   contents: write # publishing the game-data release
@@ -116,6 +124,8 @@ env:
   PRISM_BOOTSTRAP_SHA256: 0240c93ec6e7b666b39bdf61032fa795223cdbe5b3c4349cd1fa76ca6346d144
   # Outside the checkout, which actions/checkout cleans.
   WORK: ${{ github.workspace }}/../export-work
+  # Per language boot of the lang stage: about 5 minutes when it works, so a stuck start fails fast.
+  LANG_BOOT_MINUTES: 12
 
 jobs:
   export:
@@ -161,10 +171,6 @@ jobs:
         run: |
           set -o pipefail
           bash exporter/scripts/resolve-stages.sh "$STAGES" "$VERSION" | tee -a "$GITHUB_OUTPUT"
-          if [ "$PUBLISH" = true ] && grep -q '^lang=true' "$GITHUB_OUTPUT"; then
-            echo "::error title=Lang stage not publishable::The lang stage is a spike; run it with publish off."
-            exit 1
-          fi
           if grep -q '^data_added=true' "$GITHUB_OUTPUT"; then
             echo "::notice title=Data stage added::Item icons are found by walking the recipes, so the data stage runs too."
           fi
@@ -411,8 +417,8 @@ jobs:
           if [ "$LANG_STAGE" = "true" ]; then
             args+=(
               --jvm-arg "-Dgtnh.oracle.langDir=$WORK/oracle/lang"
-              --jvm-arg "-Dgtnh.oracle.langSwitch=zh_CN,en_US"
-              --jvm-arg "-Dgtnh.oracle.langRefresh=zh_CN"
+              --jvm-arg "-Dgtnh.oracle.langStacks=$WORK/oracle/lang/stacks.json"
+              --jvm-arg "-Dgtnh.oracle.langExpect=en_US"
             )
           fi
           prism-bootstrap . \
@@ -483,53 +489,107 @@ jobs:
           echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
           tail -n 60 "$WORK/out/client.log"
 
-      - name: Run the lang stage again from a zh_CN cold boot
+      - name: Run the lang stage per language
+        # One cold boot each: a language switched in game keeps GregTech's boot-time strings (phase 10b).
+        id: lang
         if: always() && steps.stages.outputs.lang == 'true' && steps.run.outcome == 'success'
         working-directory: ${{ env.WORK }}/client/.minecraft
         env:
-          MAX_MINUTES: ${{ inputs.max_minutes }}
+          LOCALES: ${{ inputs.lang_locales }}
         run: |
           export XDG_DATA_HOME="$HOME/.local/share"
-          sed -i 's/^lang:.*/lang:zh_CN/' options.txt
-          # HeadlessNH stops at the main menu if its markers from the first start are still there.
-          rm -f "$WORK"/markers/.*.headlessnh
-          sed -i "s#^-Dgtnh.oracle.stageManifest=.*#-Dgtnh.oracle.stageManifest=$WORK/out/stages-coldboot.json#" "$WORK/client/launch.argv"
-          grep -c '^-Dgtnh.oracle.stageManifest=.*stages-coldboot.json' "$WORK/client/launch.argv"
-          echo "coldboot_launch $(date +%s)" >> "$WORK/out/timings.txt"
-          set +e
-          timeout --signal=TERM --kill-after=60 "${MAX_MINUTES}m" \
-            xvfb-run -a -s "-screen 0 1280x720x24" \
-            bash -c 'mapfile -t argv < "$2"; env $(grep -v "^\s*#" "$1" | xargs) "${argv[0]}" "${argv[@]:1}"' \
-            _ "$WORK/client/launch.env" "$WORK/client/launch.argv" 2>&1 \
-            | ts '%s' > "$WORK/out/client-coldboot.log"
-          rc=${PIPESTATUS[0]}
-          set -e
-          echo "coldboot_exit $(date +%s)" >> "$WORK/out/timings.txt"
-          echo "Cold boot exit code: $rc"
-          tail -n 40 "$WORK/out/client-coldboot.log"
+          status="$WORK/out/lang-status.tsv"
+          argv="$WORK/client/launch.argv"
+          cp "$argv" "$WORK/launch.argv.orig"
+          t0=$(awk '$1=="game_launch"{print $2}' "$WORK/out/timings.txt")
+          t1=$(awk '$1=="game_exit"{print $2}' "$WORK/out/timings.txt")
+          if jq -e '.stages | index("lang")' "$WORK/out/stages.json" >/dev/null 2>&1; then
+            en_ok=true
+            printf 'en_US\tok\t%s\t\n' "$((t1 - t0))" > "$status"
+          else
+            en_ok=false
+            reason=$(jq -r '.failed.lang // "the game stopped before the lang stage finished"' "$WORK/out/stages.json" 2>/dev/null || echo "no stages.json")
+            printf 'en_US\tfailed\t%s\t%s\n' "$((t1 - t0))" "$(printf '%s' "$reason" | tr '\t\r\n' '   ' | cut -c1-300)" > "$status"
+          fi
+          for code in ${LOCALES//,/ }; do
+            [ "$code" = en_US ] && continue
+            if ! [[ "$code" =~ ^[a-z]{2}_[A-Z]{2}$ ]]; then
+              printf '%s\tfailed\t0\tnot a language code\n' "$code" >> "$status"
+              continue
+            fi
+            if [ "$en_ok" != true ]; then
+              printf '%s\tfailed\t0\tthe en_US boot failed\n' "$code" >> "$status"
+              continue
+            fi
+            manifest="$WORK/out/stages-lang-$code.json"
+            sed -e "s#^-Dgtnh.oracle.stageManifest=.*#-Dgtnh.oracle.stageManifest=$manifest#" \
+              -e 's#^-Dgtnh.oracle.stages=.*#-Dgtnh.oracle.stages=lang#' \
+              -e "s#^-Dgtnh.oracle.langExpect=.*#-Dgtnh.oracle.langExpect=$code#" "$WORK/launch.argv.orig" > "$argv"
+            test "$(grep -c -e "^-Dgtnh.oracle.langExpect=$code\$" -e '^-Dgtnh.oracle.stages=lang$' -e "stageManifest=$manifest\$" "$argv")" = 3
+            sed -i "s/^lang:.*/lang:$code/" options.txt
+            # HeadlessNH stops at the main menu if the markers of the start before are still there.
+            rm -f "$WORK"/markers/.*.headlessnh
+            start=$(date +%s)
+            set +e
+            timeout --signal=TERM --kill-after=60 "${LANG_BOOT_MINUTES}m" \
+              xvfb-run -a -s "-screen 0 1280x720x24" \
+              bash -c 'mapfile -t argv < "$2"; env $(grep -v "^\s*#" "$1" | xargs) "${argv[0]}" "${argv[@]:1}"' \
+              _ "$WORK/client/launch.env" "$argv" 2>&1 \
+              | ts '%s' > "$WORK/out/client-lang-$code.log"
+            rc=${PIPESTATUS[0]}
+            set -e
+            secs=$(($(date +%s) - start))
+            if jq -e '.stages | index("lang")' "$manifest" >/dev/null 2>&1; then
+              printf '%s\tok\t%s\t\n' "$code" "$secs" >> "$status"
+            else
+              reason=$(jq -r '.failed.lang // empty' "$manifest" 2>/dev/null || true)
+              if [ -z "$reason" ]; then
+                if [ "$rc" = 124 ]; then reason="stopped after $LANG_BOOT_MINUTES minutes"; else reason="the game stopped first (exit code $rc)"; fi
+              fi
+              printf '%s\tfailed\t%s\t%s\n' "$code" "$secs" "$(printf '%s' "$reason" | tr '\t\r\n' '   ' | cut -c1-300)" >> "$status"
+            fi
+            echo "$code: exit $rc after $secs s"
+            tail -n 5 "$WORK/out/client-lang-$code.log"
+          done
+          cp "$WORK/launch.argv.orig" "$argv"
+          cat "$status"
 
       - name: Set up Node
-        if: always() && steps.stages.outputs.lang == 'true'
+        if: always() && steps.lang.outcome == 'success'
         uses: actions/setup-node@v5
         with:
           node-version: 24
 
-      - name: Compare the lang dumps
-        if: always() && steps.stages.outputs.lang == 'true'
+      - name: Build the lang files
+        id: langfiles
+        if: always() && steps.lang.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The site's names today: the published export, the same build when daily_tag matches its daily-tag.txt.
-          mkdir -p "$WORK/site-export"
-          gh release download game-data -R "$GITHUB_REPOSITORY" -p export.json.gz -p daily-tag.txt -D "$WORK/site-export"
-          echo "Site export: $(cat "$WORK/site-export/daily-tag.txt"), this run: $(cat "$WORK/out/daily-tag.txt")"
-          gzip -dc "$WORK/site-export/export.json.gz" | jq -c '[.. | objects | select(has("kind") and has("displayName"))
-            | select(.kind == "item" or .kind == "fluid")
-            | if .kind == "item" then ["i:" + .registryId + "@" + (.meta | tostring) + (if .nbt then "#" + .nbt else "" end), .displayName]
-              else ["f:" + .id, .displayName] end] | unique | map({(.[0]): .[1]}) | add' > "$WORK/site-names.json"
-          rm -rf "$WORK/site-export"
-          node exporter/scripts/lang-spike-diff.mjs "$WORK/oracle/lang" "$WORK/site-names.json" "$WORK/out/timings.txt" "$WORK/out/lang-diff.md"
-          cat "$WORK/out/lang-diff.md" >> "$GITHUB_STEP_SUMMARY"
+          # en_US names must equal the data export's: this run's, or the published one.
+          names="$WORK/data-names.json"
+          filter='[.. | objects | select(has("kind") and has("displayName") and has("id"))
+            | select((.kind == "item" and has("registryId")) or .kind == "fluid")
+            | if .kind == "item" then [.id + (if .nbt then "#" + .nbt else "" end), .displayName] else ["f:" + .id, .displayName] end]
+            | map({(.[0]): .[1]}) | add'
+          json=$(ls "$WORK"/oracle/records/*.json 2>/dev/null | head -n1 || true)
+          if [ -n "$json" ] && jq -e '.stages | index("data")' "$WORK/out/stages.json" >/dev/null 2>&1; then
+            jq -c "$filter" "$json" > "$names" || rm -f "$names"
+            echo "en_US check against this run's data export."
+          else
+            mkdir -p "$WORK/site-export"
+            if gh release download game-data -R "$GITHUB_REPOSITORY" -p export.json.gz -p daily-tag.txt -D "$WORK/site-export"; then
+              echo "en_US check against the published export of $(cat "$WORK/site-export/daily-tag.txt"); this run: $(cat "$WORK/out/daily-tag.txt")" | tee -a "$GITHUB_STEP_SUMMARY"
+              gzip -dc "$WORK/site-export/export.json.gz" | jq -c "$filter" > "$names" || rm -f "$names"
+            fi
+            rm -rf "$WORK/site-export"
+          fi
+          set -o pipefail
+          node exporter/scripts/lang-build.mjs "$WORK/oracle/lang" "$WORK/out/lang-status.tsv" "$WORK/lang-assets" \
+            "$(cat "$WORK/out/daily-tag.txt")" "$names" | tee "$WORK/lang-build.out"
+          grep '^ok=' "$WORK/lang-build.out" >> "$GITHUB_OUTPUT"
+          cat "$WORK/lang-assets/lang-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          cp "$WORK/lang-assets/lang-report.json" "$WORK/out/"
 
       - name: Check which stages finished
         # From stages.json, which the exporter rewrites as each stage ends: a stage it doesn't list as
@@ -540,11 +600,33 @@ jobs:
           RUN: ${{ steps.stages.outputs.run }}
           COMPLETE: ${{ steps.stages.outputs.complete }}
           EXIT_CODE: ${{ steps.run.outputs.exit_code }}
+          LANG_OK: ${{ steps.langfiles.outputs.ok }}
         run: |
           manifest="$WORK/out/stages.json"
           mkdir -p "$WORK/out"
           rows=() ok=() failures=0 parts=0
+          # The lang stage is done when any language is; each one that failed is listed and counted.
+          if [[ ",$RUN," == *",lang,"* ]]; then
+            while IFS=$'\t' read -r code reason; do
+              [ -n "$code" ] || continue
+              echo "::error title=Lang stage: $code failed::${reason//%/%25}"
+              rows+=("| lang/$code | **failed**, not published | ${reason//|/\\|} |")
+              failures=$((failures + 1))
+            done < <(jq -r '.failed // {} | to_entries[] | "\(.key)\t\(.value)"' "$WORK/out/lang-report.json" 2>/dev/null || true)
+          fi
           for s in ${RUN//,/ }; do
+            if [ "$s" = lang ]; then
+              if [ -n "$LANG_OK" ]; then
+                ok+=(lang)
+                rows+=("| lang | done: ${LANG_OK//,/, } | |")
+                echo "lang=true" >> "$GITHUB_OUTPUT"
+              else
+                rows+=("| lang | **failed**, not published | no language was exported |")
+                failures=$((failures + 1))
+                echo "lang=false" >> "$GITHUB_OUTPUT"
+              fi
+              continue
+            fi
             if jq -e --arg s "$s" '.stages | index($s)' "$manifest" >/dev/null 2>&1; then
               ok+=("$s")
               rows+=("| $s | done | |")
@@ -631,7 +713,7 @@ jobs:
             milestone icons_finished 'GTNH calculation oracle icon export finished'
             milestone books_written 'GTNH books stage wrote'
             milestone structures_written 'GTNH structures stage wrote'
-            milestone lang_written 'GTNH lang stage wrote .*readyAt'
+            milestone lang_written 'GTNH lang stage wrote'
           fi
           start=$(awk '$1=="game_launch"{print $2}' "$out/timings.txt")
           {
@@ -851,10 +933,7 @@ jobs:
           cp -r "$WORK/client/.minecraft/crash-reports" "$out/" 2>/dev/null || true
           cp "$WORK/client/.minecraft/logs/fml-client-latest.log" "$out/" 2>/dev/null || true
           gzip -9 -k "$out/client.log" 2>/dev/null || true
-          gzip -9 "$out/client-coldboot.log" 2>/dev/null || true
-          if [ -d "$WORK/oracle/lang" ]; then
-            tar -C "$WORK/oracle" -czf "$WORK/lang-spike.tar.gz" lang
-          fi
+          for f in "$out"/client-lang-*.log; do [ -f "$f" ] && gzip -9 "$f"; done
           if ls "$WORK"/oracle/records/*.json >/dev/null 2>&1; then
             tar -C "$WORK/oracle" -czf "$out/oracle-records.tar.gz" records
           fi
@@ -934,14 +1013,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload lang spike
+      - name: Upload lang files
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: export-lang-spike
-          path: ${{ env.WORK }}/lang-spike.tar.gz
+          name: export-lang
+          path: ${{ env.WORK }}/lang-assets
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 7
 
       - name: Fail if no export was produced
         # Only when no stage is done (so a single-stage run of a failing stage fails here); otherwise the
