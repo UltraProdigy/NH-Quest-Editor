@@ -88,14 +88,14 @@ export function checkNames(en, names, noise) {
   return { shared, differ };
 }
 
-/** A guide page as compared with en_US's: without its language and the item and fluid names (the lang file has those). */
+/** A guide page as compared with en_US's: without its language and the item and fluid names (the lang file has those). Key order doesn't count (front matter comes from a hash map). */
 export function pageKey(page) {
   const strip = (v) => {
     if (Array.isArray(v)) return v.map(strip);
     if (!v || typeof v !== 'object') return v;
     const ref = typeof v.item === 'string' || typeof v.fluid === 'string' || typeof v.unresolved === 'string';
     const o = {};
-    for (const [k, x] of Object.entries(v)) if (!(ref && k === 'name')) o[k] = strip(x);
+    for (const [k, x] of Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) if (!(ref && k === 'name')) o[k] = strip(x);
     return o;
   };
   const { language, ...rest } = page;

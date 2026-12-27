@@ -127,6 +127,9 @@ test('a guide page key ignores language and ref names only', () => {
   const a = { language: 'en_us', tree: { ref: { item: 'x', name: 'X' }, name: 'Tag' } };
   assert.equal(pageKey(a), pageKey({ ...a, language: 'zh_cn', tree: { ref: { item: 'x', name: '叉' }, name: 'Tag' } }));
   assert.notEqual(pageKey(a), pageKey({ ...a, tree: { ref: { item: 'x', name: 'X' }, name: 'Other' } }));
+  const fm = { frontmatter: { author: 'A', date: 'D', categories: ['Q'] }, tree: [1, 2] };
+  assert.equal(pageKey(fm), pageKey({ tree: [1, 2], frontmatter: { date: 'D', categories: ['Q'], author: 'A' } }));
+  assert.notEqual(pageKey(fm), pageKey({ ...fm, tree: [2, 1] }));
 });
 
 test('books: Thaumonomicon and Lexica texts only where the English book shows one, else the book is left out', () => {
