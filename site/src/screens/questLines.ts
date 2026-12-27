@@ -181,9 +181,12 @@ export class QuestLinesScreen extends Screen {
     this.txCompletion.setColor(col('text_header'));
     this.icoChapter = bg.add(new PanelGeneric(Transform.at(Align.TOP_LEFT, 40, 8, 16, 16), null));
 
+    // Upright, an open tray takes the whole width (the map is closed under it).
+    const up = this.upright();
+    const trayOpen = () => (up ? new Transform(Align.FULL_BOX, [40, 24, 8, 8], -1) : new Transform(Align.LEFT_EDGE, [40, 24, -40 - 150 - 24, 8], -1));
     this.cvFrame = bg.add(
       new CanvasHoverTray(
-        new Transform(Align.FULL_BOX, [40 + 150 + 24, 24, 8, 8]),
+        new Transform(Align.FULL_BOX, [up ? 40 : 40 + 150 + 24, 24, 8, 8]),
         new Transform(Align.FULL_BOX, [40, 24, 8, 8]),
         tex('aux_frame_0'),
       ),
@@ -197,7 +200,7 @@ export class QuestLinesScreen extends Screen {
     this.cvChapterTray = bg.add(
       new CanvasHoverTray(
         new Transform(Align.LEFT_EDGE, [40, 24, -24, 8], -1),
-        new Transform(Align.LEFT_EDGE, [40, 24, -40 - 150 - 24, 8], -1),
+        trayOpen(),
         tex('panel_inner'),
       ),
     );
@@ -231,7 +234,7 @@ export class QuestLinesScreen extends Screen {
     this.cvDescTray = bg.add(
       new CanvasHoverTray(
         new Transform(Align.LEFT_EDGE, [40, 24, -24, 8], -1),
-        new Transform(Align.LEFT_EDGE, [40, 24, -40 - 150 - 24, 8], -1),
+        trayOpen(),
         tex('panel_inner'),
       ),
     );

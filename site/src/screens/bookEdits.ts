@@ -55,8 +55,10 @@ export class BookEditsScreen extends Screen {
     const inner = bg.add(new CanvasEmpty(new Transform(Align.FULL_BOX, [16, 16, 16, 16])));
     inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 0, 0, -16]), '§lEdits').setAlignment(1).setColor(col('text_header')));
     const y = 24;
+    // Upright phones: the pair of buttons shrinks to the width there is.
+    const half = Math.min(152, Math.floor(inner.transform.w() / 2));
     const button = (x: number, text: string, onClick: () => void, active = true) =>
-      inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, x, y, 148, 20), { text, onClick, active }));
+      inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, half < 152 ? (x < 0 ? -half : 2) : x, y, half < 152 ? half - 2 : 148, 20), { text, onClick, active }));
     button(-152, this.busy ? 'Downloading...' : 'Download patches', () => void this.export(), edits.length > 0 && !this.busy);
     if (!edits.length && session.canRestore) button(4, 'Restore', () => void session.restore().then(() => this.host.refresh()));
     else button(4, this.confirm ? '§4Click again to clear' : 'Clear all', () => {
