@@ -1,13 +1,13 @@
-// The third-party licence file: every package in the chunks with its licence text, and the notice of the ported mdx-jsx code.
+// The third-party licence file: every package in the chunks with its licence text, the notice of the ported mdx-jsx code and the translations'.
 // With BUILD_LOG (the build's chunk report) and SITE_DIST, the real build's file is checked against what its chunks hold.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { noticeText, notices, packageDir } from './third-party.ts';
+import { langNotices, noticeText, notices, packageDir } from './third-party.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const pkg = JSON.parse(readFileSync(`${root}/package.json`, 'utf8'));
@@ -35,6 +35,16 @@ test('every dependency and the ported code, each once with its licence', () => {
   assert.match(mdx.text, /Copyright \(c\) 2020 Titus Wormer <tituswormer@gmail\.com>/);
   assert.match(mdx.text, /Permission is hereby granted/);
   assert.equal(all.at(-1), mdx);
+});
+
+test('the translations get a notice only when the build has them', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'third-party-'));
+  assert.deepEqual(langNotices(join(dir, 'index.json')), []);
+  writeFileSync(join(dir, 'index.json'), JSON.stringify({ credit: { name: 'GTNH-Translations', url: 'https://github.com/GTNewHorizons/GTNH-Translations', by: 'its translators on ParaTranz', byUrl: 'https://paratranz.cn', license: 'GPL-3.0', licenseUrl: 'https://www.gnu.org/licenses/gpl-3.0.html' } }));
+  const text = noticeText(langNotices(join(dir, 'index.json')));
+  assert.ok(headed(text, 'GTNH-Translations'));
+  assert.match(text, /GTNH-Translations \(GPL-3\.0\)[\s\S]*paratranz\.cn[\s\S]*gpl-3\.0/);
+  rmSync(dir, { recursive: true });
 });
 
 function fixture(files: Record<string, string>): string {
@@ -73,5 +83,6 @@ test('the built file names every package in the built chunks', { skip: !process.
   assert.ok(names.size > 5, `${names.size} packages`);
   for (const n of names) assert.ok(headed(text, n), n);
   if (ids.includes('src/guide/mdx.ts')) assert.match(text, /Titus Wormer[\s\S]*Permission is hereby granted/);
+  assert.equal(headed(text, 'GTNH-Translations'), existsSync(`${process.env.SITE_DIST}/data/latest/lang/index.json`));
   console.log(`${names.size} packages: ${[...names].sort().join(' ')}`);
 });

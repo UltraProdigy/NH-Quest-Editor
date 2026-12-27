@@ -99,12 +99,23 @@ interface Chunk {
   modules?: Record<string, { renderedLength: number }>;
 }
 
-/** Vite plugin: writes `fileName` next to the built site. */
-export const thirdParty = (root: string, fileName = 'third-party.txt') => ({
+/** The translations' notice, when the build has them (data/latest/lang/index.json, scripts/build-lang.ts). */
+export function langNotices(indexFile: string): Notice[] {
+  if (!existsSync(indexFile)) return [];
+  const { credit: c } = JSON.parse(readFileSync(indexFile, 'utf8')) as { credit: { name: string; url: string; by: string; byUrl: string; license: string; licenseUrl: string } };
+  return [{
+    name: c.name,
+    license: c.license,
+    text: `The translated names and texts, as the game shows them: ${c.url}, by ${c.by} (${c.byUrl}).\nLicence: ${c.licenseUrl}`,
+  }];
+}
+
+/** Vite plugin: writes `fileName` next to the built site; `data` adds notices for the data it ships. */
+export const thirdParty = (root: string, fileName = 'third-party.txt', data: () => Notice[] = () => []) => ({
   name: 'third-party',
   apply: 'build' as const,
   generateBundle(this: { emitFile(f: { type: 'asset'; fileName: string; source: string }): void }, _: unknown, bundle: Record<string, Chunk>) {
     const ids = Object.values(bundle).flatMap((c) => (c.type === 'chunk' && c.modules ? Object.entries(c.modules).filter(([, m]) => m.renderedLength > 0).map(([id]) => id) : []));
-    this.emitFile({ type: 'asset', fileName, source: noticeText(notices(ids, root)) });
+    this.emitFile({ type: 'asset', fileName, source: noticeText([...notices(ids, root), ...data()]) });
   },
 });
