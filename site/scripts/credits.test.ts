@@ -27,7 +27,6 @@ function whole(all: Credit[], sources: Source[], notice?: string) {
   assert.equal(links(all).includes('notice'), notice !== undefined);
   assert.ok(links(all).includes('/third-party.txt'));
   assert.ok(links(all).includes('https://github.com/UltraProdigy/NH-Quest-Editor'));
-  assert.ok(text.includes('Made by UltraProdigy'));
 }
 
 test('the Lexica: Botania, its icons and addons, an addon\'s entry first', () => {

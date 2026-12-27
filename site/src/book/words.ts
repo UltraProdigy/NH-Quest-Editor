@@ -78,7 +78,7 @@ export const closing = (others: string, notice?: string): Credit => ({
     [{ text: `Not affiliated with ${others}Mojang or Microsoft.` }],
     ...(notice ? [[{ text: 'Full notice', link: notice }]] : []),
     [{ text: 'Third-party licenses', link: '/third-party.txt' }],
-    [{ text: 'Made by UltraProdigy:' }, { text: 'source', link: 'https://github.com/UltraProdigy/NH-Quest-Editor' }],
+    [{ text: 'Source', link: 'https://github.com/UltraProdigy/NH-Quest-Editor' }],
   ],
 });
 
