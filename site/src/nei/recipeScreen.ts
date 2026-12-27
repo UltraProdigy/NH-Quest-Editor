@@ -20,7 +20,7 @@ import { Screen } from '../gui/screen.ts';
 import { type Gfx, type Tooltip, type TipLine, type TouchView, keys as heldKeys, SwipePager } from '../gui/core.ts';
 import { texture } from '../gui/assets.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
-import { word } from '../lib/gameWords.ts';
+import { word, hotkey } from '../lib/gameWords.ts';
 import {
   handlerList, recipe as getRecipe, recipesFor, usagesFor, slotItem, slotItems, slotObj, slotAmount, drawNeiItem,
   itemTooltipLines, itemKeyAt, itemName, itemIndexOf, shiftSlot, questTab, extraRecipes, structureTab, type HandlerRecipes, type RecipeNote,
@@ -31,10 +31,11 @@ import type { NeiHandler, NeiRecipe } from './model.ts';
 import { descriptionPlaces } from './gt.ts';
 import {
   Btn, type Rect, inside, nineSlice, guiButton, neiButton, drawMultilineTip, hotkeyLines, LINESPACE,
-  drawSprite, skinButton, recipeTex, OPTION_ICON_COLORS,
+  drawSprite, skinButton, recipeTex, OPTION_ICON_COLORS, ICON_COLORS, FAVORITE_ICON_COLORS,
 } from './draw.ts';
 import { ItemPanelOverlay, addToHistory, bookmarkHotkeys } from './itemPanel.ts';
 import { toggleItem, toggleRecipe, recipeAmount, recipeIdOf, parseRecipeId, isRecipeBookmarked, type RecipeStack } from './bookmarks.ts';
+import { favoriteOf, setFavorite, favoritesFirst, favoritesFirstOn, toggleFavoritesFirst, allFavorites } from './favorites.ts';
 import { neiGui } from '../version.ts';
 import { previewMode } from '../address.ts';
 import { previewHeight, previewGap } from '../previewSize.ts';
@@ -164,9 +165,9 @@ export class RecipeScreen extends Screen {
   private recipes(): number[] {
     const e = this.list[this.type];
     if (!e) return [];
-    if (e.recipes) return e.recipes;
     const h = handlerList()[e.handler];
-    return Array.from({ length: h?.count ?? 0 }, (_, i) => i);
+    const all = e.recipes ?? Array.from({ length: h?.count ?? 0 }, (_, i) => i);
+    return h && favoritesFirstOn() && h.kind !== 'structure' ? favoritesFirst(all, h.id, allFavorites()) : all;
   }
 
   build() {
@@ -619,7 +620,7 @@ export class RecipeScreen extends Screen {
     const o = this.options();
     if (!o) return;
     drawSprite(gfx, o.panel.h < this.ySize ? recipeTex.OPTIONS_TAB_JOINED : recipeTex.OPTIONS_TAB, o.panel.x, o.panel.y, o.panel.w, o.panel.h);
-    skinButton(gfx, o.button, recipeTex.SORT_FAVORITES, true, inside(o.button, mx, my), false, OPTION_ICON_COLORS);
+    skinButton(gfx, o.button, recipeTex.SORT_FAVORITES, true, inside(o.button, mx, my), favoritesFirstOn(), OPTION_ICON_COLORS);
   }
 
   /** recipebg.png as a nine-slice with the window's 5 px border (plus 4 px of transparency). */
@@ -764,34 +765,15 @@ export class RecipeScreen extends Screen {
 
   /**
    * The buttons at a recipe's right edge (RecipeWidget.getDefaultButtons): overlay, favourite and
-   * GTNH's "P". There is no inventory to fill or favourites to keep here, so they are drawn the
-   * way NEI draws them when they do not apply.
+   * GTNH's "P". 2.9: RecipeWidget.layoutButtons, stacked up from 6 px above the recipe's bottom, 2
+   * apart, in another column when they reach the top.
    */
-  private drawRecipeButtons(gfx: Gfx, p: Placed, mx: number, my: number) {
-    if (this.modern) return this.drawRecipeButtons2(gfx, p, mx, my);
-    const x = p.x + 166 - 12;
-    let y = p.y + p.h - 12 - 6;
-    const sprites = texture('nei:textures/nei_sprites.png');
-    const k = sprites ? sprites.width / 256 : 1;
-    for (const icon of [46, 10, -1]) {
-      guiButton(gfx, { x, y, w: 12, h: 12 }, '', Btn.DISABLED);
-      if (icon >= 0 && sprites) {
-        const ix = x + Math.trunc((12 - 9 - 1) / 2), iy = y + Math.trunc((12 - 10) / 2);
-        gfx.image(sprites, icon * k, 76 * k, 9 * k, 10 * k, ix, iy, 9, 10);
-      } else if (icon < 0) {
-        drawString(gfx, 'P', x + 6 - Math.trunc(stringWidth('P') / 2), y + 2, 0xffe0e0e0, true);
-      }
-      y -= 12 + 1;
-    }
-  }
-
-  /**
-   * 2.9: RecipeWidget.layoutButtons, stacked up from 6 px above the recipe's bottom, 2 apart, in
-   * another column when they reach the top. The overlay button is disabled without an inventory;
-   * the favourite button works in game but has nothing to favourite here.
-   */
-  private drawRecipeButtons2(gfx: Gfx, p: Placed, mx: number, my: number) {
+  private recipeButtons(p: Placed): { overlay: Rect; favorite: Rect; extra: Rect } {
     const h = this.handler()!;
+    if (!this.modern) {
+      const x = p.x + 166 - 12, y = p.y + p.h - 12 - 6;
+      return { overlay: { x, y, w: 12, h: 12 }, favorite: { x, y: y - 13, w: 12, h: 12 }, extra: { x, y: y - 26, w: 12, h: 12 } };
+    }
     const c = this.container();
     const w = Math.max(166, h.width ?? 166);
     const space = Math.max(c.w, w) - w - (p.x - c.x);
@@ -809,10 +791,89 @@ export class RecipeScreen extends Screen {
     }
     const left = w + Math.min(2, space - col - 12);
     const [overlay, favorite, extra] = pos.map(([bx, by]) => ({ x: p.x + left + bx, y: p.y + by, w: 12, h: 12 }));
-    skinButton(gfx, overlay, recipeTex.ICON_OVERLAY, false, false);
-    skinButton(gfx, favorite, recipeTex.ICON_FAVORITE, true, inside(favorite, mx, my));
-    skinButton(gfx, extra, null, false, false);
-    drawString(gfx, 'P', extra.x + 6 - Math.trunc(stringWidth('P') / 2), extra.y + 2, 0xffe0e0e0, true);
+    return { overlay, favorite, extra };
+  }
+
+  /** The result a hovered favourite button has picked with the mouse wheel (GuiFavoriteButton.selectedResult). */
+  private favPick: { recipe: number; key: string } | null = null;
+
+  /**
+   * GuiFavoriteButton: the recipe's distinct results, the one the button stands for (the item it is
+   * the favourite of, else the first result, else the one picked with the wheel) and whether it is
+   * that item's favourite. Null when the recipe has no result (the button is hidden).
+   */
+  private favoriteState(recipe: number) {
+    const focus = this.recipeStacks(recipe);
+    if (!focus) return null;
+    const results: { key: string; ps: PlacedSlot }[] = [];
+    for (const r of focus.results) {
+      const key = itemKeyAt(r.stack.item);
+      if (key && !results.some((x) => x.key === key)) results.push({ key, ps: r.ps });
+    }
+    if (!results.length) return null;
+    const rid = recipeIdOf(focus.h, recipe);
+    const fav = favoriteOf(rid);
+    const picked = this.favPick?.recipe === recipe ? results.find((x) => x.key === this.favPick!.key) : undefined;
+    const result = picked ?? results.find((x) => x.key === fav) ?? results[0];
+    return { rid, results, result, favorite: fav !== undefined && result.key === fav };
+  }
+
+  private toggleFavorite(recipe: number) {
+    const st = this.favoriteState(recipe);
+    if (!st) return;
+    setFavorite(st.result.key, st.favorite ? null : st.rid);
+  }
+
+  /** The placed recipe whose favourite button is under the mouse. */
+  private favoriteAt(mx: number, my: number): Placed | null {
+    if (!this.handler() || this.structurePage()) return null;
+    for (const p of this.placed()) if (inside(this.recipeButtons(p).favorite, mx, my)) return p;
+    return null;
+  }
+
+  /**
+   * There is no inventory to fill here, so the overlay button is drawn disabled; the favourite button
+   * works as in game.
+   */
+  private drawRecipeButtons(gfx: Gfx, p: Placed, mx: number, my: number) {
+    const { overlay, favorite, extra } = this.recipeButtons(p);
+    const st = this.favoriteState(p.recipe);
+    const overFav = !!st && inside(favorite, mx, my);
+    if (!overFav && this.favPick?.recipe === p.recipe) this.favPick = null;
+    if (!this.modern) {
+      const sprites = texture('nei:textures/nei_sprites.png');
+      const k = sprites ? sprites.width / 256 : 1;
+      const icon = (r: Rect, u: number) => {
+        if (sprites) gfx.image(sprites, u * k, 76 * k, 9 * k, 10 * k, r.x + Math.trunc((12 - 9 - 1) / 2), r.y + Math.trunc((12 - 10) / 2), 9, 10);
+      };
+      guiButton(gfx, overlay, '', Btn.DISABLED);
+      icon(overlay, 46);
+      if (st) {
+        guiButton(gfx, favorite, '', overFav ? Btn.HOVER : Btn.NORMAL);
+        icon(favorite, st.favorite ? 19 : 10);
+      }
+      guiButton(gfx, extra, '', Btn.DISABLED);
+      drawString(gfx, 'P', extra.x + 6 - Math.trunc(stringWidth('P') / 2), extra.y + 2, 0xffe0e0e0, true);
+    } else {
+      skinButton(gfx, overlay, recipeTex.ICON_OVERLAY, false, false);
+      if (st) skinButton(gfx, favorite, recipeTex.ICON_FAVORITE, true, overFav, false, st.favorite ? FAVORITE_ICON_COLORS : ICON_COLORS);
+      skinButton(gfx, extra, null, false, false);
+      drawString(gfx, 'P', extra.x + 6 - Math.trunc(stringWidth('P') / 2), extra.y + 2, 0xffe0e0e0, true);
+    }
+    // GuiFavoriteButton.drawItemOverlay: the result it stands for, darkened, with a heart on it.
+    if (st && overFav) {
+      const h = this.handler()!;
+      const x = p.x + st.result.ps.x, y = p.y + h.yShift + st.result.ps.y;
+      gfx.fill(x, y, 16, 16, 0x66333333);
+      if (this.modern) {
+        const ic = recipeTex.ICON_FAVORITE;
+        drawSprite(gfx, ic, x + Math.trunc((16 - ic.w) / 2), y + Math.trunc((18 - ic.h) / 2), ic.w, ic.h, st.favorite ? FAVORITE_ICON_COLORS[0] : ICON_COLORS[0]);
+      } else {
+        const sprites = texture('nei:textures/nei_sprites.png');
+        const k = sprites ? sprites.width / 256 : 1;
+        if (sprites) gfx.image(sprites, (st.favorite ? 19 : 10) * k, 76 * k, 9 * k, 10 * k, x + Math.trunc((16 - 9) / 2), y + Math.trunc((18 - 10) / 2), 9, 10);
+      }
+    }
   }
 
   private drawCatalysts(gfx: Gfx, mx: number, my: number) {
@@ -852,6 +913,16 @@ export class RecipeScreen extends Screen {
       return true;
     }
     if (b === 0) {
+      const fav = this.favoriteAt(mx, my);
+      if (fav) return this.toggleFavorite(fav.recipe), true;
+      const opts = this.options();
+      if (opts && inside(opts.button, mx, my)) {
+        toggleFavoritesFirst();
+        this.page = 0;
+        this.paginate();
+        this.host.notify(this);
+        return true;
+      }
       for (const { i, r } of this.tabs()) if (inside(r, mx, my)) return this.setType(i), true;
       const arrows = this.tabArrows();
       if (arrows) {
@@ -905,6 +976,16 @@ export class RecipeScreen extends Screen {
   scroll(mx: number, my: number, d: number) {
     if (this.overlay.scroll(mx, my, d)) return true;
     if (this.structurePage()?.scroll(mx, my, d)) return true;
+    // GuiFavoriteButton.mouseScrolled: the wheel over the heart picks which result it stands for.
+    const fav = this.favoriteAt(mx, my);
+    if (fav) {
+      const st = this.favoriteState(fav.recipe);
+      if (st && st.results.length > 1) {
+        const i = st.results.indexOf(st.result);
+        this.favPick = { recipe: fav.recipe, key: st.results[(i + (d > 0 ? 1 : -1) + st.results.length) % st.results.length].key };
+      }
+      return true;
+    }
     // Shift + scroll over a cycling stack shows its next or previous item (RecipeWidget.onMouseWheel).
     if (heldKeys.shift) {
       const hit = this.hovered(mx, my);
@@ -1043,7 +1124,14 @@ export class RecipeScreen extends Screen {
     }
     if (inside(this.searchButton(), mx, my)) return ['Recipe search' + LINESPACE, '§7Only in game'];
     const opts = this.options();
-    if (opts && inside(opts.button, mx, my)) return ['Show favorite recipes first (disabled)'];
+    if (opts && inside(opts.button, mx, my)) return [word(favoritesFirstOn() ? 'nei.recipe.sort.favorites.enabled' : 'nei.recipe.sort.favorites.disabled')];
+    const fp = this.favoriteAt(mx, my);
+    const fs = fp && this.favoriteState(fp.recipe);
+    if (fs) {
+      const lines = [word('nei.recipe.favorite')];
+      if (fs.results.length > 1) lines.push(`§6${hotkey('Scroll')}§8 - §7${word('nei.recipe.favorite.change_result_index')}`);
+      return lines;
+    }
     return null;
   }
 

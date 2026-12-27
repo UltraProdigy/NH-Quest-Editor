@@ -171,6 +171,7 @@ export const recipeTex = {
 /** ButtonSkin foregrounds (ColorUtils' defaults): normal, hover, active, disabled. */
 export const ICON_COLORS = [0xffffffff, 0xffffffa0, 0xffffffa0, 0xff808080] as const;
 export const OPTION_ICON_COLORS = [0xffffffff, 0xffffffa0, 0xff2e2e2e, 0xff808080] as const;
+export const FAVORITE_ICON_COLORS = [0xff75c775, 0xff9ed89e, 0xff9ed89e, 0xff3a633a] as const;
 
 /** ButtonSkin.draw with UIWidgetTexture.BUTTON: the background, then the icon centred and tinted. */
 export function skinButton(
