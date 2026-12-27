@@ -33,6 +33,7 @@ import { lookUp, recipesOf } from './recipeData.ts';
 import { cycles, drawRecipeBox, inRecipe, stackTip, type Over } from './recipeBox.ts';
 import { drawScene, onScene, sceneBounds, sceneMouseDown, sceneNoteAt, sceneScroll, sceneTouch, whenScenesChange } from './sceneHost.ts';
 import { guide, guideUrl, itemPage, itemsReady, loadGuide, loadGuideItems, loadPage, neiKey, neiName, questPage, type Guide } from './data.ts';
+import { notHere } from '../version.ts';
 
 describers.set('guide', async () => {
   const [data, g] = await Promise.all([loadEditData('guide'), loadGuide()]);
@@ -1029,7 +1030,7 @@ export class GuideScreen extends Screen {
       return stackTip(o.stack, hint);
     }
     const i = o.item && itemsReady ? itemIndexOf(neiKey(o.item)) : undefined;
-    if (i === undefined) return [...tip, ...hint];
+    if (i === undefined) return [...tip, ...(o.item && itemsReady ? notHere() : []), ...hint];
     this.neiTip = true;
     const lines = itemTooltipLines(i);
     lines.splice(1, 0, ...hint, ...hotkeyLines(false, bookmarkHotkeys()));

@@ -7,7 +7,7 @@ import { Screen } from '../gui/screen.ts';
 import { contains, keys, mouseButtons, pointer, Rect, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
 import { PanelTextField } from '../gui/textfield.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
-import { dataUrl } from '../gui/assets.ts';
+import { bookUrl } from '../gui/assets.ts';
 import { invalidate } from '../gui/frame.ts';
 import { itemLookup } from '../gui/widgets.ts';
 import { drawMultilineTip } from '../nei/draw.ts';
@@ -255,7 +255,7 @@ export class LexicaScreen extends Screen {
     });
     return [row(null, START), ...book.categories.map((c, i) => row(i, c.name)), ...(this.canEdit ? [kit().editsRow(this, 'lexica')] : []), creditsRow(this, this.credits)];
   }
-  private credits = () => withTranslation(creditsOf(this.book, this.place.entry, new URL(dataUrl('books/lexica/NOTICE.txt'), location.href).href), 'lexica');
+  private credits = () => withTranslation(creditsOf(this.book, this.place.entry, new URL(bookUrl('lexica/NOTICE.txt'), location.href).href), 'lexica');
 
   // ---------------------------------------------------------------- building
 

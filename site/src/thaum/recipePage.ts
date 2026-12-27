@@ -16,6 +16,7 @@ import { KINDS, recipesOf, type Page, type PageRecipe, type RawRecipe } from './
 import { recipeBlock } from './recipeDraw.ts';
 import { compound, compoundSize, flourish, RED, type Cell, type Drawn, type Look } from './sketch.ts';
 import { whatOf } from './stacks.ts';
+import { isSnapshot, switchVersion, versionLabel } from '../version.ts';
 
 /** Loads what a page shown needs; changes when it has more to show than when it was laid out. */
 export const knownOf = (p: Page | null) => (p ? recipesOf(p) : []).map((r) => {
@@ -64,7 +65,9 @@ function recipes(page: Page, list: PageRecipe[], env: PageEnv): Block[] {
       retryRecipes();
       env.refresh();
     }), gap(6)] : []),
-    ...(found.includes('old') ? [
+    ...(found.includes('old') ? isSnapshot() ? [
+      text(`${which} isn't in ${versionLabel()}'s NEI.`, env), button('Open in latest', env, () => switchVersion('latest')), gap(6),
+    ] : [
       text(`${which} can't be shown: the site's data has changed since it was loaded.`, env), button('Reload the site', env, () => void reloadSite()), gap(6),
     ] : []),
     ...(list.length ? [] : [text('No recipe here', env, INK.dim, true)]),

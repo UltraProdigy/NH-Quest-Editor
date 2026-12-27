@@ -3,7 +3,6 @@
 
 import type { Gfx } from '../gui/core.ts';
 import { animating, invalidate } from '../gui/frame.ts';
-import { isSnapshot } from '../version.ts';
 import { structureUrl, type StructureEntry } from '../neiStructures.ts';
 import { rotation, type Vec3 } from '../guide/scenes.ts';
 import { Gl } from './gl.ts';
@@ -24,7 +23,6 @@ const withGpu = new Set<State>();
 let clock = 0;
 
 async function load(op: SpinOp, gl: Gl): Promise<Scene> {
-  if (isSnapshot()) throw new Error('saved versions have no 3D data');
   const scene = await Scene.load(structureUrl, op.entry.id, gl.maxTexture);
   if (!scene) throw new Error(`no structure ${op.entry.id}`);
   scene.select(0, null);

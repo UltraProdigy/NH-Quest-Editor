@@ -6,7 +6,7 @@ import { registerThemes, setTheme, setShowDependencyArrows, type ThemeJson } fro
 import { loadItems } from './gui/items.ts';
 import { fetchJson, resourceUrl, dataUrl } from './gui/assets.ts';
 import { boundLexica, boundPages, boundResearch, sameInLexica, withReader } from './guideEntry.ts';
-import { loadVersions, isSnapshot, canChange, versionLabel, version } from './version.ts';
+import { loadVersions, isSnapshot, canChange, versionLabel, version, switchVersion } from './version.ts';
 import { textLinks, itemLookup } from './gui/widgets.ts';
 import { PopItemList, PopMessage } from './gui/popup.ts';
 import { openLookup, RecipeScreen, type RecipeMode } from './nei/recipeScreen.ts';
@@ -173,8 +173,18 @@ async function start() {
   // NEI: left click on an item shows its recipes, right click its uses.
   nbtFluidOf.get = questNbtFluid;
   nbtSpeciesOf.get = questNbtSpecies;
+  // A book's item that the version shown doesn't have: offer it in the latest, which the books are of.
+  const absent = async (key: string) => isSnapshot() && (await loadNei()) && itemIndexOf(key) === undefined;
+  const notInVersion = (s: Screen, key: string, mode: RecipeMode) =>
+    s.openPopup(new PopMessage(`Not in ${versionLabel()}`, () => s.closePopup(), {
+      text: 'Open in latest', onClick: () => switchVersion('latest', `#/${mode}/${encodeURIComponent(key)}`),
+    }));
   itemLookup.open = (key, mode, start) => {
-    if (host.screen) void openLookup(host.screen, key, mode, start);
+    const from = host.screen;
+    if (!from) return;
+    void openLookup(from, key, mode, start).then(async (shown) => {
+      if (!shown && host.screen === from && !from.popup && (await absent(key))) notInVersion(from, key, mode);
+    });
   };
   // NEI's A key over quest items: bookmarks show in NEI's panel (E, or any recipe window).
   itemLookup.bookmark = (key, withCount) => {
@@ -301,7 +311,8 @@ async function start() {
     (key && shownBooks().includes('thaumonomicon') ? { title: 'Also in the Thaumonomicon', open: (from) => openResearch(from, key, 0) } : null);
 
   if (!previewMode) {
-    const links = new NeiBooks(() => host.screen, (id) => shownBooks().includes(id as BookId), (id, ...to) => (id === 'lexica' ? openEntry : openResearch)(...to));
+    // A saved version's NEI numbers its recipes otherwise than the books' lists do.
+    const links = new NeiBooks(() => host.screen, (id) => !isSnapshot() && shownBooks().includes(id as BookId), (id, ...to) => (id === 'lexica' ? openEntry : openResearch)(...to));
     host.overlay = overlays([new NeiOptions(host), links]);
     installTabBar(host);
   }
@@ -333,7 +344,12 @@ async function start() {
     const cur = host.screen;
     if (cur instanceof RecipeScreen && normRoute(cur.route()) === currentRoute()) return true;
     const recipe = recipeOfPage(page);
-    return openLookup(map(), item, mode, recipe !== undefined ? { handler, recipe } : { handler, page: Number(page) || undefined }, false);
+    if (await openLookup(map(), item, mode, recipe !== undefined ? { handler, recipe } : { handler, page: Number(page) || undefined }, false)) return true;
+    if (!(await absent(item))) return false;
+    const lines = map();
+    host.show(lines, false);
+    notInVersion(lines, item, mode);
+    return true;
   };
   /** Why the quest map shows instead of the page asked for. */
   let sorry = '';

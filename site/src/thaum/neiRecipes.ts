@@ -1,6 +1,6 @@
 // Loads the NEI recipes that pages show. nei/data.ts's recipe() doesn't say when a file fails, and a page has to.
 
-import { dataUrl, fetchJson } from '../gui/assets.ts';
+import { bookUrl, dataUrl, fetchJson } from '../gui/assets.ts';
 import { invalidate } from '../gui/frame.ts';
 import { itemsReady } from '../itemKeys.ts';
 import { handlerList, itemKeyAt, oreMembers } from '../nei/data.ts';
@@ -52,8 +52,8 @@ export function neiRecipe([id, n, , sum]: Readonly<NeiPlace>, ask = false): Foun
 
 /** Loads the site anew. What the browser keeps for some minutes is asked for first, or it could be the same old mix. */
 export async function reloadSite() {
-  const names = ['books/thaumonomicon/index.json', 'nei/items.json', 'nei/handlers.json', ...[...files.keys()].map((n) => `nei/recipes/${n}.json`)];
-  await Promise.allSettled(names.map((name) => fetch(dataUrl(name), { cache: 'no-cache' }).then((r) => r.arrayBuffer())));
+  const urls = [bookUrl('thaumonomicon/index.json'), ...['nei/items.json', 'nei/handlers.json', ...[...files.keys()].map((n) => `nei/recipes/${n}.json`)].map(dataUrl)];
+  await Promise.allSettled(urls.map((url) => fetch(url, { cache: 'no-cache' }).then((r) => r.arrayBuffer())));
   location.reload();
 }
 

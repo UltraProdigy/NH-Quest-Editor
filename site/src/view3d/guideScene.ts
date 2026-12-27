@@ -6,7 +6,6 @@ import { pointer, type Gfx, type TouchView } from '../gui/core.ts';
 import { touchInput } from '../gui/screen.ts';
 import { animating, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
-import { isSnapshot } from '../version.ts';
 import { structureUrl } from '../neiStructures.ts';
 import type { GuideNode } from '../guide/model.ts';
 import { scenePlaceholder } from '../guide/sceneHost.ts';
@@ -88,7 +87,6 @@ const sameItem = (a: string, b: string) => a.toLowerCase().replace(/@0$/, '') ==
 const at = (p: readonly number[]) => `${p[0]},${p[1]},${p[2]}`;
 
 async function load(plan: Plan, gl: Gl): Promise<Scene> {
-  if (isSnapshot()) throw new Error('saved versions have no 3D data');
   const index = await loadIndex(structureUrl);
   let scene: Scene | null;
   if (plan.lib) {

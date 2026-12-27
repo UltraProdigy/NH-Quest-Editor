@@ -14,7 +14,7 @@ import { isPhone, type MenuRow } from '../phoneMenu.ts';
 import { offerCredits, creditsRow } from '../book/credits.ts';
 import { addMessage, Paint, Press, tipScale, trim } from '../book/parts.ts';
 import { plainName } from '../book/words.ts';
-import { dataUrl } from '../gui/assets.ts';
+import { bookUrl } from '../gui/assets.ts';
 import { BookScreen } from './book.ts';
 import { EssentiaScreen } from './essentia.ts';
 import { drawPicture } from '../book/draw.ts';
@@ -352,7 +352,7 @@ export class ThaumScreen extends Screen {
   }
   /** Those of an open entry first. */
   credits(entry: Entry | null = null) {
-    return withTranslation(creditsOf(this.book, entry, new URL(dataUrl('books/thaumonomicon/NOTICE.txt'), location.href).href), 'thaum');
+    return withTranslation(creditsOf(this.book, entry, new URL(bookUrl('thaumonomicon/NOTICE.txt'), location.href).href), 'thaum');
   }
   tabRows(): MenuRow[] {
     return (this.book?.tabs ?? []).map((t, i) => ({

@@ -1,6 +1,6 @@
 // Where each text of a book can be changed upstream: books/<book>/edit.json, written by dev builds only and loaded in edit mode.
 
-import { dataUrl } from '../gui/assets.ts';
+import { bookUrl } from '../gui/assets.ts';
 import type { EditBook } from './bookStore.ts';
 import { canEditBook } from './mode.ts';
 
@@ -22,7 +22,7 @@ export function loadEditData<B extends EditBook>(book: B): Promise<EditData[B] |
   if (!canEditBook(book)) return Promise.resolve(null);
   let p = loaded.get(book);
   if (!p) {
-    p = fetch(dataUrl(`books/${book}/edit.json`)).then((r) => (r.ok ? r.json() : null)).then((d) => (d?.v === 1 ? d : null));
+    p = fetch(bookUrl(`${book}/edit.json`)).then((r) => (r.ok ? r.json() : null)).then((d) => (d?.v === 1 ? d : null));
     p.then((d) => d ?? loaded.delete(book), () => loaded.delete(book));
     loaded.set(book, p);
   }

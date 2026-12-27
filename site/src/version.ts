@@ -76,6 +76,8 @@ export const versionAssets = (domain: string) => assetDomains.has(domain);
 export const neiGui = () => version.list.find((v) => v.id === version.id)?.neiGui ?? 1;
 export const labelOf = (id: string) => version.list.find((v) => v.id === id)?.label ?? id;
 export const versionLabel = () => labelOf(version.id);
+/** Under the name of a book's item that the version shown doesn't have. */
+export const notHere = (): string[] => (isSnapshot() ? [`§7Not in ${versionLabel()}`] : []);
 /** "?v=<id>" for a snapshot, "" for latest: for links that should open the same version. */
 export const versionQuery = () => (isSnapshot() ? `?v=${encodeURIComponent(version.id)}` : '');
 

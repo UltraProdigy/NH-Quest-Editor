@@ -21,6 +21,8 @@ export function resourceUrl(loc: string): string {
 export const siteUrl = (path: string) => `${BASE}${path.replace(/^\//, '')}`;
 /** A file of the shown version's data (data/latest/, data/v/<id>/ or its R2 copy). */
 export const dataUrl = (path: string) => dataUrlOf(version.id, path);
+/** A file of the books (data/latest/books/), whatever version is shown: books aren't kept per version. */
+export const bookUrl = (path: string) => dataUrlOf('latest', `books/${path}`);
 
 // Files from data.gtnh.app are drawn into canvases whose pixels get read (item lighting), so they need CORS.
 const crossOrigin = (img: HTMLImageElement, url: string) => {

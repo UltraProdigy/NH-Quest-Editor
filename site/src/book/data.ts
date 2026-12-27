@@ -1,11 +1,11 @@
-// Loads a book (data/latest/books/<name>/): its index when the tab opens, an entry's pages with the entry.
+// Loads a book (data/latest/books/<name>/, in every version): its index when the tab opens, an entry's pages with the entry.
 
-import { dataUrl, fetchJson } from '../gui/assets.ts';
+import { bookUrl, fetchJson } from '../gui/assets.ts';
 import { language, translations } from '../language.ts';
 
 /** A book's files, with the shown language's texts (`part` of the translations). What failed to load is asked for again next time. */
 export function bookFiles<B>(name: string, part: 'thaum' | 'lexica', read: (index: unknown) => B) {
-  const url = (path: string) => dataUrl(`books/${name}/${path}`);
+  const url = (path: string) => bookUrl(`${name}/${path}`);
   const translated = () => !!language.code && language.parts.includes(part);
   let loading: Promise<B> | null = null;
   const chunks = new Map<string, Promise<unknown>>();

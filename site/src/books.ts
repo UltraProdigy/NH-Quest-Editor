@@ -1,6 +1,6 @@
 // The site's tabs (the questbook, NEI and the books): which ones there are, and going from one to
-// another. A tab is listed once it has a reader (installBooks) and the version shown ships its data,
-// so one without data shows nowhere.
+// another. A tab is listed once it has a reader (installBooks) and the latest version ships its data:
+// every version shows the latest books, so one without data shows nowhere.
 
 import type { Screen } from './gui/screen.ts';
 import { ROUTES, type BookId, type RouteTable } from './routes.ts';
@@ -27,8 +27,8 @@ type Reader = (from: Screen) => void;
 const readers: Partial<Record<BookId, Reader>> = {};
 export const installBooks = (r: Partial<Record<BookId, Reader>>) => void Object.assign(readers, r);
 
-/** The tabs the version shown has data and a reader for. */
-export const shownBooks = () => barTabs(version.list.find((v) => v.id === version.id)?.books, (id) => !!readers[id]);
+/** The tabs that have a reader and, for a book, the latest version's data. */
+export const shownBooks = () => barTabs(version.list.find((v) => v.id === 'latest')?.books, (id) => !!readers[id]);
 
 export const tabMemory = new TabMemory();
 

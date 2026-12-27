@@ -1,13 +1,13 @@
 // Loads the guide (data/latest/books/guide/): its index when the tab opens, pages as they are read.
 
-import { dataUrl, fetchJson } from '../gui/assets.ts';
+import { bookUrl, fetchJson } from '../gui/assets.ts';
 import { navTree, type GuideIndex, type GuideLink, type GuidePage, type NavTree } from './model.ts';
 import { ItemPages, questPages, targetOf } from './lookup.ts';
 import { language, translations } from '../language.ts';
 
 export { titleOf } from './model.ts';
 export { itemsReady, loadItemKeys as loadGuideItems, neiKey, neiName } from '../itemKeys.ts';
-export const guideUrl = (path: string) => dataUrl(`books/guide/${path}`);
+export const guideUrl = (path: string) => bookUrl(`guide/${path}`);
 
 export interface Guide extends NavTree {
   index: GuideIndex;

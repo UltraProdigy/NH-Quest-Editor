@@ -2,7 +2,7 @@
 // icons and the entries'. Where a picture is missing the same things stand there in plain colours.
 
 import type { Gfx } from '../gui/core.ts';
-import { dataUrl } from '../gui/assets.ts';
+import { bookUrl } from '../gui/assets.ts';
 import { itemsReady, neiName } from '../itemKeys.ts';
 import { art, drawKept, drawSquare } from '../book/art.ts';
 import { drawArrow, drawAsNei, drawEntryItem, drawPicture, hsl } from '../book/draw.ts';
@@ -31,7 +31,7 @@ export const KIND_COLOR = { elven: dark(0x00aa00), relic: dark(0xaa00aa) };
 
 // ---------------------------------------------------------------- the pictures
 
-const urlOf = (file: string | undefined) => (file ? dataUrl(`books/lexica/${file}`) : undefined);
+const urlOf = (file: string | undefined) => (file ? bookUrl(`lexica/${file}`) : undefined);
 /** A file of the book's data; undefined while it loads, null when there is none. */
 export const picture = (file: string | undefined) => art(urlOf(file));
 /** One of the pictures the book itself is made of. */
