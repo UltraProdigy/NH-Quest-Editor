@@ -16,6 +16,9 @@ import { addMessage, Paint, Press, tipScale, trim } from '../book/parts.ts';
 import { plainName } from '../book/words.ts';
 import { dataUrl } from '../gui/assets.ts';
 import { BookScreen } from './book.ts';
+import { EssentiaScreen } from './essentia.ts';
+import { drawPicture } from '../book/draw.ts';
+import type { Picture } from '../book/pictures.ts';
 import { canEditBook, kit } from '../edit/mode.ts';
 import { loadEditData } from '../edit/editData.ts';
 import { creditsOf } from './credits.ts';
@@ -29,6 +32,9 @@ import {
 import { SMALL, WIDE } from './tome.ts';
 
 const ROW = 14;
+const ESSENTIA = 'Essentia Sources';
+/** A drop of essentia. */
+const DROP: Picture = ['...#...', '..#.#..', '.#...#.', '#.....#', '#.....#', '.#...#.', '..###..'];
 /** What the tabs leave free at the foot of the frame, for the credits' mark. */
 const UNDER_TABS = 10;
 /** Threads of gold and silver. */
@@ -210,6 +216,8 @@ export class ThaumScreen extends Screen {
   private entry: Entry | null = null;
   /** The page the address names, until the book opens at it. */
   private wanted: number | null = null;
+  /** The aspect of essentia sources the address names ('' for none), until they open. */
+  private essentia: string | null = null;
   /** Set to bring the entry to the middle when the map is next built. */
   private find = false;
   /** Touch: the entry whose box the last tap opened. */
@@ -259,14 +267,16 @@ export class ThaumScreen extends Screen {
     this.tab = place.tab;
     this.entry = place.entry;
     this.wanted = place.entry?.pages ? place.page : null;
+    this.essentia = this.args[0] === 'essentia' ? (this.args[1] ?? '') : null;
     this.find = !!this.entry;
     void loadItemKeys().then(invalidate);
   }
 
   /** The book over this map, once, when the address names an entry with pages; Back goes to `parent`. */
-  opened(parent: Screen = this): BookScreen | null {
-    const { book, entry, wanted } = this;
-    this.wanted = null;
+  opened(parent: Screen = this): BookScreen | EssentiaScreen | null {
+    const { book, entry, wanted, essentia } = this;
+    this.wanted = this.essentia = null;
+    if (book && essentia !== null) return new EssentiaScreen(parent, this, book, essentia);
     return book && entry && wanted !== null ? new BookScreen(parent, this, book, entry, wanted) : null;
   }
 
@@ -387,14 +397,26 @@ export class ThaumScreen extends Screen {
 
     // ---- the header
     const clear = phone ? 10 : 18;
-    const fieldW = low ? box.rw - side * 2 - 8 : Math.round(Math.min(150, box.rw * 0.38));
-    const fieldX = low ? box.rx + side + 4 : box.rx + box.rw - fieldW - clear;
-    const field = new Rect(fieldX, low ? box.ry + bar - 2 : box.ry + Math.floor((bar - 16) / 2), fieldW, 16);
+    // Essentia sources on the left, as wide as the search field on the right; under the name, it takes what it needs.
+    const fieldY = low ? box.ry + bar - 2 : box.ry + Math.floor((bar - 16) / 2);
+    const sourcesW = low ? stringWidth(ESSENTIA) + 24 : Math.round(Math.min(150, box.rw * 0.38));
+    const sources = new Rect(low ? box.rx + side + 4 : box.rx + clear, fieldY, sourcesW, 16);
+    const fieldW = low ? box.rw - side * 2 - 12 - sourcesW : sourcesW;
+    const fieldX = low ? sources.rx + sourcesW + 4 : box.rx + box.rw - fieldW - clear;
+    const field = new Rect(fieldX, fieldY, fieldW, 16);
+    const words = trim(ESSENTIA, sourcesW - 22);
+    this.root.add(new Press(phone ? new Rect(sources.rx, fieldY - 3, sourcesW, 22) : sources, (gfx, mx, my) => {
+      const over = contains(sources, mx, my);
+      drawSlip(gfx, sources.rx, sources.ry, sourcesW, 16, over);
+      const tx = sources.rx + Math.floor((sourcesW - stringWidth(words) - 14) / 2);
+      drawPicture(gfx, DROP, tx + 2, sources.ry + 4, 7, over ? INK.lit : INK.link);
+      drawString(gfx, words, tx + 14, sources.ry + 4, over ? INK.lit : INK.link);
+    }, () => this.host.show(new EssentiaScreen(this, this, book))));
     this.field.transform = field;
     const lit = () => this.field.focused;
     // A finger that misses the field by a little still reaches it.
     this.root.add(new Press(phone ? new Rect(fieldX, field.ry - 3, fieldW, 22) : field, (gfx) => drawSlip(gfx, field.rx, field.ry, field.rw, field.rh, lit()), () => this.field.focus()));
-    const room = { x: box.rx + clear, w: box.rw - clear * 2 - (low ? 0 : fieldW + 4) };
+    const room = { x: box.rx + clear + (low ? 0 : sourcesW + 4), w: box.rw - clear * 2 - (low ? 0 : (fieldW + 4) * 2) };
     if (phone) {
       const step = (x: number, right: boolean) => {
         const r = new Rect(x, box.ry + 2, 24, 24);
