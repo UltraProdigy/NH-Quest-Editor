@@ -573,7 +573,7 @@ export class RecipeScreen extends Screen {
     };
     const h = this.handler();
     if (h) label(this.structurePage()?.title() ?? h.name.trim(), ta, this.list.length > 1);
-    label(`Page ${this.page + 1}/${Math.max(1, this.pages.length)}`, pa, false);
+    label(word('nei.recipe.page', this.page + 1, Math.max(1, this.pages.length)), pa, false);
     const icons = [recipeTex.ICON_PREV, recipeTex.ICON_NEXT];
     const types = this.list.length > 1, paged = this.pages.length > 1;
     for (const [i, b] of this.typeButtons().entries()) skinButton(gfx, b, icons[i], types, inside(b, mx, my));
@@ -621,7 +621,7 @@ export class RecipeScreen extends Screen {
       const k = sprites.width / 256;
       gfx.image(sprites, 0, 76 * k, 10 * k, 10 * k, sb.x + 1, sb.y + 1, 10, 10);
     }
-    const pageText = `Page ${this.page + 1}/${Math.max(1, this.pages.length)}`;
+    const pageText = word('nei.recipe.page', this.page + 1, Math.max(1, this.pages.length));
     drawString(gfx, pageText, this.gl + X_SIZE / 2 - Math.trunc(stringWidth(pageText) / 2), pa.y + textMiddle, 0xffffffff, true);
 
     for (const [i, b] of this.typeButtons().entries()) guiButton(gfx, b, i ? '>' : '<', inside(b, mx, my) ? Btn.HOVER : Btn.NORMAL);

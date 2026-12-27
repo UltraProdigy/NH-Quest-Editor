@@ -18,6 +18,7 @@ export const GAME_WORDS = {
   'nei.recipe.badge.chance.consume': 'Consume Chance: %s',
   'nei.recipe.badge.chance.output': 'Output Chance: %s',
   'nei.recipe.badge.nc.tooltip': 'Does not get consumed in the process',
+  'nei.recipe.page': 'Page %s/%s',
   'nei.recipe.shaped': 'Shaped Crafting',
   'nei.recipe.shapeless': 'Shapeless Crafting',
   'nei.recipe.furnace': 'Smelting',
