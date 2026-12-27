@@ -43,7 +43,7 @@ test('the translations get a notice only when the build has them', () => {
   writeFileSync(join(dir, 'index.json'), JSON.stringify({ credit: { name: 'GTNH-Translations', url: 'https://github.com/GTNewHorizons/GTNH-Translations', by: 'its translators on ParaTranz', byUrl: 'https://paratranz.cn', license: 'GPL-3.0', licenseUrl: 'https://www.gnu.org/licenses/gpl-3.0.html' } }));
   const text = noticeText(langNotices(join(dir, 'index.json')));
   assert.ok(headed(text, 'GTNH-Translations'));
-  assert.match(text, /GTNH-Translations \(GPL-3\.0\)[\s\S]*paratranz\.cn[\s\S]*gpl-3\.0/);
+  assert.match(text, /GTNH-Translations \(GPL-3\.0\)[\s\S]*paratranz\.cn[\s\S]*GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007[\s\S]*END OF TERMS AND CONDITIONS/);
   rmSync(dir, { recursive: true });
 });
 
@@ -84,5 +84,6 @@ test('the built file names every package in the built chunks', { skip: !process.
   for (const n of names) assert.ok(headed(text, n), n);
   if (ids.includes('src/guide/mdx.ts')) assert.match(text, /Titus Wormer[\s\S]*Permission is hereby granted/);
   assert.equal(headed(text, 'GTNH-Translations'), existsSync(`${process.env.SITE_DIST}/data/latest/lang/index.json`));
+  assert.equal(/GNU GENERAL PUBLIC LICENSE\s+Version 3/.test(text), headed(text, 'GTNH-Translations'));
   console.log(`${names.size} packages: ${[...names].sort().join(' ')}`);
 });

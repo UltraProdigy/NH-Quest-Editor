@@ -2,6 +2,7 @@
 // for both. Loaded when its tab is first opened (main.ts).
 
 import { isLexica, otherBook } from '../books.ts';
+import { withTranslation } from '../language.ts';
 import { Screen } from '../gui/screen.ts';
 import { contains, keys, mouseButtons, pointer, Rect, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
 import { PanelTextField } from '../gui/textfield.ts';
@@ -254,7 +255,7 @@ export class LexicaScreen extends Screen {
     });
     return [row(null, START), ...book.categories.map((c, i) => row(i, c.name)), ...(this.canEdit ? [kit().editsRow(this, 'lexica')] : []), creditsRow(this, this.credits)];
   }
-  private credits = () => creditsOf(this.book, this.place.entry, new URL(dataUrl('books/lexica/NOTICE.txt'), location.href).href);
+  private credits = () => withTranslation(creditsOf(this.book, this.place.entry, new URL(dataUrl('books/lexica/NOTICE.txt'), location.href).href), 'lexica');
 
   // ---------------------------------------------------------------- building
 

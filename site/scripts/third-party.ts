@@ -106,7 +106,9 @@ export function langNotices(indexFile: string): Notice[] {
   return [{
     name: c.name,
     license: c.license,
-    text: `The translated names and texts, as the game shows them: ${c.url}, by ${c.by} (${c.byUrl}).\nLicence: ${c.licenseUrl}`,
+    text: `The translated names and texts, as the game shows them: ${c.url}, by ${c.by} (${c.byUrl}).\n\n${
+      c.license === 'GPL-3.0' ? readFileSync(new URL('gpl-3.0.txt', import.meta.url), 'utf8').trimEnd() : `Licence: ${c.licenseUrl}`
+    }`,
   }];
 }
 

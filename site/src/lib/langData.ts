@@ -62,6 +62,6 @@ export function overlayPages<T extends Record<string, unknown>>(entries: T, patc
 
 /** Whose the translated text is: for the credits wherever it is shown. */
 export const langCredit = (c: LangCredit): Credit => ({
-  title: 'Translations',
-  lines: [[{ text: c.name, link: c.url }, { text: `by ${c.by}:` }, { text: c.license, link: c.licenseUrl }]],
+  title: 'Translation',
+  lines: [[{ text: c.name, link: c.url }, { text: c.license, link: c.licenseUrl }]],
 });

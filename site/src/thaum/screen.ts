@@ -2,6 +2,7 @@
 // tab is first opened (main.ts).
 
 import { Screen } from '../gui/screen.ts';
+import { withTranslation } from '../language.ts';
 import { BasePanel, CanvasEmpty, Rect, contains, pointer, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
 import { CanvasScrolling, FloatIO } from '../gui/widgets.ts';
 import { PanelTextField } from '../gui/textfield.ts';
@@ -334,7 +335,7 @@ export class ThaumScreen extends Screen {
   }
   /** Those of an open entry first. */
   credits(entry: Entry | null = null) {
-    return creditsOf(this.book, entry, new URL(dataUrl('books/thaumonomicon/NOTICE.txt'), location.href).href);
+    return withTranslation(creditsOf(this.book, entry, new URL(dataUrl('books/thaumonomicon/NOTICE.txt'), location.href).href), 'thaum');
   }
   tabRows(): MenuRow[] {
     return (this.book?.tabs ?? []).map((t, i) => ({

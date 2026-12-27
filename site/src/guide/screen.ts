@@ -2,6 +2,7 @@
 // screens the list is a strip that opens over the page. Loaded when the guide is first opened (main.ts).
 
 import { Screen } from '../gui/screen.ts';
+import { withTranslation } from '../language.ts';
 import { BasePanel, CanvasEmpty, Rect, contains, keys, mouseButtons, type Gfx, type TipLine, type Tooltip } from '../gui/core.ts';
 import { CanvasScrolling, PanelVScrollBar, itemLookup, textLinks } from '../gui/widgets.ts';
 import { ColorTexture } from '../gui/theme.ts';
@@ -650,7 +651,7 @@ export class GuideScreen extends Screen {
     return out;
   }
 
-  private credits = () => creditsOf(guide?.index ?? null, this.page);
+  private credits = () => withTranslation(creditsOf(guide?.index ?? null, this.page), 'guide');
   menuRows() {
     return [...(this.canEdit ? [kit().editsRow(this, 'guide')] : []), creditsRow(this, this.credits)];
   }
