@@ -18,7 +18,8 @@ name: Export game data
 # version) and structures (StructureLib multiblocks built per tier and channel, with block meshes; latest only, so
 # dropped for a saved version too). "lang" runs only when named: the game's own names, tooltips, NEI tab names and
 # quest texts per language in "lang_locales", one cold boot each after an en_US one, published as lang.<locale>.json.gz
-# (only what differs from en_US) with lang.stages.json; a locale that fails is left out and the others go.
+# (only what differs from en_US) and lang.<locale>.books.tar.gz (guide pages unlike en_US's, Thaumonomicon and Lexica texts
+# where the English book shows them) with lang.stages.json; a locale that fails is left out and the others go.
 # The run writes stages.json to the results saying what it holds. A partial
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
@@ -1102,8 +1103,8 @@ jobs:
             if [ "$s" = lang ]; then
               # Only the languages that were exported; the marker says which.
               [ "$LANG_DONE" = true ] || continue
-              cp "$WORK"/lang-assets/lang.*.json.gz "$dir/"
-              packs=($(cd "$dir" && ls lang.*.json.gz))
+              cp "$WORK"/lang-assets/lang.*.gz "$dir/"
+              packs=($(cd "$dir" && ls lang.*.gz))
             else
               pack=books.guide.tar.gz
               if [ "$s" != books ]; then pack=$s.tar.gz; fi
@@ -1225,8 +1226,8 @@ jobs:
             fi
           fi
           if [ "${LANG_DONE:-}" = true ]; then
-            if ls "$WORK"/lang-assets/lang.*.json.gz >/dev/null 2>&1; then
-              cp "$WORK"/lang-assets/lang.*.json.gz "$dir/"
+            if ls "$WORK"/lang-assets/lang.*.gz >/dev/null 2>&1; then
+              cp "$WORK"/lang-assets/lang.*.gz "$dir/"
               stages+=(lang)
             else
               skip lang "the lang stage wrote no files."
@@ -1250,7 +1251,7 @@ jobs:
             elif [[ "$s" == books.* ]] || [ "$s" = structures ]; then
               files=("$s.tar.gz")
             elif [ "$s" = lang ]; then
-              files=($(cd "$dir" && ls lang.*.json.gz))
+              files=($(cd "$dir" && ls lang.*.gz))
             else
               files=("$s.icons.tar.gz")
             fi
