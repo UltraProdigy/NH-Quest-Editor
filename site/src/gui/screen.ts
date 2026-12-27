@@ -268,7 +268,7 @@ export class Host {
   private lastFrame = 0;
   /** Whether tooltips show: always with a mouse; with touch only after a long press. */
   private tips = true;
-  /** CSS pixels the canvas is moved up to keep a text field above the on-screen keyboard. */
+  /** CSS pixels the canvas is moved up (down if negative) to keep a text field above the on-screen keyboard. */
   private kbShift = 0;
   /** GUI height a fitsKeyboard screen is laid out to while the keyboard is up (0: the whole canvas). */
   private kbFit = 0;
@@ -773,9 +773,11 @@ export class Host {
       const top = this.canvas.getBoundingClientRect().top + this.kbShift;
       const visTop = vv.offsetTop, visBottom = vv.offsetTop + vv.height;
       if (fit) {
-        // iOS may pan the page when the keyboard opens; Android only shrinks the visual viewport.
-        shift = Math.max(0, Math.round(visTop - top));
-        const h = Math.floor((visBottom - top - shift) / k);
+        // iOS may scroll the page when the keyboard opens (the canvas comes down to the visible top);
+        // Android only shrinks the visual viewport.
+        const down = Math.max(0, Math.round(visTop - top));
+        shift = -down;
+        const h = Math.floor((visBottom - top - down) / k);
         if (h < this.h) fitH = Math.max(1, h);
       } else {
         const y0 = top + f[1] * k, y1 = top + (f[1] + f[3]) * k;
