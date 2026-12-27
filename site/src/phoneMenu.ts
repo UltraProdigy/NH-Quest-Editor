@@ -27,11 +27,13 @@ const NAME_X = PAD + 20;
 const scaleAt = (dpr: number) => Math.max(1, Math.round(2 * dpr));
 const SHARE = 'Share';
 const COPIED = 'Copied';
+const SETTINGS = 'Settings';
 
 export interface MenuShare {
   link: () => string | null;
   copy: (url: string) => Promise<boolean>;
   showLink: (url: string, top: number) => void;
+  settings: () => void;
 }
 
 /** A tab of the screen shown, for the menu to list. */
@@ -50,7 +52,7 @@ const rowsOf = (s: Screen | null): MenuRow[] => (s as { menuRows?(): MenuRow[] }
 /** Whether the menu stands in for the tab bar. */
 export const isPhone = () => document.body.classList.contains('phone');
 
-type Row = { id: BookId | 'share' | MenuRow; y: number };
+type Row = { id: BookId | 'share' | 'settings' | MenuRow; y: number };
 
 export function installPhoneMenu(host: Host, share: MenuShare) {
   const body = document.body;
@@ -104,10 +106,13 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
     const w = Math.ceil(W / scale);
     rows = ids.map((id, i) => ({ id, y: TOP + i * ROW }));
     let end = TOP + ids.length * ROW + 6;
+    rows.push({ id: 'settings', y: end });
+    end += ROW;
     if (shareable) {
       rows.push({ id: 'share', y: end });
-      end += ROW + 6;
+      end += ROW;
     }
+    end += 6;
     for (const r of own) {
       rows.push({ id: r, y: end });
       end += ROW;
@@ -134,8 +139,12 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
         lines.forEach((l, i) => drawString(gfx, l, NAME_X, ty + i * 9 - (lines.length - 1) * 4, color ?? (here ? 0xffffffff : 0xffa0a0a0), true));
         continue;
       }
-      if (r.id === 'share') {
+      if (r.id === 'settings') {
         gfx.fill(PAD, r.y - 4, w - PAD * 2, 1, 0xff2c2c33);
+        if (fontReady()) drawString(gfx, SETTINGS, PAD + 2, ty, 0xffa0a0a0, true);
+        continue;
+      }
+      if (r.id === 'share') {
         if (fontReady()) drawString(gfx, copied ? COPIED : SHARE, PAD + 2, ty, copied ? 0xff55ff55 : 0xffa0a0a0, true);
         continue;
       }
@@ -229,6 +238,7 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
       return;
     }
     await settle(false);
+    if (id === 'settings') return share.settings();
     const s = host.screen;
     if (s?.popup && id !== bookOf(s)) s.closePopup();
     if (typeof id === 'object') return id.pick();
