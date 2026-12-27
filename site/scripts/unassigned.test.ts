@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { unassignedLine, isUnassigned, UNASSIGNED } from '../src/lib/unassigned.ts';
+import { unassignedLine, isUnassigned, fitGrid, UNASSIGNED } from '../src/lib/unassigned.ts';
 import type { Quest, QuestLine } from '../src/lib/model.ts';
 
 const quest = (id: string, name: string): Quest => ({ id, name, desc: '', pre: [], tasks: [], rewards: [], props: {} });
@@ -26,4 +26,13 @@ test('grid places quests apart, no two on one spot', () => {
 test('none when every quest has a line; ids with or without padding', () => {
   assert.equal(unassignedLine({ lines: [line('L', ['a'])], quests: { a: quest('a', 'A') } }), null);
   assert.ok(isUnassigned('unassigned') && isUnassigned('unassigned==') && !isUnassigned('abc') && !isUnassigned(undefined));
+});
+
+test('an upright view gets fewer columns, same quests in the same order', () => {
+  const quests = Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`q${i}`, quest(`q${i}`, `Q ${String(i).padStart(2, '0')}`)]));
+  const l = unassignedLine({ lines: [], quests })!;
+  const tall = fitGrid(l, 300, 700, 24);
+  const cols = (x: QuestLine) => new Set(x.quests.map(([, px]) => px)).size;
+  assert.ok(cols(tall) < cols(l) && cols(tall) >= 4);
+  assert.deepEqual(tall.quests.map((p) => p[0]), l.quests.map((p) => p[0]));
 });

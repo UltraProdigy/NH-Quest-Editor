@@ -18,7 +18,20 @@ export function unassignedLine(book: Pick<QuestbookData, 'lines' | 'quests'>): Q
     .sort((a, b) => (plain(a.name) < plain(b.name) ? -1 : plain(a.name) > plain(b.name) ? 1 : a.id < b.id ? -1 : 1))
     .map((q) => q.id);
   if (!ids.length) return null;
-  const cols = Math.ceil(Math.sqrt(ids.length * 1.5));
-  const quests: Placement[] = ids.map((id, i) => [id, (i % cols) * PITCH, Math.floor(i / cols) * PITCH, SIZE, SIZE]);
+  const quests = grid(ids, Math.ceil(Math.sqrt(ids.length * 1.5)));
   return { id: UNASSIGNED, name: 'Unassigned Quests', desc: 'Quests that belong to no quest line, hidden triggers included.', visibility: 'NORMAL', bgImage: '', bgSize: 256, quests };
+}
+
+const grid = (ids: string[], cols: number): Placement[] => ids.map((id, i) => [id, (i % cols) * PITCH, Math.floor(i / cols) * PITCH, SIZE, SIZE]);
+
+/** The grid again with the columns that let it be drawn largest in a w x h view (`margin` around it). */
+export function fitGrid(l: QuestLine, w: number, h: number, margin: number): QuestLine {
+  const ids = l.quests.map(([id]) => id);
+  let best = 1, zoom = 0;
+  for (let cols = 1; cols <= ids.length; cols++) {
+    const rows = Math.ceil(ids.length / cols);
+    const z = Math.min(w / ((cols - 1) * PITCH + SIZE + 2 * margin), h / ((rows - 1) * PITCH + SIZE + 2 * margin));
+    if (z > zoom) [best, zoom] = [cols, z];
+  }
+  return { ...l, quests: grid(ids, best) };
 }
