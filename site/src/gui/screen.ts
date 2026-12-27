@@ -130,6 +130,10 @@ export abstract class Screen {
     if (this.popup?.enabled) return this.popup.touchDrag?.(mx, my, pinch) ?? null;
     return this.root.touchDrag(mx, my, pinch);
   }
+  /** Whether the screen is laid out again to the part above the on-screen keyboard, instead of moved up. */
+  fitsKeyboard() {
+    return false;
+  }
   /** Called after the screen is shown again (returning from a child screen). */
   resumed() {}
   /** Called when another screen takes its place. */
@@ -266,6 +270,8 @@ export class Host {
   private tips = true;
   /** CSS pixels the canvas is moved up to keep a text field above the on-screen keyboard. */
   private kbShift = 0;
+  /** GUI height a fitsKeyboard screen is laid out to while the keyboard is up (0: the whole canvas). */
+  private kbFit = 0;
 
   private deviceSize() {
     const dpr = window.devicePixelRatio || 1;
@@ -400,7 +406,7 @@ export class Host {
     this.h = Math.ceil(H / this.scale);
     this.gfx.g.imageSmoothingEnabled = false;
     this.lastSize = this.deviceSize();
-    this.screen?.layout(this.w, this.h);
+    this.screen?.layout(this.w, this.kbFit && this.screen.fitsKeyboard() ? Math.min(this.h, this.kbFit) : this.h);
     this.dirty = false;
   }
 
@@ -750,16 +756,30 @@ export class Host {
   private fitKeyboard() {
     const vv = window.visualViewport;
     const f = softKeyboard.field?.() ?? null;
-    let shift = 0;
-    if (vv && f && pointer.touch && document.activeElement?.closest?.('input,textarea')) {
+    const typing = !!(vv && f && pointer.touch && document.activeElement?.closest?.('input,textarea'));
+    const fit = typing && !!this.screen?.fitsKeyboard();
+    let shift = 0, fitH = 0;
+    if (typing && vv && f) {
       const k = this.scale / (window.devicePixelRatio || 1);
       const top = this.canvas.getBoundingClientRect().top + this.kbShift;
-      const y0 = top + f[1] * k, y1 = top + (f[1] + f[3]) * k;
       const visTop = vv.offsetTop, visBottom = vv.offsetTop + vv.height;
-      const margin = 8;
-      if (y1 + margin > visBottom) shift = y1 + margin - visBottom;
-      if (y0 - shift < visTop) shift = y0 - visTop;
-      shift = Math.max(0, Math.round(shift));
+      if (fit) {
+        // iOS may pan the page when the keyboard opens; Android only shrinks the visual viewport.
+        shift = Math.max(0, Math.round(visTop - top));
+        const h = Math.floor((visBottom - top - shift) / k);
+        if (h < this.h) fitH = Math.max(1, h);
+      } else {
+        const y0 = top + f[1] * k, y1 = top + (f[1] + f[3]) * k;
+        const margin = 8;
+        if (y1 + margin > visBottom) shift = y1 + margin - visBottom;
+        if (y0 - shift < visTop) shift = y0 - visTop;
+        shift = Math.max(0, Math.round(shift));
+      }
+    }
+    if (fitH !== this.kbFit) {
+      this.kbFit = fitH;
+      this.dirty = true;
+      this.invalidate();
     }
     if (shift !== this.kbShift) {
       this.kbShift = shift;

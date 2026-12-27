@@ -47,6 +47,10 @@ export class NeiInventoryScreen extends Screen {
     this.overlay.layout(this.width, this.height, { x: this.gl, y: this.gt, w: X_SIZE, h: Y_SIZE }, [], this.laidOutFull);
   }
 
+  fitsKeyboard() {
+    return this.laidOutFull;
+  }
+
   draw(gfx: Gfx, mx: number, my: number) {
     // Toggled on another item list screen (one further down, after Back).
     if (this.laidOutFull !== neiFull()) this.build();
