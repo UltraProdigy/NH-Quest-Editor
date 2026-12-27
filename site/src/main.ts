@@ -37,6 +37,7 @@ import { startReview } from './review/session.ts';
 import { installTouchBar } from './touchbar.ts';
 import { currentRoute, addressFor, showsRoute, normRoute, routeParts, previewMode } from './address.ts';
 import { neiPageUnder, type HistoryState } from './tabs.ts';
+import { loadItemKeys, neiKey } from './itemKeys.ts';
 import type { BookId, Page } from './routes.ts';
 import { recipeOfPage } from './routes.ts';
 import { installBooks, bookOf, eKey, isLexica, isThaumonomicon, openBook, otherBook, questGuide, shownBooks, tabMemory, typing } from './books.ts';
@@ -174,7 +175,12 @@ async function start() {
   nbtFluidOf.get = questNbtFluid;
   nbtSpeciesOf.get = questNbtSpecies;
   // A book's item that the version shown doesn't have: offer it in the latest, which the books are of.
-  const absent = async (key: string) => isSnapshot() && (await loadNei()) && itemIndexOf(key) === undefined;
+  // Books write keys in lower case: one NEI doesn't find as written may be there under its registered name.
+  const asRegistered = async (key: string) => {
+    await loadItemKeys();
+    return neiKey(key);
+  };
+  const absent = async (key: string) => isSnapshot() && itemIndexOf(await asRegistered(key)) === undefined;
   const notInVersion = (s: Screen, key: string, mode: RecipeMode) =>
     s.openPopup(new PopMessage(`Not in ${versionLabel()}`, () => s.closePopup(), {
       text: 'Open in latest', onClick: () => switchVersion('latest', `#/${mode}/${encodeURIComponent(key)}`),
@@ -182,9 +188,13 @@ async function start() {
   itemLookup.open = (key, mode, start) => {
     const from = host.screen;
     if (!from) return;
-    void openLookup(from, key, mode, start).then(async (shown) => {
-      if (!shown && host.screen === from && !from.popup && (await absent(key))) notInVersion(from, key, mode);
-    });
+    void (async () => {
+      if (await openLookup(from, key, mode, start)) return;
+      const k = await asRegistered(key);
+      if (host.screen !== from || from.popup) return;
+      if (k !== key && (await openLookup(from, k, mode, start))) return;
+      if (await absent(key)) notInVersion(from, key, mode);
+    })();
   };
   // NEI's A key over quest items: bookmarks show in NEI's panel (E, or any recipe window).
   itemLookup.bookmark = (key, withCount) => {
@@ -344,7 +354,10 @@ async function start() {
     const cur = host.screen;
     if (cur instanceof RecipeScreen && normRoute(cur.route()) === currentRoute()) return true;
     const recipe = recipeOfPage(page);
-    if (await openLookup(map(), item, mode, recipe !== undefined ? { handler, recipe } : { handler, page: Number(page) || undefined }, false)) return true;
+    const at = recipe !== undefined ? { handler, recipe } : { handler, page: Number(page) || undefined };
+    if (await openLookup(map(), item, mode, at, false)) return true;
+    const k = await asRegistered(item);
+    if (k !== item && (await openLookup(map(), k, mode, at, false))) return true;
     if (!(await absent(item))) return false;
     const lines = map();
     host.show(lines, false);

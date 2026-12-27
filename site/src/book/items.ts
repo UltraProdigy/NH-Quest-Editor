@@ -13,7 +13,10 @@ import { notHere } from '../version.ts';
 export function hitTip(hit: Hit, hint: (item: string) => string[] = () => []): { tip: Tooltip; nei: boolean; item: string | null } {
   if (hit.stack) return { tip: stackTip(hit.stack, hit.item ? hint(hit.item) : []), nei: true, item: hit.item ?? null };
   const i = hit.item === undefined ? undefined : itemIndexOf(hit.item);
-  if (i === undefined) return { tip: hit.tip && hit.item && itemsReady ? [...hit.tip, ...notHere()] : hit.tip ?? null, nei: false, item: null };
+  if (i === undefined) {
+    const gone = hit.item && itemsReady ? notHere() : [];
+    return { tip: gone.length ? [...(hit.tip ?? []), ...gone] : hit.tip ?? null, nei: false, item: null };
+  }
   const lines = itemTooltipLines(i);
   lines.splice(1, 0, ...hint(hit.item!));
   lines[0] += LINESPACE;
