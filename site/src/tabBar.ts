@@ -10,6 +10,7 @@ import { BOOKS, bookOf, openBook, shownBooks } from './books.ts';
 import { fitTabs, type PlacedTab } from './tabs.ts';
 import type { BookId } from './routes.ts';
 import { shareLink } from './share.ts';
+import { copy, showLink } from './copyLink.ts';
 import { installPhoneMenu } from './phoneMenu.ts';
 import { SettingsScreen } from './screens/settings.ts';
 
@@ -23,37 +24,6 @@ const COPIED = 'Copied';
 const SETTINGS = 'Settings';
 /** How long "Copied" shows, in ms. */
 const COPIED_MS = 1500;
-
-/** The clipboard, when the browser lets the page write to it. */
-async function copy(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Where the clipboard can't be written: the address under the bar, selected, to copy by hand. */
-function showLink(app: HTMLElement, link: string, top: number) {
-  document.getElementById('share')?.remove();
-  const box = document.createElement('div');
-  box.id = 'share';
-  box.style.top = `${top}px`;
-  const field = document.createElement('input');
-  field.readOnly = true;
-  field.value = link;
-  field.setAttribute('aria-label', 'Link to this page');
-  box.append(field);
-  app.append(box);
-  field.focus();
-  field.select();
-  const close = () => box.isConnected && box.remove();
-  field.addEventListener('blur', close);
-  field.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' || e.key === 'Enter') close();
-  });
-}
 
 /** Opens the site settings over the screen shown; from the settings it closes them. */
 function toggleSettings(host: Host) {

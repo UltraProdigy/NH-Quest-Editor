@@ -1,6 +1,6 @@
 // Share links: the public address of the page shown, free of the browser so the tests can run it.
 
-import { pathOf, routeParts, type Page } from './routes.ts';
+import { pathOf, recipePage, routeParts, type Page } from './routes.ts';
 
 /** Shared links always open the public site, also when copied on the dev site. */
 export const PUBLIC_ORIGIN = 'https://questbook.gtnh.app';
@@ -25,3 +25,7 @@ export function shareLink(route: string, search: string, origin = PUBLIC_ORIGIN)
   const query = out.toString();
   return origin + (page ? pathOf(page, args) : '/') + (query ? `?${query}` : '');
 }
+
+/** The route of one recipe of an item's recipes or uses: its handler and "r<recipe number>" in the page's place. */
+export const recipeRoute = (mode: 'recipe' | 'usage', key: string, handler: string, recipe: number) =>
+  `#/${mode}/${encodeURIComponent(key)}/${encodeURIComponent(handler)}/${recipePage(recipe)}`;

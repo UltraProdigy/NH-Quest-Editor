@@ -37,6 +37,8 @@ import { ItemPanelOverlay, addToHistory, bookmarkHotkeys } from './itemPanel.ts'
 import { toggleItem, toggleRecipe, recipeAmount, recipeIdOf, parseRecipeId, isRecipeBookmarked, type RecipeStack } from './bookmarks.ts';
 import { favoriteOf, setFavorite, favoritesFirst, favoritesFirstOn, toggleFavoritesFirst, allFavorites } from './favorites.ts';
 import { neiGui } from '../version.ts';
+import { shareLink, recipeRoute } from '../share.ts';
+import { copy, showLink } from '../copyLink.ts';
 import { previewMode } from '../address.ts';
 import { previewHeight, previewGap } from '../previewSize.ts';
 
@@ -794,6 +796,36 @@ export class RecipeScreen extends Screen {
     return { overlay, favorite, extra };
   }
 
+  /** The recipe whose link was just copied, and until when its tooltip says so. */
+  private copied: { recipe: number; until: number } | null = null;
+
+  /** The public address of one of the open handler's recipes, or null where a link can't name it (compare, structures). */
+  private recipeLink(recipe: number): string | null {
+    const h = this.handler();
+    if (!h || !this.itemKey || this.structurePage() || previewMode) return null;
+    return shareLink(recipeRoute(this.mode, this.itemKey, h.id, recipe), location.search);
+  }
+
+  private async shareRecipe(recipe: number) {
+    const link = this.recipeLink(recipe);
+    if (!link) return;
+    if (await copy(link)) {
+      this.copied = { recipe, until: performance.now() + 1500 };
+      this.host.invalidate();
+      setTimeout(() => this.host.invalidate(), 1520);
+    } else {
+      const app = document.getElementById('app') ?? document.body;
+      showLink(app, link, 0);
+    }
+  }
+
+  /** The placed recipe whose share button (NEI's overlay button) is under the mouse. */
+  private shareAt(mx: number, my: number): Placed | null {
+    if (!this.handler() || this.structurePage()) return null;
+    for (const p of this.placed()) if (inside(this.recipeButtons(p).overlay, mx, my) && this.recipeLink(p.recipe)) return p;
+    return null;
+  }
+
   /** The result a hovered favourite button has picked with the mouse wheel (GuiFavoriteButton.selectedResult). */
   private favPick: { recipe: number; key: string } | null = null;
 
@@ -832,13 +864,15 @@ export class RecipeScreen extends Screen {
   }
 
   /**
-   * There is no inventory to fill here, so the overlay button is drawn disabled; the favourite button
-   * works as in game.
+   * There is no inventory to fill here, so the overlay button copies a link to the recipe instead;
+   * the favourite button works as in game.
    */
   private drawRecipeButtons(gfx: Gfx, p: Placed, mx: number, my: number) {
     const { overlay, favorite, extra } = this.recipeButtons(p);
     const st = this.favoriteState(p.recipe);
     const overFav = !!st && inside(favorite, mx, my);
+    const share = !!this.recipeLink(p.recipe);
+    const overShare = share && inside(overlay, mx, my);
     if (!overFav && this.favPick?.recipe === p.recipe) this.favPick = null;
     if (!this.modern) {
       const sprites = texture('nei:textures/nei_sprites.png');
@@ -846,7 +880,7 @@ export class RecipeScreen extends Screen {
       const icon = (r: Rect, u: number) => {
         if (sprites) gfx.image(sprites, u * k, 76 * k, 9 * k, 10 * k, r.x + Math.trunc((12 - 9 - 1) / 2), r.y + Math.trunc((12 - 10) / 2), 9, 10);
       };
-      guiButton(gfx, overlay, '', Btn.DISABLED);
+      guiButton(gfx, overlay, '', !share ? Btn.DISABLED : overShare ? Btn.HOVER : Btn.NORMAL);
       icon(overlay, 46);
       if (st) {
         guiButton(gfx, favorite, '', overFav ? Btn.HOVER : Btn.NORMAL);
@@ -855,7 +889,7 @@ export class RecipeScreen extends Screen {
       guiButton(gfx, extra, '', Btn.DISABLED);
       drawString(gfx, 'P', extra.x + 6 - Math.trunc(stringWidth('P') / 2), extra.y + 2, 0xffe0e0e0, true);
     } else {
-      skinButton(gfx, overlay, recipeTex.ICON_OVERLAY, false, false);
+      skinButton(gfx, overlay, recipeTex.ICON_OVERLAY, share, overShare);
       if (st) skinButton(gfx, favorite, recipeTex.ICON_FAVORITE, true, overFav, false, st.favorite ? FAVORITE_ICON_COLORS : ICON_COLORS);
       skinButton(gfx, extra, null, false, false);
       drawString(gfx, 'P', extra.x + 6 - Math.trunc(stringWidth('P') / 2), extra.y + 2, 0xffe0e0e0, true);
@@ -915,6 +949,8 @@ export class RecipeScreen extends Screen {
     if (b === 0) {
       const fav = this.favoriteAt(mx, my);
       if (fav) return this.toggleFavorite(fav.recipe), true;
+      const sh = this.shareAt(mx, my);
+      if (sh) return void this.shareRecipe(sh.recipe), true;
       const opts = this.options();
       if (opts && inside(opts.button, mx, my)) {
         toggleFavoritesFirst();
@@ -1125,6 +1161,11 @@ export class RecipeScreen extends Screen {
     if (inside(this.searchButton(), mx, my)) return ['Recipe search' + LINESPACE, '§7Only in game'];
     const opts = this.options();
     if (opts && inside(opts.button, mx, my)) return [word(favoritesFirstOn() ? 'nei.recipe.sort.favorites.enabled' : 'nei.recipe.sort.favorites.disabled')];
+    const sp = this.shareAt(mx, my);
+    if (sp) {
+      const done = this.copied?.recipe === sp.recipe && performance.now() < this.copied.until;
+      return ['Share Recipe' + LINESPACE, done ? '§aLink copied' : '§7Copies a link that opens this recipe'];
+    }
     const fp = this.favoriteAt(mx, my);
     const fs = fp && this.favoriteState(fp.recipe);
     if (fs) {

@@ -38,6 +38,7 @@ import { installTouchBar } from './touchbar.ts';
 import { currentRoute, addressFor, showsRoute, normRoute, routeParts, previewMode } from './address.ts';
 import { neiPageUnder, type HistoryState } from './tabs.ts';
 import type { BookId, Page } from './routes.ts';
+import { recipeOfPage } from './routes.ts';
 import { installBooks, bookOf, eKey, isLexica, isThaumonomicon, openBook, otherBook, questGuide, shownBooks, tabMemory, typing } from './books.ts';
 import { NeiOptions } from './screens/neiOptions.ts';
 import { installTabBar } from './tabBar.ts';
@@ -331,7 +332,8 @@ async function start() {
     // Reuse the recipe screen chain when going back and forth in the browser history.
     const cur = host.screen;
     if (cur instanceof RecipeScreen && normRoute(cur.route()) === currentRoute()) return true;
-    return openLookup(map(), item, mode, { handler, page: Number(page) || undefined }, false);
+    const recipe = recipeOfPage(page);
+    return openLookup(map(), item, mode, recipe !== undefined ? { handler, recipe } : { handler, page: Number(page) || undefined }, false);
   };
   /** Why the quest map shows instead of the page asked for. */
   let sorry = '';

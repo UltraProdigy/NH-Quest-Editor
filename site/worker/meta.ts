@@ -2,7 +2,7 @@
 // picture. Kept free of Workers types so the tests can run it.
 
 import { shardOf, type NeiHandlers } from '../src/nei/model.ts';
-import { matchPath, pathOf, ROUTES, type RouteTable } from '../src/routes.ts';
+import { matchPath, pathOf, recipeOfPage, ROUTES, type RouteTable } from '../src/routes.ts';
 import { idOf } from '../src/guide/model.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 
@@ -47,7 +47,7 @@ export function previewParams(url: URL): URLSearchParams | null {
   if (handler && mode !== 'quest') {
     if (handler.length > 200) return null;
     out.set('handler', handler);
-    if (page && /^\d{1,4}$/.test(page) && Number(page) > 1) out.set('page', page);
+    if (page && ((/^\d{1,4}$/.test(page) && Number(page) > 1) || recipeOfPage(page) !== undefined)) out.set('page', page);
   }
   const v = q.get('v');
   if (v && /^[\w.+-]{1,40}$/.test(v)) out.set('v', v);

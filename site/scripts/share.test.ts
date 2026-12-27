@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shareLink, PUBLIC_ORIGIN } from '../src/share.ts';
-import { matchPath, ROUTES } from '../src/routes.ts';
+import { shareLink, recipeRoute, PUBLIC_ORIGIN } from '../src/share.ts';
+import { matchPath, recipeOfPage, ROUTES } from '../src/routes.ts';
 import { previewParams } from '../worker/meta.ts';
 
 const ITEM = 'gregtech:gt.metaitem.01@32702';
@@ -65,4 +65,14 @@ test('shared links open the same page, and recipe links get their preview', () =
   assert.equal(previewParams(url)?.toString(), `recipe=${enc(ITEM)}&handler=gt.recipe.assembler&page=3&v=2.9.2`);
   const q = new URL(shareLink('#/quest/a%2Bb%2Fc', '?v=2.9.3')!);
   assert.equal(previewParams(q)?.toString(), 'quest=a%2Bb%2Fc&v=2.9.3');
+});
+
+test('a recipe\'s share button links to that recipe on the public site, preview included', () => {
+  const route = recipeRoute('usage', 'a#b/c', 'gt.recipe.assembler', 12);
+  assert.equal(shareLink(route, '?v=2.9.2&x=1'), `${PUBLIC_ORIGIN}/usage/a%23b%2Fc/gt.recipe.assembler/r12?v=2.9.2`);
+  assert.equal(shareLink(recipeRoute('recipe', ITEM, 'crafting.shaped', 0), '', 'https://example.test'), `https://example.test/recipe/${ITEM}/crafting.shaped/r0`);
+  const at = matchPath(`/recipe/${ITEM}/crafting.shaped/r40`);
+  assert.equal(recipeOfPage(at?.args[2]), 40);
+  for (const page of ['3', 'r', 'r1x', 'x12', undefined]) assert.equal(recipeOfPage(page), undefined, page);
+  assert.equal(previewParams(new URL(`https://questbook.gtnh.app/recipe/${ITEM}/crafting.shaped/r40`))?.get('page'), 'r40');
 });
