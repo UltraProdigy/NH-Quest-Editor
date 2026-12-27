@@ -171,10 +171,9 @@ public final class LangDump {
         write(new File(dir, "quests-raw.json"), FLAT, raw);
     }
 
-    @SuppressWarnings("unchecked")
     private static List<String> tooltip(ItemStack stack) {
         List<String> out = new ArrayList<String>();
-        List<Object> lines = stack.copy().getTooltip(Minecraft.getMinecraft().thePlayer, false);
+        List<?> lines = stack.copy().getTooltip(Minecraft.getMinecraft().thePlayer, false);
         if (lines != null) for (Object line : lines) out.add(line == null ? "" : String.valueOf(line));
         return out;
     }
