@@ -3,6 +3,13 @@ Copyright (c) 2026 UltraProdigy
 This project's own code is licensed under the GNU Affero General Public License,
 version 3 only (AGPL-3.0-only). The full text is in COPYING.
 
+Additional term under section 7(b) of the AGPL: anyone who conveys this program,
+or a modified version of it, or runs it so that users interact with it over a
+network, must keep the author attribution "Made by UltraProdigy", with a link to
+https://github.com/UltraProdigy/NH-Quest-Editor, visible to those users in the
+program's credits or other Appropriate Legal Notices. A modified version may
+mark itself as modified, but must not remove or hide this attribution.
+
 Parts based on others' code keep their own licenses: exporter/ is based on MIT
 code by Samiracle64 and jackwrichards (exporter/LICENSE).
 
