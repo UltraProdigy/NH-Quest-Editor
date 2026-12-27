@@ -399,12 +399,15 @@ export class ThaumScreen extends Screen {
     const clear = phone ? 10 : 18;
     // Essentia sources on the left, as wide as the search field on the right; under the name, it takes what it needs.
     const fieldY = low ? box.ry + bar - 2 : box.ry + Math.floor((bar - 16) / 2);
-    const sourcesW = low ? stringWidth(ESSENTIA) + 24 : Math.round(Math.min(150, box.rw * 0.38));
+    // Beside the name, both leave room for the longest tab's name, so they stay put from tab to tab.
+    const longest = Math.max(...book.tabs.map((t) => stringWidth(t.name))) + 16 + PLATE_PAD * 2 + (phone ? 52 : 0);
+    const beside = Math.max(64, Math.min(150, Math.round(box.rw * 0.38), Math.floor((box.rw - clear * 2 - longest) / 2) - 4));
+    const sourcesW = low ? stringWidth(ESSENTIA) + 24 : beside;
     const sources = new Rect(low ? box.rx + side + 4 : box.rx + clear, fieldY, sourcesW, 16);
     const fieldW = low ? box.rw - side * 2 - 12 - sourcesW : sourcesW;
     const fieldX = low ? sources.rx + sourcesW + 4 : box.rx + box.rw - fieldW - clear;
     const field = new Rect(fieldX, fieldY, fieldW, 16);
-    const words = trim(ESSENTIA, sourcesW - 22);
+    const words = stringWidth(ESSENTIA) <= sourcesW - 22 ? ESSENTIA : trim(ESSENTIA.split(' ')[0], sourcesW - 22);
     this.root.add(new Press(phone ? new Rect(sources.rx, fieldY - 3, sourcesW, 22) : sources, (gfx, mx, my) => {
       const over = contains(sources, mx, my);
       drawSlip(gfx, sources.rx, sources.ry, sourcesW, 16, over);
