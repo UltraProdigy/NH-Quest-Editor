@@ -6,6 +6,10 @@ name: Update translations
 # (or only the languages that worked) and starts no build: the site keeps the translations it had.
 
 on:
+  # A change to this file runs it, so GitHub knows the workflow on that branch and it can be started there.
+  push:
+    branches: [master, dev]
+    paths: [".github/workflows/lang.yml"]
   workflow_dispatch:
     inputs:
       force:
