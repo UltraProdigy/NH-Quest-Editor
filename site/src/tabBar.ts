@@ -1,5 +1,5 @@
 // The tab bar: a thin strip across the top of the page, one tab per area (the questbook, NEI, the
-// books with data), and at the right the site settings and a share button that copies the page's public address. It has
+// books with data), and at the right a share button that copies the page's public address and the site settings. It has
 // a canvas of its own above the GUI's, so nothing of the game sits under it. Phones get the side
 // menu (phoneMenu.ts) in its place.
 
@@ -110,8 +110,9 @@ export function installTabBar(host: Host) {
     const fit = fitTabs(ids.map((id) => BOOKS[id]), W, want, stringWidth, PAD, shareW + setW);
     scale = fit.scale;
     placed = fit.tabs.map((t, i) => ({ ...t, id: ids[i] }));
-    share = shareable ? { x: Math.floor(W / scale) - shareW, w: shareW } : null;
-    settings = { x: Math.floor(W / scale) - shareW - setW, w: setW };
+    // Settings at the very right, so it stays where it is while the share button comes and goes.
+    settings = { x: Math.floor(W / scale) - setW, w: setW };
+    share = shareable ? { x: settings.x - shareW, w: shareW } : null;
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== H * scale) {
       canvas.height = H * scale;

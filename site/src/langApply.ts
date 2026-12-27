@@ -79,18 +79,19 @@ export async function neiTooltips(tips: NeiTooltips, indexOf: (key: string) => n
   }
 }
 
-/** The guide's index with the language's pages: its titles over the English ones, its chunks after them. */
+/**
+ * The guide's index with the language's pages in the English ones' places: their titles, and their chunks after the
+ * English ones. Pages only the language has (most under names the English guide has since left) stay out.
+ */
 export async function guideIndex(index: GuideIndex): Promise<GuideIndex> {
   if (!language.parts.includes('guide')) return index;
   const t = await loadGuideIndex(code());
   const at = index.chunks.length;
-  const own = new Map(t.pages.map((p) => [p.id, { ...p, chunk: p.chunk + at }]));
-  const pages: PageEntry[] = index.pages.map((p) => {
+  const own = new Map(t.pages.map((p) => [p.id, p]));
+  const pages = index.pages.map((p): PageEntry => {
     const o = own.get(p.id);
-    own.delete(p.id);
-    return o ? { ...p, ...o } : p;
+    return o ? { ...p, chunk: o.chunk + at, title: o.title ?? p.title } : p;
   });
-  for (const p of own.values()) pages.push(p as PageEntry);
   return { ...index, chunks: [...index.chunks, ...t.chunks.map((c) => `../../lang/${code()}/guide/${c}`)], pages };
 }
 
