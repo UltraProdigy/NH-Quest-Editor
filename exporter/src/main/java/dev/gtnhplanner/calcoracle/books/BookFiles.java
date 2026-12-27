@@ -234,6 +234,13 @@ public final class BookFiles {
         return out.toByteArray();
     }
 
+    public static void writeJson(File f, Object value) throws IOException {
+        File parent = f.getAbsoluteFile().getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Could not create " + parent);
+        java.nio.file.Files.write(f.toPath(), new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+            .toJson(value).getBytes("UTF-8"));
+    }
+
     public static void deleteTree(File f) {
         File[] children = f.listFiles();
         if (children != null) {

@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noiseOf, noiseByMod, translate, coverage, checkNames, FORMAT } from './lang-build.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { noiseOf, noiseByMod, translate, coverage, checkNames, buildBooks, pageKey, FORMAT } from './lang-build.mjs';
 
 const en = {
   'i:gregtech:gt.blockmachines@1': 'Basic Macerator',
@@ -67,4 +71,55 @@ test('checks en_US names against the data export', () => {
   const r = checkNames(en, names, new Set(['i:dreamcraft:ovenglove']));
   assert.equal(r.shared, 3);
   assert.deepEqual(r.differ, [['i:minecraft:stone', 'Stone', 'Smooth Stone']]);
+});
+
+function guideFixture(root, locale, pages, files) {
+  const g = path.join(root, locale, 'books', 'guide');
+  for (const [f, data] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(g, f)), { recursive: true });
+    fs.writeFileSync(path.join(g, f), data);
+  }
+  const entries = [];
+  for (const p of pages) {
+    const file = `pages/gtnh/${p.id}.json`;
+    fs.mkdirSync(path.join(g, 'pages/gtnh'), { recursive: true });
+    fs.writeFileSync(path.join(g, file), JSON.stringify(p));
+    entries.push({ id: `gtnh:${p.id}`, guide: 'gtnh:guide', file, title: p.title });
+  }
+  fs.writeFileSync(path.join(g, 'guide.json'), JSON.stringify({ format: 'f', language: locale.toLowerCase(), pages: entries, warnings: ['x'] }));
+}
+
+test('books: keeps the guide pages unlike en_US, item names and language aside, with only their own files', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lang-books-test-'));
+  const out = path.join(root, 'out');
+  fs.mkdirSync(out);
+  const ref = (name) => ({ type: 'mdxJsxFlowElement', name: 'ItemLink', ref: { item: 'minecraft:stone', name } });
+  guideFixture(root, 'en_US', [
+    { id: 'a', language: 'en_us', title: 'A', tree: { children: [ref('Stone')] } },
+    { id: 'b', language: 'en_us', title: 'B', tree: { children: [{ type: 'image', asset: 'assets/1.png' }, { type: 'image', asset: 'assets/2.png' }] } },
+  ], { 'assets/1.png': 'one', 'assets/2.png': 'two' });
+  guideFixture(root, 'zh_CN', [
+    { id: 'a', language: 'en_us', title: 'A', tree: { children: [ref('石头')] } },
+    { id: 'b', language: 'zh_cn', title: '乙', tree: { children: [{ type: 'image', asset: 'assets/1.png' }, { type: 'image', asset: 'assets/3.png' }] } },
+  ], { 'assets/1.png': 'one', 'assets/3.png': 'three' });
+  const res = buildBooks(root, 'zh_CN', out);
+  assert.deepEqual(res.guide, { pages: 1, of: 2, translated: 1, assets: 1, assetBytes: 5 });
+  assert.equal(res.file, 'lang.zh_CN.books.tar.gz');
+  const x = path.join(root, 'x');
+  fs.mkdirSync(x);
+  execFileSync('tar', ['-xzf', path.join(out, res.file), '-C', x]);
+  const index = JSON.parse(fs.readFileSync(path.join(x, 'guide/guide.json'), 'utf8'));
+  assert.deepEqual(index.pages.map((p) => p.id), ['gtnh:b']);
+  assert.equal(index.language, 'zh_cn');
+  assert.equal(index.warnings, undefined);
+  assert.ok(fs.existsSync(path.join(x, 'guide/pages/gtnh/b.json')));
+  assert.ok(!fs.existsSync(path.join(x, 'guide/pages/gtnh/a.json')));
+  assert.deepEqual(fs.readdirSync(path.join(x, 'guide/assets')), ['3.png']);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a guide page key ignores language and ref names only', () => {
+  const a = { language: 'en_us', tree: { ref: { item: 'x', name: 'X' }, name: 'Tag' } };
+  assert.equal(pageKey(a), pageKey({ ...a, language: 'zh_cn', tree: { ref: { item: 'x', name: '叉' }, name: 'Tag' } }));
+  assert.notEqual(pageKey(a), pageKey({ ...a, tree: { ref: { item: 'x', name: 'X' }, name: 'Other' } }));
 });

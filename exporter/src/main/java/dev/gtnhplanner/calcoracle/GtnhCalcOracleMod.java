@@ -208,12 +208,36 @@ public final class GtnhCalcOracleMod {
             java.io.File dir = new java.io.File(System.getProperty("gtnh.oracle.langDir", "lang"));
             java.io.File stacks = new java.io.File(System.getProperty("gtnh.oracle.langStacks", new java.io.File(dir, "stacks.json").getPath()));
             java.util.Map<String, Object> info = new dev.gtnhplanner.calcoracle.lang.LangDump(dir, stacks).run();
+            langBooks(new java.io.File(dir, String.valueOf(info.get("locale"))));
             StageManifest.mark("langFinished");
             LOG.info("GTNH lang stage wrote {}: {}.", dir, info);
             StageManifest.finished(Stages.Stage.LANG.id);
         } catch (Throwable t) {
             StageManifest.mark("langFinished");
             StageManifest.failed(Stages.Stage.LANG.id, t);
+        }
+    }
+
+    /** The books as this boot's language shows them, under <locale>/books; a book that fails is noted in books/info.json. */
+    private static void langBooks(java.io.File localeDir) {
+        final java.io.File dir = new java.io.File(localeDir, "books");
+        java.util.Map<String, Object> info = new java.util.LinkedHashMap<String, Object>();
+        try {
+            info.put("guide", exportBook(new Book() {
+                @Override
+                public java.util.Map<String, Object> export() throws Exception {
+                    return new dev.gtnhplanner.calcoracle.books.GuideBookExporter(dir).export();
+                }
+            }, true));
+        } catch (Throwable t) {
+            Throwable cause = t instanceof java.util.concurrent.ExecutionException && t.getCause() != null ? t.getCause() : t;
+            LOG.error("GTNH lang stage: guide export failed.", cause);
+            info.put("guideError", String.valueOf(cause));
+        }
+        try {
+            dev.gtnhplanner.calcoracle.books.BookFiles.writeJson(new java.io.File(dir, "info.json"), info);
+        } catch (Throwable t) {
+            LOG.warn("GTNH lang stage could not write {}: {}", dir, String.valueOf(t));
         }
     }
 

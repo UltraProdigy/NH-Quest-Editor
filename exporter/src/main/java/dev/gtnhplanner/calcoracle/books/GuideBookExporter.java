@@ -47,7 +47,8 @@ import java.util.zip.ZipFile;
 /**
  * The GuideNH guides as GuideNH parsed them: each page's Markdown/MDX tree (GuideNH's own JSON form, without
  * source positions), its front matter, the site's item keys for every item and fluid it names, its pictures and
- * scene files, LaTeX drawn to PNG and Mermaid laid out by GuideNH's site renderer. English only.
+ * scene files, LaTeX drawn to PNG and Mermaid laid out by GuideNH's site renderer. In the game's language: GuideNH
+ * loads each page in it where there is one, else in English.
  *
  * GuideNH is reached by reflection, so the exporter builds without it. Runs on the client thread.
  */
@@ -59,6 +60,7 @@ public final class GuideBookExporter {
     private static final java.util.regex.Pattern PRE_SRC = java.util.regex.Pattern.compile("\\bsrc=\"([^\"]+)\"");
 
     private final File out;
+    private final String language = language();
     private final List<String> warnings = new ArrayList<String>();
     private final Map<String, String> assets = new LinkedHashMap<String, String>();
     private final Map<String, Integer> tagCounts = new LinkedHashMap<String, Integer>();
@@ -155,7 +157,7 @@ public final class GuideBookExporter {
         index.put("format", BookFiles.FORMAT);
         index.put("guideNhVersion", guideNh);
         index.put("pack", pack);
-        index.put("language", "en_us");
+        index.put("language", language);
         index.put("license", "GTNH-Guide-Pack: CC BY-NC-SA 4.0");
         index.put("guides", guideList);
         index.put("pages", pageIndex);
@@ -164,6 +166,7 @@ public final class GuideBookExporter {
 
         Map<String, Object> info = new LinkedHashMap<String, Object>();
         info.put("guideNhVersion", guideNh);
+        info.put("language", language);
         info.put("packVersion", pack.get("version"));
         info.put("packGameVersion", pack.get("gameVersion"));
         info.put("packFile", BookFiles.PACK_ZIP);
@@ -194,7 +197,7 @@ public final class GuideBookExporter {
             return null;
         }
         String language = String.valueOf(safeCall(page, "getLanguage"));
-        if (!"en_us".equalsIgnoreCase(language)) warn("page " + id + ": language " + language);
+        if (!"en_us".equalsIgnoreCase(language) && !this.language.equalsIgnoreCase(language)) warn("page " + id + ": language " + language);
 
         JsonObject json = new JsonObject();
         json.addProperty("id", id.toString());
@@ -433,7 +436,7 @@ public final class GuideBookExporter {
                 warn("page " + pageId + ": missing file " + url);
                 return null;
             }
-            if (assetId.getResourcePath().endsWith(".json")) bytes = ponderTexts(bytes);
+            if (assetId.getResourcePath().endsWith(".json")) bytes = ponderTexts(bytes, language);
             String file = BookFiles.assetFile(assetId.getResourcePath(), bytes);
             if (!new File(out, file).isFile()) {
                 write(file, bytes);
@@ -447,12 +450,12 @@ public final class GuideBookExporter {
         }
     }
 
-    /** A ponder timeline with "text" beside each "textKey" and "label" beside each "labelKey", from the pack's English lang. */
-    static byte[] ponderTexts(byte[] bytes) {
+    /** A ponder timeline with "text" beside each "textKey" and "label" beside each "labelKey", from the pack's lang. */
+    static byte[] ponderTexts(byte[] bytes, String language) {
         try {
             JsonElement root = JsonParser.parseString(new String(bytes, "UTF-8"));
             if (!root.isJsonObject() || !root.getAsJsonObject().has("keyframes")) return bytes;
-            translate(root);
+            translate(root, language);
             return GSON.toJson(root).getBytes("UTF-8");
         } catch (Throwable t) {
             return bytes;
@@ -460,10 +463,10 @@ public final class GuideBookExporter {
     }
 
     /** A key as GuideNH reads ponder text: its guides' own lang files, then the game's. */
-    private static String guideText(String key) {
+    private static String guideText(String key, String language) {
         try {
             Object v = Class.forName(GN + "guide.internal.localization.GuideLanguageIndex").getMethod("getValue", String.class, String.class)
-                .invoke(null, "en_us", key);
+                .invoke(null, language, key);
             if (v instanceof String && !((String) v).isEmpty()) return (String) v;
         } catch (Throwable t) {
             // GuideNH changed: the game's lang only
@@ -471,18 +474,18 @@ public final class GuideBookExporter {
         return net.minecraft.client.resources.I18n.format(key);
     }
 
-    private static void translate(JsonElement e) {
+    private static void translate(JsonElement e, String language) {
         if (e.isJsonArray()) {
-            for (JsonElement c : e.getAsJsonArray()) translate(c);
+            for (JsonElement c : e.getAsJsonArray()) translate(c, language);
         } else if (e.isJsonObject()) {
             JsonObject o = e.getAsJsonObject();
             for (String[] k : new String[][] {{"textKey", "text"}, {"labelKey", "label"}}) {
                 if (!o.has(k[0]) || o.has(k[1]) || !o.get(k[0]).isJsonPrimitive()) continue;
                 String key = o.get(k[0]).getAsString();
-                String said = guideText(key);
+                String said = guideText(key, language);
                 if (said != null && !said.equals(key)) o.addProperty(k[1], said);
             }
-            for (Map.Entry<String, JsonElement> c : o.entrySet()) translate(c.getValue());
+            for (Map.Entry<String, JsonElement> c : o.entrySet()) translate(c.getValue(), language);
         }
     }
 
@@ -585,6 +588,16 @@ public final class GuideBookExporter {
     }
 
     // ------------------------------------------------------------------------------------- GuideNH
+
+    /** The language GuideNH shows its pages in. */
+    private static String language() {
+        try {
+            return String.valueOf(callStatic(GN + "guide.internal.util.LangUtil", "getCurrentLanguage"));
+        } catch (Throwable t) {
+            String code = Minecraft.getMinecraft().gameSettings.language;
+            return code == null ? "en_us" : code.toLowerCase(java.util.Locale.ROOT);
+        }
+    }
 
     private static Collection<?> guides() throws Exception {
         return (Collection<?>) callStatic(GN + "guide.internal.GuideRegistry", "getAll");
