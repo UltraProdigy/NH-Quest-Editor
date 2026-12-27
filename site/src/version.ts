@@ -17,6 +17,8 @@ export interface VersionInfo {
   neiGui?: number;
   /** Books whose data it ships (data/<dir>/books/<id>/), listed by scripts/move-versions.ts. */
   books?: BookId[];
+  /** Languages it has translations in (data/<dir>/lang/index.json), listed by scripts/move-versions.ts. */
+  lang?: string[];
   /** Address of the version's manifest when its files are in R2 rather than the site's. */
   manifest?: string;
 }

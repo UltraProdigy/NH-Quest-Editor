@@ -190,9 +190,10 @@ const workerPath = '../worker/index.ts';
 const worker = (await import(workerPath)).default as { fetch(r: Request, env: unknown, ctx: unknown): Promise<Response> };
 (globalThis as { caches?: unknown }).caches ??= { default: { match: async () => undefined, put: async () => {} } };
 
-test('the version list names the books a version has data for', async () => {
+test('the version list names the books and languages a version has data for', async () => {
   const dir = tree({
     'data/versions.json': { format: 1, versions: [{ id: 'latest', label: 'L' }, { id: '2.9.0', label: '2.9.0' }] },
+    'data/latest/lang/index.json': { languages: [{ code: 'zh_CN' }, { code: 'ru_RU' }] },
     'data/latest/books/lexica/index.json': '{}',
     'data/latest/books/guide/index.json': '{}',
     'data/latest/books/thaumonomicon/pages.json': '{}',
@@ -201,7 +202,7 @@ test('the version list names the books a version has data for', async () => {
   try {
     await moveVersions(join(dir, 'data'), { origin: 'https://data.gtnh.app/', moved: {} }, () => {}, async () => true);
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'data/versions.json'), 'utf8')).versions, [
-      { id: 'latest', label: 'L', books: ['guide', 'lexica'] }, { id: '2.9.0', label: '2.9.0' },
+      { id: 'latest', label: 'L', books: ['guide', 'lexica'], lang: ['zh_CN', 'ru_RU'] }, { id: '2.9.0', label: '2.9.0' },
     ]);
   } finally {
     rmSync(dir, { recursive: true });

@@ -1,7 +1,8 @@
 // Takes the saved versions served from R2 (r2-versions.json) out of the site build: removes their
 // data/v/<id>/ and gives their versions.json entry the manifest's address. Also lists there the books each
-// version has data for (<version>/books/<id>/index.json), which is what makes the site show them. Run after the steps that
-// still read their data (pack-icons, build-versions, diff-versions). An empty list moves nothing.
+// version has data for (<version>/books/<id>/index.json), which is what makes the site show them, and its languages
+// (<version>/lang/index.json). Run after the steps that still read their data (pack-icons, build-versions, diff-versions).
+// An empty list moves nothing.
 // A version whose manifest data.gtnh.app doesn't serve fails the build (upload first, list it after).
 //
 // Usage: node scripts/move-versions.ts [--no-check] [data dir]
@@ -35,6 +36,8 @@ export async function moveVersions(
   for (const v of list.versions) {
     const books = BOOK_IDS.filter((id) => existsSync(join(dir, v.id === 'latest' ? 'latest' : join('v', v.id), 'books', id, 'index.json')));
     if (books.length) v.books = books;
+    const lang = join(dir, v.id === 'latest' ? 'latest' : join('v', v.id), 'lang', 'index.json');
+    if (existsSync(lang)) v.lang = (JSON.parse(readFileSync(lang, 'utf8')) as { languages: { code: string }[] }).languages.map((l) => l.code);
   }
   const done: string[] = [];
   for (const [id, key] of Object.entries(moved.moved)) {

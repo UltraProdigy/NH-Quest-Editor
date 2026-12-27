@@ -202,3 +202,17 @@ test('build: without lang data there is no lang dir, and an old one goes', async
   assert.equal(existsSync(join(data, 'lang')), false);
   rmSync(root, { recursive: true });
 });
+
+test('the site\'s overlay: a patch goes over English pages by index, the rest stays; the credit names GTNH-Translations and its licence', async () => {
+  const { overlay, overlayPages, langCredit } = await import('../src/lib/langData.ts');
+  const en = { pureDaisy: [{ t: 'text', text: 'Daisy' }, { t: 'crafting', top: 'Top', recipes: [{ name: 'Mana', out: 1 }, { name: 'B' }] }], other: [{ text: 'x' }] };
+  const out = overlayPages(en, { pureDaisy: { 1: { top: 'Oben', recipes: { 0: { name: 'Mana!' } } } }, gone: { 0: { text: 'y' } } });
+  assert.deepEqual(out, { pureDaisy: [{ t: 'text', text: 'Daisy' }, { t: 'crafting', top: 'Oben', recipes: [{ name: 'Mana!', out: 1 }, { name: 'B' }] }], other: [{ text: 'x' }] });
+  assert.equal(en.pureDaisy[1].top, 'Top');
+  const thaum = overlayPages({ R: { words: 'w', pages: [{ t: 'text', text: 'Shown' }] } }, { R: { 0: { text: 'Gezeigt' } } });
+  assert.deepEqual(thaum, { R: { words: 'w', pages: [{ t: 'text', text: 'Gezeigt' }] } });
+  assert.equal(overlayPages(en, null), en);
+  assert.deepEqual(overlay({ a: 1, b: { c: 2 } }, { b: { d: 3 } }), { a: 1, b: { c: 2, d: 3 } });
+  const credit = langCredit({ name: 'GTNH-Translations', url: 'https://u', by: 'its translators', byUrl: 'https://p', license: 'GPL-3.0', licenseUrl: 'https://l' });
+  assert.deepEqual(credit.lines[0].map((r) => r.link).filter(Boolean), ['https://u', 'https://l']);
+});
