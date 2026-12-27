@@ -602,7 +602,8 @@ export class PanelVScrollBar extends BasePanel implements ValueIO {
   read() { return this.value; }
   readRaw() { return this.value; }
   write(v: number) { this.value = Math.min(1, Math.max(0, v)); }
-  writeRaw(v: number) { this.value = v; }
+  // A flick or a kept scroll position writes past the ends.
+  writeRaw(v: number) { this.write(v); }
 }
 
 /** Scrollable (and optionally zoomable) canvas (CanvasScrolling). Children use canvas coordinates. */

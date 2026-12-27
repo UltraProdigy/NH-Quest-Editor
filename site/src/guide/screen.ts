@@ -231,10 +231,6 @@ class Bar extends PanelVScrollBar {
     this.speed = 36 / Math.max(1, content - view);
     this.enabled = content > view;
   }
-  // A flick writes past the ends.
-  writeRaw(v: number) {
-    this.write(v);
-  }
 }
 
 /** The page's things, drawn where the layout put them. */
