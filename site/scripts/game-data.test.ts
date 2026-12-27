@@ -605,6 +605,57 @@ test('layout: structures replace an old folder, and are left alone without a pub
   }
 });
 
+const langMarker = (files: string[], build = DAILY): Marker => ({ stages: ['lang'], build, kind: 'daily', packVersion: null, files: Object.fromEntries(files.map((n) => [n, `sha256:${n}`])) });
+
+test('lang: only the files its marker lists, a language whose files don\'t match is left out, none is as before', () => {
+  const f = full(0);
+  const zh = [asset('lang.zh_CN.json.gz', 10), asset('lang.zh_CN.books.tar.gz', 10)];
+  const ru = [asset('lang.ru_RU.json.gz', 10), asset('lang.ru_RU.books.tar.gz', 10)];
+  // ja_JP failed in this run: its file is an older one, not in the marker.
+  const old = asset('lang.ja_JP.json.gz', -100);
+  const m = asset('lang.stages.json', 11);
+  const names = [...zh, ...ru].map((a) => a.name);
+  const sel = selectStages([...f, ...zh, ...ru, old, m], DAILY, { lang: langMarker(names) });
+  assert.deepEqual(sel.stages.lang.assets.map((a) => a.name), [...names.sort(), 'lang.stages.json']);
+  assert.deepEqual(sel.notes, []);
+  assert.equal(sel.recipesKey, selectStages(f, DAILY, {}).recipesKey);
+  const half = selectStages([...f, ...zh, { ...ru[1], digest: 'sha256:other' }, ru[0], m], DAILY, { lang: langMarker(names) });
+  assert.deepEqual(half.stages.lang.assets.map((a) => a.name), ['lang.zh_CN.books.tar.gz', 'lang.zh_CN.json.gz', 'lang.stages.json']);
+  assert.match(half.notes.join('\n'), /ru_RU's files don't match/);
+  const none = selectStages([...f, m], DAILY, { lang: langMarker(['lang.zh_CN.json.gz']) });
+  assert.equal(none.stages.lang, undefined);
+  assert.equal(none.key, selectStages(f, DAILY, {}).key);
+  assert.equal(selectStages(f, DAILY, {}).stages.lang, undefined);
+  assert.equal(selectStages([...f, ...zh, m], DAILY, { lang: langMarker(['lang.zh_CN.json.gz'], 'nightly') }).stages.lang, undefined);
+  const dev = selectWithDev(prodOf(f), devOf([...zh, m], { lang: langMarker(zh.map((a) => a.name)) }))!;
+  assert.equal(where(dev).lang, 'dev-game-data partial');
+});
+
+test('layout: lang files go to lang/, each language\'s books into lang/<locale>/', () => {
+  const root = mkdtempSync(join(tmpdir(), 'game-data-'));
+  const assets = release(root);
+  tarOf(root, 'lang.zh_CN.books.tar.gz', { 'guide/guide.json': 'zh guide', 'guide/pages/a.json': 'zh page' }, ['guide']);
+  writeFileSync(join(assets, 'lang.zh_CN.json.gz'), 'zh names');
+  writeFileSync(join(assets, 'lang.stages.json'), '{"stages":["lang"]}');
+  const out = join(root, 'out'), dl = join(root, 'dl');
+  mkdirSync(join(out, 'lang'), { recursive: true });
+  writeFileSync(join(out, 'lang', 'lang.ja_JP.json.gz'), 'stale');
+  mkdirSync(dl);
+  const r = [...full(0), asset('lang.zh_CN.json.gz', 10), asset('lang.zh_CN.books.tar.gz', 10), asset('lang.stages.json', 11)];
+  const sel = selectStages(r, DAILY, { lang: langMarker(['lang.zh_CN.json.gz', 'lang.zh_CN.books.tar.gz']) });
+  layOut('game-data', sel, out, dl, (name) => {
+    cpSync(join(assets, name), join(dl, name));
+    return join(dl, name);
+  });
+  const read = (p: string) => readFileSync(join(out, p), 'utf8');
+  assert.equal(read('lang/lang.zh_CN.json.gz'), 'zh names');
+  assert.equal(read('lang/zh_CN/guide/guide.json'), 'zh guide');
+  assert.equal(read('lang/zh_CN/guide/pages/a.json'), 'zh page');
+  assert.equal(read('lang/lang.stages.json'), '{"stages":["lang"]}');
+  assert.equal(existsSync(join(out, 'lang', 'lang.ja_JP.json.gz')), false);
+  rmSync(root, { recursive: true });
+});
+
 // ---------------------------------------------------------------- the script, against a stand-in for gh
 
 /** Runs game-data.ts on master with gh reading `states` (one release per read, the last one repeated; null = 404) and no waiting. */

@@ -23,7 +23,11 @@ export const STAGE_ASSETS: Record<string, string[]> = {
   'books.lexica': ['books.lexica.tar.gz'],
   // StructureLib shapes, latest only; laid out for the build, nothing reads them yet.
   structures: ['structures.tar.gz'],
+  // Names per language: the files are those its marker lists (LANG_FILE), each language on its own.
+  lang: [],
 };
+/** lang.<locale>.json.gz and lang.<locale>.books.tar.gz. */
+export const LANG_FILE = /^lang\.([a-z]{2}_[A-Z]{2})\.(json|books\.tar)\.gz$/;
 /** Stages dev takes from dev-game-data even when production's are newer, as only dev's exporter names the aspects. Empty this at the port to master. */
 const DEV_KEEPS = ['data', 'items'];
 /** The release with a saved version's export, or with the newest daily's. */
@@ -135,16 +139,19 @@ function partialStages(
 ): Record<string, Source> {
   const byName = new Map(assets.map((a) => [a.name, a]));
   const stages: Record<string, Source> = {};
-  for (const [stage, names] of Object.entries(stageAssets)) {
+  for (let [stage, names] of Object.entries(stageAssets)) {
     const inFull = IN_FULL.includes(stage);
     const marker = byName.get(markerName(stage));
     if (!marker || (inFull && time(marker) <= fullAt)) continue;
     const m = markers[stage];
-    const files = names.map((n) => byName.get(n));
     const build = m?.build ?? '';
     const problem = buildProblem(build, fullTag, inFull && !keep.includes(stage));
+    if (stage === 'lang' && m && Array.isArray(m.stages) && m.stages.includes('lang')) names = langFiles(m, byName, notes);
+    const files = names.map((n) => byName.get(n));
     if (!m || !Array.isArray(m.stages) || !m.stages.includes(stage.split('.')[0])) {
       notes.push(`${stage}: ${marker.name} is unreadable or doesn't list ${stage}; skipped.`);
+    } else if (!files.length) {
+      notes.push(`${stage}: no file of ${marker.name} is whole; skipped.`);
     } else if (!files.every(Boolean)) {
       notes.push(`${stage}: partial publish lacks ${names.filter((n) => !byName.has(n)).join(', ')}; skipped.`);
     } else if (files.some((f) => !f!.digest || f!.digest !== m.files?.[f!.name])) {
@@ -156,6 +163,21 @@ function partialStages(
     }
   }
   return stages;
+}
+
+/**
+ * The languages' files a lang marker lists that are there as it says. Only these are of its run: a language
+ * that failed keeps an older file in the release. A language with a file missing or changed is left out.
+ */
+export function langFiles(m: Marker, byName: Map<string, Asset>, notes: string[]): string[] {
+  const listed = Object.keys(m.files ?? {}).filter((n) => LANG_FILE.test(n)).sort();
+  const bad = new Set<string>();
+  for (const n of listed) {
+    const a = byName.get(n);
+    if (!a || !a.digest || a.digest !== m.files![n]) bad.add(LANG_FILE.exec(n)![1]);
+  }
+  for (const l of bad) notes.push(`lang: ${l}'s files don't match lang.stages.json; that language is left out.`);
+  return listed.filter((n) => !bad.has(LANG_FILE.exec(n)![1]));
 }
 
 function selection(stages: Record<string, Source>, notes: string[]): Selection {
@@ -322,6 +344,19 @@ export function layOut(release: string, sel: Selection, outDir: string, dl: stri
     extract(tar, outDir);
     rmSync(tar);
   }
+  if (s.lang) {
+    const dir = join(outDir, 'lang');
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    for (const a of s.lang.assets) {
+      const file = get(a.name)!;
+      const books = /^lang\.(\w+)\.books\.tar\.gz$/.exec(a.name);
+      if (books) {
+        extract(file, join(dir, books[1]));
+        rmSync(file);
+      } else renameSync(file, join(dir, a.name));
+    }
+  }
   writeFileSync(join(outDir, 'daily-tag.txt'), sel.tag + '\n');
   writeFileSync(join(outDir, 'sources.json'), JSON.stringify({ release, stages: describe(release, sel), notes: sel.notes }, null, 2) + '\n');
 }
@@ -406,7 +441,7 @@ function fetchRelease(repo: string, tag: string, outDir: string | null, dl: stri
   if (sel && outDir) {
     const full = Object.values(sel.stages).find((s) => s.from === 'full');
     layOut(tag, sel, outDir, dl, (name) => {
-      const partial = sel.stages[Object.keys(STAGE_ASSETS).find((st) => STAGE_ASSETS[st].includes(name)) ?? ''];
+      const partial = sel.stages[LANG_FILE.test(name) || name === markerName('lang') ? 'lang' : Object.keys(STAGE_ASSETS).find((st) => STAGE_ASSETS[st].includes(name)) ?? ''];
       return ((partial ?? full)!.release ? dev : prod)!.get(name);
     });
   }
@@ -444,7 +479,7 @@ function listReleases(repo: string) {
   return out.split('\n').filter(Boolean).map((l) => JSON.parse(l) as { id: number; tag_name: string; draft: boolean });
 }
 
-const LAID_OUT = ['icons', 'nei-layouts', 'books', 'structures', 'export.json.gz', 'gui-textures.tar.gz', 'daily-tag.txt', 'sources.json'];
+const LAID_OUT = ['icons', 'nei-layouts', 'books', 'structures', 'lang', 'export.json.gz', 'gui-textures.tar.gz', 'daily-tag.txt', 'sources.json'];
 
 function main(argv: string[]) {
   const flag = (name: string) => {
