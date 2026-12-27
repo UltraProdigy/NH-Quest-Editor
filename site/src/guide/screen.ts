@@ -15,7 +15,7 @@ import { handlerList, itemIndexOf, itemTooltipLines, questTab, shiftSlot } from 
 import { drawMultilineTip, hotkeyLines, LINESPACE } from '../nei/draw.ts';
 import { bookmarkHotkeys } from '../nei/itemPanel.ts';
 import { openLookup } from '../nei/recipeScreen.ts';
-import { addMark, creditsRow } from '../book/credits.ts';
+import { offerCredits, creditsRow } from '../book/credits.ts';
 import { Press } from '../book/parts.ts';
 import { canEditBook, describers, kit, locators, openers } from '../edit/mode.ts';
 import { loadEditData, type GuideEdit } from '../edit/editData.ts';
@@ -658,7 +658,7 @@ export class GuideScreen extends Screen {
 
   build() {
     const src = this.buildPage();
-    if (!this.overlay) addMark(this, this.credits);
+    if (!this.overlay) offerCredits(this, this.credits);
     this.source?.place(this.host, src);
     const b = this.pageBox;
     if (this.form && b) this.form.place(this.host, { x: b.rx + 8, y: b.ry + 8, w: Math.min(b.rw - 16, 260), h: b.rh - 16 });

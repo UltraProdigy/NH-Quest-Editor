@@ -1,5 +1,5 @@
 // The tab bar: a thin strip across the top of the page, one tab per area (the questbook, NEI, the
-// books with data), and at the right a share button that copies the page's public address and the site settings. It has
+// books with data), and at the right a book's credits, a share button that copies the page's public address and the site settings. It has
 // a canvas of its own above the GUI's, so nothing of the game sits under it. Phones get the side
 // menu (phoneMenu.ts) in its place.
 
@@ -13,8 +13,9 @@ import { shareLink } from './share.ts';
 import { copy, showLink } from './copyLink.ts';
 import { installPhoneMenu } from './phoneMenu.ts';
 import { SettingsScreen } from './screens/settings.ts';
+import { creditsOpener, NAME as CREDITS } from './book/credits.ts';
 
-type Spot = BookId | 'share' | 'settings' | null;
+type Spot = BookId | 'credits' | 'share' | 'settings' | null;
 
 /** Height in GUI pixels: one line of text and a little room. */
 const H = 11;
@@ -52,11 +53,13 @@ export function installTabBar(host: Host) {
   let share: { x: number; w: number } | null = null;
   let copiedUntil = 0;
   let settings = { x: 0, w: 0 };
+  let credits: { x: number; w: number } | null = null;
 
   const link = () => (host.screen ? shareLink(host.screen.route(), location.search) : null);
   const at = (e: MouseEvent): Spot => {
     const r = canvas.getBoundingClientRect();
     const x = ((e.clientX - r.left) * (window.devicePixelRatio || 1)) / scale;
+    if (credits && x >= credits.x && x < credits.x + credits.w) return 'credits';
     if (share && x >= share.x && x < share.x + share.w) return 'share';
     if (x >= settings.x && x < settings.x + settings.w) return 'settings';
     return placed.find((t) => x >= t.x && x < t.x + t.w)?.id ?? null;
@@ -72,17 +75,20 @@ export function installTabBar(host: Host) {
     const shareable = !!link();
     const copied = performance.now() < copiedUntil;
     const open = host.screen instanceof SettingsScreen;
-    const key = [W, want, ids, now, hover, shareable, copied, open, fontReady()].join();
+    const credited = !!creditsOpener(host.screen);
+    const key = [W, want, ids, now, hover, shareable, copied, open, credited, fontReady()].join();
     if (key === drawn) return;
     drawn = key;
     const shareW = shareable ? Math.max(stringWidth(SHARE), stringWidth(COPIED)) + PAD * 2 : 0;
     const setW = stringWidth(SETTINGS) + PAD * 2;
-    const fit = fitTabs(ids.map((id) => BOOKS[id]), W, want, stringWidth, PAD, shareW + setW);
+    const creditsW = credited ? stringWidth(CREDITS) + PAD * 2 : 0;
+    const fit = fitTabs(ids.map((id) => BOOKS[id]), W, want, stringWidth, PAD, shareW + setW + creditsW);
     scale = fit.scale;
     placed = fit.tabs.map((t, i) => ({ ...t, id: ids[i] }));
     // Settings at the very right, so it stays where it is while the share button comes and goes.
     settings = { x: Math.floor(W / scale) - setW, w: setW };
     share = shareable ? { x: settings.x - shareW, w: shareW } : null;
+    credits = credited ? { x: settings.x - shareW - creditsW, w: creditsW } : null;
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== H * scale) {
       canvas.height = H * scale;
@@ -112,7 +118,11 @@ export function installTabBar(host: Host) {
       const color = copied ? 0xff55ff55 : hover === 'share' ? 0xffffffa0 : 0xffa0a0a0;
       if (fontReady()) drawString(gfx, label, share.x + Math.trunc((share.w - stringWidth(label)) / 2), 2, color, true);
     }
-    canvas.title = hover === 'share' ? 'Copy a link to this page' : hover === 'settings' ? 'Site settings' : placed.map((t) => BOOKS[t.id].name).join(' · ');
+    if (credits) {
+      if (hover === 'credits') gfx.fill(credits.x, 0, credits.w, H - 1, 0xff222228);
+      if (fontReady()) drawString(gfx, CREDITS, credits.x + PAD, 2, hover === 'credits' ? 0xffffffa0 : 0xffa0a0a0, true);
+    }
+    canvas.title = hover === 'credits' ? 'Who made this book and its texts' : hover === 'share' ? 'Copy a link to this page' : hover === 'settings' ? 'Site settings' : placed.map((t) => BOOKS[t.id].name).join(' · ');
   };
 
   const shareNow = async () => {
@@ -127,7 +137,7 @@ export function installTabBar(host: Host) {
 
   canvas.addEventListener('mousemove', (e) => {
     const id = at(e);
-    canvas.style.cursor = id && (id === 'settings' || id !== bookOf(host.screen)) ? 'pointer' : 'default';
+    canvas.style.cursor = id && (id === 'settings' || id === 'credits' || id !== bookOf(host.screen)) ? 'pointer' : 'default';
     if (id !== hover) {
       hover = id;
       draw();
@@ -141,6 +151,11 @@ export function installTabBar(host: Host) {
     const s = host.screen;
     const id = at(e);
     if (id === 'share') return void shareNow();
+    if (id === 'credits') {
+      if (s?.popup) s.closePopup();
+      creditsOpener(s)?.();
+      return host.invalidate();
+    }
     if (id === 'settings') return toggleSettings(host);
     if (!s || !id || id === bookOf(s)) return;
     if (s.popup) s.closePopup();

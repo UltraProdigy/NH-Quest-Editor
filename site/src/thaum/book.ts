@@ -9,7 +9,7 @@ import { itemLookup } from '../gui/widgets.ts';
 import { drawMultilineTip } from '../nei/draw.ts';
 import { itemsReady, loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
-import { addMark, creditsRow } from '../book/credits.ts';
+import { offerCredits, creditsRow } from '../book/credits.ts';
 import { hitTip, itemKey, useHit } from '../book/items.ts';
 import { LeafPanel, LeafView, leafWidth, PageWheel, text, type Block, type Hit } from '../book/leaf.ts';
 import { Paint, Press, trim } from '../book/parts.ts';
@@ -294,7 +294,7 @@ export class BookScreen extends Screen {
       this.root.add(new Press(r, (gfx, mx, my) => drawTurn(gfx, r.rx, r.ry, r.rw, r.rh, d > 0, contains(r, mx, my), d > 0 || this.paired), () => this.turn(d)));
     }
     if (this.canEdit) kit().addEditsLink(this, 'thaumonomicon');
-    addMark(this, this.credits);
+    offerCredits(this, this.credits);
   }
 
   private pageText(leaf: Leaf): string {

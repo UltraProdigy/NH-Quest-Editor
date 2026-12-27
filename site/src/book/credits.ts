@@ -1,4 +1,4 @@
-// The books' credits: a small mark in the window's corner, or a row of the phone's menu, opens a box with them.
+// The books' credits: a word in the tab bar, or a row of the phone's menu, opens a box with them.
 
 import { Align, BasePanel, CanvasEmpty, contains, Rect, Transform, type Gfx, type Tooltip } from '../gui/core.ts';
 import type { Screen } from '../gui/screen.ts';
@@ -9,9 +9,9 @@ import { scrollBar } from './leaf.ts';
 import { Paint, Press, tipScale } from './parts.ts';
 import { creditLines, type Credit } from './words.ts';
 
-const NAME = 'Credits';
-/** Units; the mark keeps to the margin that the books leave at the window's right. */
-const MARK = 8, WIDTH = 300, PAD = 8, HEAD = 20;
+export const NAME = 'Credits';
+/** Units. */
+const WIDTH = 300, PAD = 8, HEAD = 20;
 const TITLE = 0xffffffff, TEXT = 0xffb4b4bc, LINK = 0xff8fc7ff;
 const RING = ['.#####.', '#..#..#', '#.....#', '#..#..#', '#..#..#', '#..#..#', '.#####.'];
 
@@ -156,11 +156,16 @@ function open(screen: Screen, credits: () => Credit[]) {
   screen.openPopup(new CreditsBox(credits(), () => screen.closePopup()));
 }
 
-/** The mark, the last thing a book's screen is built of; phones have it in their menu instead. */
-export function addMark(screen: Screen, credits: () => Credit[]) {
-  if (isPhone()) return;
-  const r = new Rect(screen.width - MARK - 1, screen.height - MARK - 1, MARK + 1, MARK + 1);
-  screen.root.add(new Press(r, (gfx, mx, my) => drawMark(gfx, r.rx + 1, r.ry + 1, contains(r, mx, my) ? 0xffe6e6ea : 0xff7c7c86), () => open(screen, credits), NAME));
+const offered = new WeakMap<Screen, () => Credit[]>();
+
+/** A book's screen has credits: the tab bar shows the word while it is open; phones have them in their menu. */
+export function offerCredits(screen: Screen, credits: () => Credit[]) {
+  offered.set(screen, credits);
+}
+/** Opens the credits of the screen shown; null when it has none. */
+export function creditsOpener(screen: Screen | null): (() => void) | null {
+  const credits = screen && offered.get(screen);
+  return credits ? () => open(screen, credits) : null;
 }
 export const creditsRow = (screen: Screen, credits: () => Credit[]): MenuRow => ({
   name: NAME, here: false, icon: (gfx, x, y) => drawMark(gfx, x + 2, y + 2, 0xffa0a0a0), pick: () => open(screen, credits),

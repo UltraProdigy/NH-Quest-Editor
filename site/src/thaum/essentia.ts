@@ -8,7 +8,7 @@ import { drawMultilineTip } from '../nei/draw.ts';
 import { aspectInfo, aspectKeyOf } from '../nei/aspects.ts';
 import { loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
-import { addMark, creditsRow } from '../book/credits.ts';
+import { offerCredits, creditsRow } from '../book/credits.ts';
 import { hitTip, itemKey, useHit } from '../book/items.ts';
 import { gap, heading, LeafPanel, LeafView, leafWidth, PageWheel, text, type Block, type Hit } from '../book/leaf.ts';
 import { Paint, Press } from '../book/parts.ts';
@@ -272,7 +272,7 @@ export class EssentiaScreen extends Screen {
       const r = rect(d < 0 ? at.back : at.on);
       this.root.add(new Press(r, (gfx, mx, my) => drawTurn(gfx, r.rx, r.ry, r.rw, r.rh, d > 0, contains(r, mx, my), true), () => this.turn(d)));
     }
-    addMark(this, this.credits);
+    offerCredits(this, this.credits);
   }
 
   // ---------------------------------------------------------------- drawing and input

@@ -16,7 +16,7 @@ import { isPhone, type MenuRow } from '../phoneMenu.ts';
 import { artsReady } from '../book/art.ts';
 import { hitTip, itemKey, useHit } from '../book/items.ts';
 import { LeafPanel, LeafView, leafWidth, PageWheel, type Hit } from '../book/leaf.ts';
-import { addMark, creditsRow } from '../book/credits.ts';
+import { offerCredits, creditsRow } from '../book/credits.ts';
 import { addMessage, drawTip, Paint, Press, trim } from '../book/parts.ts';
 import type { Turn } from '../book/recipe.ts';
 import { creditsOf } from './credits.ts';
@@ -262,7 +262,7 @@ export class LexicaScreen extends Screen {
   build() {
     this.buildBook();
     if (this.canEdit) kit().addEditsLink(this, 'lexica');
-    addMark(this, this.credits);
+    offerCredits(this, this.credits);
   }
   private buildBook() {
     const { book, place } = this;

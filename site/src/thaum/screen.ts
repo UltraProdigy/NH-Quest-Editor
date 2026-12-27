@@ -11,7 +11,7 @@ import { splitString } from '../gui/text.ts';
 import { invalidate } from '../gui/frame.ts';
 import { loadItemKeys } from '../itemKeys.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
-import { addMark, creditsRow } from '../book/credits.ts';
+import { offerCredits, creditsRow } from '../book/credits.ts';
 import { addMessage, Paint, Press, tipScale, trim } from '../book/parts.ts';
 import { plainName } from '../book/words.ts';
 import { dataUrl } from '../gui/assets.ts';
@@ -366,7 +366,7 @@ export class ThaumScreen extends Screen {
   build() {
     this.buildMap();
     if (this.canEdit()) kit().addEditsLink(this, 'thaumonomicon');
-    addMark(this, () => this.credits());
+    offerCredits(this, () => this.credits());
   }
   private buildMap() {
     const W = this.width, H = this.height;
