@@ -50,6 +50,8 @@ public final class LexicaBookExporter implements LexicaBook.Game {
         { "conjuration", "conjurationCatalyst" }, { "elven", "alfPortal" }, { "brew", "brewery" }, { "terrasteel", "terraPlate" } };
 
     private final File out;
+    /** As ThaumBookExporter's. */
+    private final File english;
     private final BookStacks stacks = new BookStacks();
     private LexicaRights rights;
     private LexicaBook book;
@@ -58,7 +60,12 @@ public final class LexicaBookExporter implements LexicaBook.Game {
     private int itemCount, mappings, mappingsWithoutItem;
 
     public LexicaBookExporter(File booksDir) {
+        this(booksDir, null);
+    }
+
+    public LexicaBookExporter(File booksDir, File english) {
         this.out = new File(booksDir, "lexica");
+        this.english = english;
     }
 
     /** Throws when Botania is missing, too much can't be read, or the output holds what must not leave the client. */
@@ -76,8 +83,9 @@ public final class LexicaBookExporter implements LexicaBook.Game {
     private Map<String, Object> write(long started) throws Exception {
         String version = BookStacks.modVersion("Botania");
         if (version == null) throw new ThaumFiles.Problem("Botania is not loaded.");
-        if (EXPORT_PAGE_TEXT) rights = new LexicaRights(new ModJars());
+        if (EXPORT_PAGE_TEXT && english == null) rights = new LexicaRights(new ModJars());
         book = new LexicaBook(this, rights);
+        book.keepText = english != null;
         Collection<?> categories = (Collection<?>) callStatic(API + "BotaniaAPI", "getAllCategories");
         Collection<?> entries = (Collection<?>) callStatic(API + "BotaniaAPI", "getAllEntries");
         if (categories.isEmpty()) throw new ThaumFiles.Problem("Botania has no categories.");
@@ -119,6 +127,7 @@ public final class LexicaBookExporter implements LexicaBook.Game {
         JsonObject ores = stacks.ores();
         root.add("ores", ores);
         root.add("warnings", book.warnings);
+        if (english != null) return BookLang.write(out, BookLang.of("lexica", BookLang.locale(), BookLang.read(english), root), started);
         int bytes = rights == null ? ThaumFiles.write(out, "lexica.json", root, LexicaBook.TEXT, false, book.textsRead())
             : rights.write(out, "lexica.json", root, BookFiles.resource("lexica-notice.txt"), book.textsRead());
 

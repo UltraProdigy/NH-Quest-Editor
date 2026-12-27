@@ -234,6 +234,36 @@ public final class GtnhCalcOracleMod {
             LOG.error("GTNH lang stage: guide export failed.", cause);
             info.put("guideError", String.valueOf(cause));
         }
+        // Another language's texts only where the en_US boot's book let them through (BookLang).
+        final boolean en = localeDir.getName().equals("en_US");
+        final java.io.File enBooks = new java.io.File(new java.io.File(localeDir.getParentFile(), "en_US"), "books");
+        try {
+            final java.io.File thaum = new java.io.File(enBooks, "thaum/thaum.json");
+            if (!en && !thaum.isFile()) throw new dev.gtnhplanner.calcoracle.books.ThaumFiles.Problem("the en_US boot wrote no Thaumonomicon");
+            info.put("thaum", exportBook(new Book() {
+                @Override
+                public java.util.Map<String, Object> export() throws Exception {
+                    return en ? new dev.gtnhplanner.calcoracle.books.ThaumBookExporter(dir).export()
+                        : new dev.gtnhplanner.calcoracle.books.ThaumBookExporter(dir, thaum).export();
+                }
+            }, false));
+        } catch (Throwable t) {
+            // The log is public: the reason only.
+            info.put("thaumError", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
+        }
+        try {
+            final java.io.File lexica = new java.io.File(enBooks, "lexica/lexica.json");
+            if (!en && !lexica.isFile()) throw new dev.gtnhplanner.calcoracle.books.ThaumFiles.Problem("the en_US boot wrote no Lexica Botania");
+            info.put("lexica", exportBook(new Book() {
+                @Override
+                public java.util.Map<String, Object> export() throws Exception {
+                    return en ? new dev.gtnhplanner.calcoracle.books.LexicaBookExporter(dir).export()
+                        : new dev.gtnhplanner.calcoracle.books.LexicaBookExporter(dir, lexica).export();
+                }
+            }, false));
+        } catch (Throwable t) {
+            info.put("lexicaError", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
+        }
         try {
             dev.gtnhplanner.calcoracle.books.BookFiles.writeJson(new java.io.File(dir, "info.json"), info);
         } catch (Throwable t) {

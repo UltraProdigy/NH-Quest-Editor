@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { noiseOf, noiseByMod, translate, coverage, checkNames, buildBooks, pageKey, FORMAT } from './lang-build.mjs';
+import { noiseOf, noiseByMod, translate, coverage, checkNames, buildBooks, pageKey, atPath, notShown, FORMAT } from './lang-build.mjs';
 
 const en = {
   'i:gregtech:gt.blockmachines@1': 'Basic Macerator',
@@ -122,4 +122,30 @@ test('a guide page key ignores language and ref names only', () => {
   const a = { language: 'en_us', tree: { ref: { item: 'x', name: 'X' }, name: 'Tag' } };
   assert.equal(pageKey(a), pageKey({ ...a, language: 'zh_cn', tree: { ref: { item: 'x', name: '叉' }, name: 'Tag' } }));
   assert.notEqual(pageKey(a), pageKey({ ...a, tree: { ref: { item: 'x', name: 'X' }, name: 'Other' } }));
+});
+
+test('books: Thaumonomicon and Lexica texts only where the English book shows one, else the book is left out', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lang-books-test-'));
+  const out = path.join(root, 'out');
+  fs.mkdirSync(out);
+  const put = (f, v) => {
+    fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+    fs.writeFileSync(path.join(root, f), JSON.stringify(v));
+  };
+  put('en_US/books/thaum/thaum.json', { research: [{ key: 'A', about: { withheld: 'Thaumcraft' } }, { key: 'B', pages: [{ text: 'Hi', by: 'EMT' }] }] });
+  put('en_US/books/lexica/lexica.json', { entries: [{ key: 'e', pages: [{ text: 'Flowers' }, { withheld: true }] }] });
+  put('zh_CN/books/thaum/thaum.lang.json', { texts: { 'research/B/pages/0': '嗨' }, names: { 'research/A/name': '甲' } });
+  put('zh_CN/books/lexica/lexica.lang.json', { texts: { 'entries/e/pages/0': '花', 'entries/e/pages/1': '神秘' }, names: {} });
+  put('zh_CN/books/info.json', {});
+  const res = buildBooks(root, 'zh_CN', out);
+  assert.deepEqual(res.thaum, { texts: 1, names: 1 });
+  assert.equal(res.lexica, undefined);
+  assert.match(res.warnings.join('\n'), /lexica left out, 1 text/);
+  const x = path.join(root, 'x');
+  fs.mkdirSync(x);
+  execFileSync('tar', ['-xzf', path.join(out, res.file), '-C', x]);
+  assert.deepEqual(fs.readdirSync(x).sort(), ['thaum.json']);
+  assert.equal(notShown({ research: [{ key: 'A', about: { withheld: 'Thaumcraft' } }] }, { texts: { 'research/A/about': '神秘' } }).length, 1);
+  assert.equal(atPath({ pages: [{ text: 'a' }, { text: 'b' }] }, 'pages/1').text, 'b');
+  fs.rmSync(root, { recursive: true, force: true });
 });

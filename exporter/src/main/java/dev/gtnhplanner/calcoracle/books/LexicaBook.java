@@ -110,6 +110,8 @@ final class LexicaBook {
     int entries, pages, texts, taglines, missingTexts, literalTexts, unnamed, hidden, emptyPages, unknownPages, readded, orphans;
     int failedEntries, failedPages, failedRecipes;
     long textLength;
+    /** Puts each text into its node, for BookLang; never written as it is. */
+    boolean keepText;
 
     LexicaBook(Game game, LexicaRights rights) {
         this.game = game;
@@ -328,7 +330,7 @@ final class LexicaBook {
         }
         read.add(text);
         textLength += text.length();
-        JsonObject o = ThaumFiles.textInfo(TEXT, key, text, false);
+        JsonObject o = ThaumFiles.textInfo(TEXT, key, text, keepText);
         if (rights != null) rights.add(o, key, text);
         if (o.has("literal")) literalTexts++;
         for (String code : ThaumFiles.codes(TEXT, text).keySet()) ThaumFiles.count(codes, code);

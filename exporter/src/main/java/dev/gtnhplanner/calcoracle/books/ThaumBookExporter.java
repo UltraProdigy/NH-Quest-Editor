@@ -50,6 +50,8 @@ public final class ThaumBookExporter {
     private static final String[] FLAGS = { "Special", "Secondary", "Round", "Stub", "Virtual", "Concealed", "Hidden", "Lost", "AutoUnlock" };
 
     private final File out;
+    /** The en_US book of this build, when this is another language's boot: then only BookLang's texts are written. */
+    private final File english;
     private final JsonArray warnings = new JsonArray();
     private final List<String> texts = new ArrayList<String>();
     private final BookStacks stacks = new BookStacks();
@@ -70,7 +72,12 @@ public final class ThaumBookExporter {
     private String research, tabKey;
 
     public ThaumBookExporter(File booksDir) {
+        this(booksDir, null);
+    }
+
+    public ThaumBookExporter(File booksDir, File english) {
         this.out = new File(booksDir, "thaum");
+        this.english = english;
     }
 
     /** Throws when Thaumcraft is missing, too much can't be read, or the output holds what must not leave the client. */
@@ -92,7 +99,7 @@ public final class ThaumBookExporter {
         if (((Map<?, ?>) categories).isEmpty()) throw new ThaumFiles.Problem("Thaumcraft has no research tabs.");
 
         List<String> noJar = new ArrayList<String>();
-        if (EXPORT_PAGE_TEXT) {
+        if (EXPORT_PAGE_TEXT && english == null) {
             try {
                 rights = new ThaumRights(ModJars.all(noJar));
             } catch (Exception | LinkageError e) {
@@ -197,6 +204,7 @@ public final class ThaumBookExporter {
         root.add("aspects", aspects);
         root.add("ores", oreTable);
         root.add("warnings", warnings);
+        if (english != null) return BookLang.write(out, BookLang.of("thaum", BookLang.locale(), BookLang.read(english), root), started);
         int bytes = rights == null ? ThaumFiles.write(out, "thaum.json", root, ThaumFiles.THAUM, false, texts)
             : rights.write(out, "thaum.json", root, BookFiles.resource("thaum-notice.txt"));
 
@@ -438,7 +446,7 @@ public final class ThaumBookExporter {
         // An untranslated key comes back as itself.
         if (!text.equals(key) || !ThaumFiles.isLangKey(key)) texts.add(text);
         textLength += text.length();
-        JsonObject o = ThaumFiles.textInfo(key, text, false);
+        JsonObject o = ThaumFiles.textInfo(key, text, english != null);
         for (Map.Entry<String, JsonElement> e : o.entrySet()) into.add(e.getKey(), e.getValue());
         if (o.has("literal")) literalTexts++;
         for (String code : ThaumFiles.codes(text).keySet()) ThaumFiles.count(codes, code);
