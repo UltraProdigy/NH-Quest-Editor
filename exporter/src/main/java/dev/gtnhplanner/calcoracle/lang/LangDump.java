@@ -62,7 +62,7 @@ public final class LangDump {
         waitForNei(10L * 60L * 1000L);
         info.put("neiWaitMs", Long.valueOf(System.currentTimeMillis() - t0));
         t0 = System.currentTimeMillis();
-        List<ItemStack> stacks = stacks();
+        Map<String, ItemStack> stacks = stacks();
         info.put("stacks", Integer.valueOf(stacks.size()));
         info.put("collectMs", Long.valueOf(System.currentTimeMillis() - t0));
 
@@ -129,12 +129,14 @@ public final class LangDump {
         GtnhCalcOracleMod.LOG.info("GTNH lang stage switched to {} ({}).", code, full ? "full reload" : "language reload");
     }
 
-    private Map<String, Object> dump(String name, List<ItemStack> stacks) throws Exception {
+    private Map<String, Object> dump(String name, Map<String, ItemStack> stacks) throws Exception {
         long t0 = System.currentTimeMillis();
         Map<String, String> out = new TreeMap<String, String>();
         int failed = 0;
-        for (ItemStack stack : stacks) {
-            String key = key(stack);
+        // Keys from collection time: some items add a tag to themselves when named.
+        for (Map.Entry<String, ItemStack> e : stacks.entrySet()) {
+            String key = e.getKey();
+            ItemStack stack = e.getValue();
             try {
                 out.put("i:" + key, stack.getDisplayName());
                 List<String> lines = tooltip(stack);
@@ -225,7 +227,7 @@ public final class LangDump {
     }
 
     /** Every stack the data stage can name: NEI's item list, the ore dictionary and recipe ingredients and outputs. */
-    private static List<ItemStack> stacks() {
+    private static Map<String, ItemStack> stacks() {
         Map<String, ItemStack> all = new TreeMap<String, ItemStack>();
         Object items = staticField("codechicken.nei.ItemList", "items");
         if (items instanceof Collection) {
@@ -247,7 +249,7 @@ public final class LangDump {
             add(all, ((Map.Entry<?, ?>) e).getKey());
             add(all, ((Map.Entry<?, ?>) e).getValue());
         }
-        return new ArrayList<ItemStack>(all.values());
+        return all;
     }
 
     private static void add(Map<String, ItemStack> all, Object o) {

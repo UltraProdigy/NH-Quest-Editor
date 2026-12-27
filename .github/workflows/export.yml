@@ -491,6 +491,8 @@ jobs:
         run: |
           export XDG_DATA_HOME="$HOME/.local/share"
           sed -i 's/^lang:.*/lang:zh_CN/' options.txt
+          # HeadlessNH stops at the main menu if its markers from the first start are still there.
+          rm -f "$WORK"/markers/.*.headlessnh
           sed -i "s#^-Dgtnh.oracle.stageManifest=.*#-Dgtnh.oracle.stageManifest=$WORK/out/stages-coldboot.json#" "$WORK/client/launch.argv"
           grep -c '^-Dgtnh.oracle.stageManifest=.*stages-coldboot.json' "$WORK/client/launch.argv"
           echo "coldboot_launch $(date +%s)" >> "$WORK/out/timings.txt"
