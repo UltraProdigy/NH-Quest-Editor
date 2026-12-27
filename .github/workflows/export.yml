@@ -1043,6 +1043,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           RELEASE: ${{ steps.release.outputs.name }}
+          LANG_DONE: ${{ steps.outcome.outputs.lang }}
         run: |
           json=$(ls "$WORK"/oracle/records/*.json | head -n1)
           gzip -6 -c "$json" > "$WORK/export.json.gz"
@@ -1085,26 +1086,40 @@ jobs:
           done
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
           echo "published=true" >> "$GITHUB_OUTPUT"
-          for s in books books.thaum books.lexica structures; do
-            pack=books.guide.tar.gz
-            if [ "$s" != books ]; then pack=$s.tar.gz; fi
-            # Packed only when that book or the structures are done.
-            [ -f "$WORK/$pack" ] || continue
-            # Books and structures aren't in the full export's own assets: as a partial run publishes them, marker last.
+          for s in books books.thaum books.lexica structures lang; do
             dir="$WORK/stage-assets"
             mkdir -p "$dir"
-            cp "$WORK/$pack" "$dir/"
-            digests=$(cd "$dir" && sha256sum "$pack" | jq -Rn '[inputs | split("  ") | {(.[1]): "sha256:\(.[0])"}] | add')
-            jq --argjson files "$digests" '. + {files: $files}' "$WORK/out/stages.json" > "$dir/$s.stages.json"
+            if [ "$s" = lang ]; then
+              # Only the languages that were exported; the marker says which.
+              [ "$LANG_DONE" = true ] || continue
+              cp "$WORK"/lang-assets/lang.*.json.gz "$dir/"
+              packs=($(cd "$dir" && ls lang.*.json.gz))
+            else
+              pack=books.guide.tar.gz
+              if [ "$s" != books ]; then pack=$s.tar.gz; fi
+              # Packed only when that book or the structures are done.
+              [ -f "$WORK/$pack" ] || continue
+              cp "$WORK/$pack" "$dir/"
+              packs=("$pack")
+            fi
+            # Books, structures and lang aren't in the full export's own assets: as a partial run publishes them, marker last.
+            digests=$(cd "$dir" && sha256sum "${packs[@]}" | jq -Rn '[inputs | split("  ") | {(.[1]): "sha256:\(.[0])"}] | add')
+            extra='{}'
+            if [ "$s" = lang ]; then extra=$(jq -c '{lang: .}' "$WORK/lang-assets/lang-report.json"); fi
+            jq --argjson files "$digests" --argjson extra "$extra" '. + $extra + {files: $files}' "$WORK/out/stages.json" > "$dir/$s.stages.json"
             for wait in 30 60 0; do
-              if (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$pack" &&
+              if (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${packs[@]}" &&
                 gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$s.stages.json"); then
-                echo "Published $pack and $s.stages.json to $release" >> "$GITHUB_STEP_SUMMARY"
+                echo "Published ${packs[*]} and $s.stages.json to $release" >> "$GITHUB_STEP_SUMMARY"
                 break
               fi
               if [ "$wait" = 0 ]; then
-                if [ "$s" = structures ]; then title="Structures publish failed"; else title="Books publish failed"; fi
-                echo "::error title=$title::Could not publish $pack to $release."
+                case "$s" in
+                  structures) title="Structures publish failed" ;;
+                  lang) title="Lang publish failed" ;;
+                  *) title="Books publish failed" ;;
+                esac
+                echo "::error title=$title::Could not publish ${packs[*]} to $release."
                 echo "$s: could not upload to $release" >> "$WORK/out/publish-failures.txt"
                 break
               fi
@@ -1130,6 +1145,7 @@ jobs:
           THAUM: ${{ steps.outcome.outputs.thaum }}
           LEXICA: ${{ steps.outcome.outputs.lexica }}
           STRUCTURES: ${{ steps.outcome.outputs.structures }}
+          LANG_DONE: ${{ steps.outcome.outputs.lang }}
         run: |
           tag=$(cat "$WORK/out/daily-tag.txt")
           release=${RELEASE:?}
@@ -1198,6 +1214,14 @@ jobs:
               skip structures "the structures stage wrote nothing."
             fi
           fi
+          if [ "${LANG_DONE:-}" = true ]; then
+            if ls "$WORK"/lang-assets/lang.*.json.gz >/dev/null 2>&1; then
+              cp "$WORK"/lang-assets/lang.*.json.gz "$dir/"
+              stages+=(lang)
+            else
+              skip lang "the lang stage wrote no files."
+            fi
+          fi
           if [ ${#stages[@]} -eq 0 ]; then
             echo "::error title=Nothing to publish::No done stage has its files."
             exit 1
@@ -1215,11 +1239,15 @@ jobs:
               files=(books.guide.tar.gz)
             elif [[ "$s" == books.* ]] || [ "$s" = structures ]; then
               files=("$s.tar.gz")
+            elif [ "$s" = lang ]; then
+              files=($(cd "$dir" && ls lang.*.json.gz))
             else
               files=("$s.icons.tar.gz")
             fi
             digests=$(cd "$dir" && sha256sum "${files[@]}" | jq -Rn '[inputs | split("  ") | {(.[1]): "sha256:\(.[0])"}] | add')
-            jq --argjson files "$digests" '. + {files: $files}' "$WORK/out/stages.json" > "$dir/$s.stages.json"
+            extra='{}'
+            if [ "$s" = lang ]; then extra=$(jq -c '{lang: .}' "$WORK/lang-assets/lang-report.json"); fi
+            jq --argjson files "$digests" --argjson extra "$extra" '. + $extra + {files: $files}' "$WORK/out/stages.json" > "$dir/$s.stages.json"
             # Marker last: a stage whose upload stops halfway isn't used by the build.
             if (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}" &&
               gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$s.stages.json"); then
