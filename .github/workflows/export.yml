@@ -16,7 +16,9 @@ name: Export game data
 # data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships, and the
 # Thaumonomicon without its pictures or Thaumcraft's own text and the Lexica Botania; dropped for a saved
 # version) and structures (StructureLib multiblocks built per tier and channel, with block meshes; latest only, so
-# dropped for a saved version too). The run writes stages.json to the results saying what it holds. A partial
+# dropped for a saved version too). "lang" is a spike, only run when named and never published: the
+# game's own strings in en_US and zh_CN, switched at runtime and from a second, zh_CN cold boot, as an artifact.
+# The run writes stages.json to the results saying what it holds. A partial
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
 # a marker each: books.stages.json for the guide, books.thaum.stages.json for the Thaumonomicon and
@@ -78,7 +80,7 @@ on:
         type: boolean
         default: false
       stages:
-        description: "Stages to run: all, or a list of data, items, quests, books, structures"
+        description: "Stages to run: all, or a list of data, items, quests, books, structures (lang: spike, only when named)"
         required: false
         default: all
       icon_size:
@@ -155,9 +157,14 @@ jobs:
         env:
           STAGES: ${{ inputs.stages }}
           VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
           set -o pipefail
           bash exporter/scripts/resolve-stages.sh "$STAGES" "$VERSION" | tee -a "$GITHUB_OUTPUT"
+          if [ "$PUBLISH" = true ] && grep -q '^lang=true' "$GITHUB_OUTPUT"; then
+            echo "::error title=Lang stage not publishable::The lang stage is a spike; run it with publish off."
+            exit 1
+          fi
           if grep -q '^data_added=true' "$GITHUB_OUTPUT"; then
             echo "::notice title=Data stage added::Item icons are found by walking the recipes, so the data stage runs too."
           fi
@@ -351,6 +358,7 @@ jobs:
           QUESTS: ${{ steps.stages.outputs.quests }}
           BOOKS: ${{ steps.stages.outputs.books }}
           STRUCTURES: ${{ steps.stages.outputs.structures }}
+          LANG_STAGE: ${{ steps.stages.outputs.lang }}
           VERSION: ${{ inputs.version }}
           ICON_SIZE: ${{ inputs.icon_size }}
           ICON_RENDERER: ${{ inputs.icon_renderer }}
@@ -400,6 +408,13 @@ jobs:
           if [ "$STRUCTURES" = "true" ]; then
             args+=(--jvm-arg "-Dgtnh.oracle.structuresDir=$WORK/oracle/structures")
           fi
+          if [ "$LANG_STAGE" = "true" ]; then
+            args+=(
+              --jvm-arg "-Dgtnh.oracle.langDir=$WORK/oracle/lang"
+              --jvm-arg "-Dgtnh.oracle.langSwitch=zh_CN,en_US"
+              --jvm-arg "-Dgtnh.oracle.langRefresh=zh_CN"
+            )
+          fi
           prism-bootstrap . \
             --platform linux \
             --headless \
@@ -416,7 +431,14 @@ jobs:
         env:
           ENTER_WORLD: ${{ inputs.enter_world }}
           MIPMAP_LEVELS: ${{ inputs.mipmap_levels }}
+          LANG_STAGE: ${{ steps.stages.outputs.lang }}
         run: |
+          if [ "$LANG_STAGE" = "true" ]; then
+            opts="$WORK/client/.minecraft/options.txt"
+            touch "$opts"
+            sed -i '/^lang:/d' "$opts"
+            echo "lang:en_US" >> "$opts"
+          fi
           cp "$WORK/gtnh-calc-oracle.jar" "$WORK/client/.minecraft/mods/"
           if [ "$ENTER_WORLD" = "true" ]; then
             curl -sSL -o "$WORK/client/.minecraft/mods/headlessnh-1.1.1.jar" "$HEADLESSNH_URL"
@@ -460,6 +482,52 @@ jobs:
           echo "Game exit code: $rc"
           echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
           tail -n 60 "$WORK/out/client.log"
+
+      - name: Run the lang stage again from a zh_CN cold boot
+        if: always() && steps.stages.outputs.lang == 'true' && steps.run.outcome == 'success'
+        working-directory: ${{ env.WORK }}/client/.minecraft
+        env:
+          MAX_MINUTES: ${{ inputs.max_minutes }}
+        run: |
+          export XDG_DATA_HOME="$HOME/.local/share"
+          sed -i 's/^lang:.*/lang:zh_CN/' options.txt
+          sed -i "s#^-Dgtnh.oracle.stageManifest=.*#-Dgtnh.oracle.stageManifest=$WORK/out/stages-coldboot.json#" "$WORK/client/launch.argv"
+          grep -c '^-Dgtnh.oracle.stageManifest=.*stages-coldboot.json' "$WORK/client/launch.argv"
+          echo "coldboot_launch $(date +%s)" >> "$WORK/out/timings.txt"
+          set +e
+          timeout --signal=TERM --kill-after=60 "${MAX_MINUTES}m" \
+            xvfb-run -a -s "-screen 0 1280x720x24" \
+            bash -c 'mapfile -t argv < "$2"; env $(grep -v "^\s*#" "$1" | xargs) "${argv[0]}" "${argv[@]:1}"' \
+            _ "$WORK/client/launch.env" "$WORK/client/launch.argv" 2>&1 \
+            | ts '%s' > "$WORK/out/client-coldboot.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "coldboot_exit $(date +%s)" >> "$WORK/out/timings.txt"
+          echo "Cold boot exit code: $rc"
+          tail -n 40 "$WORK/out/client-coldboot.log"
+
+      - name: Set up Node
+        if: always() && steps.stages.outputs.lang == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Compare the lang dumps
+        if: always() && steps.stages.outputs.lang == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The site's names today: the published export, the same build when daily_tag matches its daily-tag.txt.
+          mkdir -p "$WORK/site-export"
+          gh release download game-data -R "$GITHUB_REPOSITORY" -p export.json.gz -p daily-tag.txt -D "$WORK/site-export"
+          echo "Site export: $(cat "$WORK/site-export/daily-tag.txt"), this run: $(cat "$WORK/out/daily-tag.txt")"
+          gzip -dc "$WORK/site-export/export.json.gz" | jq -c '[.. | objects | select(has("kind") and has("displayName"))
+            | select(.kind == "item" or .kind == "fluid")
+            | if .kind == "item" then ["i:" + .registryId + "@" + (.meta | tostring) + (if .nbt then "#" + .nbt else "" end), .displayName]
+              else ["f:" + .id, .displayName] end] | unique | map({(.[0]): .[1]}) | add' > "$WORK/site-names.json"
+          rm -rf "$WORK/site-export"
+          node exporter/scripts/lang-spike-diff.mjs "$WORK/oracle/lang" "$WORK/site-names.json" "$WORK/out/timings.txt" "$WORK/out/lang-diff.md"
+          cat "$WORK/out/lang-diff.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check which stages finished
         # From stages.json, which the exporter rewrites as each stage ends: a stage it doesn't list as
@@ -561,6 +629,7 @@ jobs:
             milestone icons_finished 'GTNH calculation oracle icon export finished'
             milestone books_written 'GTNH books stage wrote'
             milestone structures_written 'GTNH structures stage wrote'
+            milestone lang_written 'GTNH lang stage wrote .*readyAt'
           fi
           start=$(awk '$1=="game_launch"{print $2}' "$out/timings.txt")
           {
@@ -780,6 +849,10 @@ jobs:
           cp -r "$WORK/client/.minecraft/crash-reports" "$out/" 2>/dev/null || true
           cp "$WORK/client/.minecraft/logs/fml-client-latest.log" "$out/" 2>/dev/null || true
           gzip -9 -k "$out/client.log" 2>/dev/null || true
+          gzip -9 "$out/client-coldboot.log" 2>/dev/null || true
+          if [ -d "$WORK/oracle/lang" ]; then
+            tar -C "$WORK/oracle" -czf "$WORK/lang-spike.tar.gz" lang
+          fi
           if ls "$WORK"/oracle/records/*.json >/dev/null 2>&1; then
             tar -C "$WORK/oracle" -czf "$out/oracle-records.tar.gz" records
           fi
@@ -858,6 +931,15 @@ jobs:
           path: ${{ env.WORK }}/structures.tar.gz
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Upload lang spike
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: export-lang-spike
+          path: ${{ env.WORK }}/lang-spike.tar.gz
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Fail if no export was produced
         # Only when no stage is done (so a single-stage run of a failing stage fails here); otherwise the

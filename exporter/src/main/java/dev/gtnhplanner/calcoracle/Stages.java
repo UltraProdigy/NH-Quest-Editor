@@ -22,15 +22,24 @@ public final class Stages {
         /** GuideNH pages, pictures, LaTeX and Mermaid from the guide pack the client ships. */
         BOOKS("books", true),
         /** StructureLib multiblocks built in a dummy world: shapes per tier and channel, no textures. */
-        STRUCTURES("structures", true);
+        STRUCTURES("structures", true),
+        /** Spike: names, tooltips, NEI handler names and quest texts per language; only when named, never published. */
+        LANG("lang", true, false);
 
         public final String id;
         /** False for stages that are accepted but have no exporter yet. */
         public final boolean implemented;
+        /** Whether "all" and a full export include it. */
+        public final boolean inAll;
 
         Stage(String id, boolean implemented) {
+            this(id, implemented, true);
+        }
+
+        Stage(String id, boolean implemented, boolean inAll) {
             this.id = id;
             this.implemented = implemented;
+            this.inAll = inAll;
         }
 
         static Stage byId(String id) {
@@ -74,7 +83,9 @@ public final class Stages {
         for (String part : spec.trim().toLowerCase(Locale.ROOT).split("[,\\s]+")) {
             if (part.isEmpty()) continue;
             if (part.equals("all")) {
-                requested.addAll(EnumSet.allOf(Stage.class));
+                for (Stage stage : Stage.values()) {
+                    if (stage.inAll) requested.add(stage);
+                }
                 continue;
             }
             Stage stage = Stage.byId(part);
@@ -121,7 +132,7 @@ public final class Stages {
     /** Whether every stage with an exporter runs, i.e. the output is a full export. */
     public boolean complete() {
         for (Stage stage : Stage.values()) {
-            if (stage.implemented && !run.contains(stage)) return false;
+            if (stage.implemented && stage.inAll && !run.contains(stage)) return false;
         }
         return true;
     }

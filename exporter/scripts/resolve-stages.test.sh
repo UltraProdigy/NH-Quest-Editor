@@ -37,6 +37,12 @@ expect "data books" "data,books|false|true|false|false|true|false"
 expect "items quests" "data,items,quests|false|true|true|true|false|false"
 expect "books,structures" "books,structures|false|false|false|false|true|true"
 expect structures "structures|false|false|false|false|false|true"
+expect lang "lang|false|false|false|false|false|false"
+expect "lang data" "data,lang|false|true|false|false|false|false"
+expect "all lang" "data,items,quests,books,structures,lang|true|true|true|true|true|true"
+has all "" "lang=false"
+has lang "" "lang=true"
+has lang 2.9.1 "lang=true"
 expect "data,icons" error
 expect "*" error
 

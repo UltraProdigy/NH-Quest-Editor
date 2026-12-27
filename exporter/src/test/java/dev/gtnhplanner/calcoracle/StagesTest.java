@@ -97,6 +97,17 @@ class StagesTest {
     }
 
     @Test
+    void langRunsOnlyWhenNamed() {
+        Stages s = Stages.parse("lang", false);
+        assertEquals(Collections.singletonList("lang"), s.run());
+        assertFalse(s.complete());
+        assertFalse(Stages.parse("all", false).has(Stages.Stage.LANG));
+        Stages both = Stages.parse("all lang", false);
+        assertTrue(both.has(Stages.Stage.LANG));
+        assertTrue(both.complete());
+    }
+
+    @Test
     void unknownOrEmptyListsAreRejected() {
         assertThrows(IllegalArgumentException.class, () -> Stages.parse("data,icons", false));
         assertThrows(IllegalArgumentException.class, () -> Stages.parse(" , ", false));

@@ -8,6 +8,8 @@ set -f
 
 all="data items quests books structures"
 implemented="data items quests books structures"
+# Only when named: not in "all" and not needed for a full export.
+extra="lang"
 spec=$(printf '%s' "${1:-}" | tr '[:upper:],' '[:lower:] ')
 [ -n "${spec// /}" ] || spec=all
 
@@ -17,9 +19,9 @@ for s in $spec; do
     asked=" $all "
     continue
   fi
-  case " $all " in
+  case " $all $extra " in
     *" $s "*) ;;
-    *) echo "Unknown export stage \"$s\"; known: all, ${all// /, }" >&2; exit 1 ;;
+    *) echo "Unknown export stage \"$s\"; known: all, ${all// /, }, ${extra// /, }" >&2; exit 1 ;;
   esac
   case "$asked" in *" $s "*) ;; *) asked="$asked$s " ;; esac
 done
@@ -41,10 +43,10 @@ fi
 has() { case "$asked" in *" $1 "*) return 0 ;; esac; return 1; }
 # In the exporter's order, so the list reads the same in the summary and stages.json.
 requested=() run=() pending=()
-for s in $all; do
+for s in $all $extra; do
   has "$s" || continue
   requested+=("$s")
-  case " $implemented " in *" $s "*) run+=("$s") ;; *) pending+=("$s") ;; esac
+  case " $implemented $extra " in *" $s "*) run+=("$s") ;; *) pending+=("$s") ;; esac
 done
 on() { case " ${run[*]-} " in *" $1 "*) echo true ;; *) echo false ;; esac; }
 
@@ -71,6 +73,7 @@ echo "items=$(on items)"
 echo "quests=$(on quests)"
 echo "books=$(on books)"
 echo "structures=$(on structures)"
+echo "lang=$(on lang)"
 echo "data_added=$added"
 echo "dropped=$dropped"
 echo "complete=$complete"

@@ -71,6 +71,11 @@ public final class GtnhCalcOracleMod {
                     LOG.info("Export stage {} has no exporter yet; skipped.", stage);
                 }
 
+                boolean client = FMLCommonHandler.instance().getSide().isClient();
+                if (stages.has(Stages.Stage.LANG)) {
+                    exportLang(client);
+                }
+
                 // A stage that fails is recorded in stages.json and the others go on; the workflow
                 // publishes only the stages listed as done.
                 if (stages.has(Stages.Stage.DATA)) {
@@ -95,7 +100,6 @@ public final class GtnhCalcOracleMod {
                     }
                 }
 
-                boolean client = FMLCommonHandler.instance().getSide().isClient();
                 if (stages.has(Stages.Stage.BOOKS)) {
                     exportBooks(client);
                 }
@@ -189,6 +193,26 @@ public final class GtnhCalcOracleMod {
                 if (stages.has(stage)) StageManifest.failed(stage.id, "the icon pass could not start: " + t);
             }
             exitWithManifest(stages);
+        }
+    }
+
+    /** The lang spike: dumps under gtnh.oracle.langDir, never published. */
+    private static void exportLang(boolean client) {
+        StageManifest.mark("langStarted");
+        if (!client) {
+            StageManifest.failed(Stages.Stage.LANG.id, "the lang stage needs the client");
+            return;
+        }
+        try {
+            LOG.info("GTNH lang stage started.");
+            java.io.File dir = new java.io.File(System.getProperty("gtnh.oracle.langDir", "lang"));
+            java.util.Map<String, Object> info = new dev.gtnhplanner.calcoracle.lang.LangDump(dir).run();
+            StageManifest.mark("langFinished");
+            LOG.info("GTNH lang stage wrote {}: {}.", dir, info);
+            StageManifest.finished(Stages.Stage.LANG.id);
+        } catch (Throwable t) {
+            StageManifest.mark("langFinished");
+            StageManifest.failed(Stages.Stage.LANG.id, t);
         }
     }
 
