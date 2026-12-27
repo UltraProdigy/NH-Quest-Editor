@@ -383,6 +383,15 @@ export class Host {
   }
 
   /**
+   * The smallest GUI scale offered on a touch screen: Auto's own floor of 1.5 CSS pixels per GUI pixel,
+   * so text and buttons (the settings' own included) stay big enough to read and tap. 1 with a mouse.
+   */
+  minScale() {
+    if (!window.matchMedia?.('(pointer: coarse)').matches) return 1;
+    return Math.min(this.maxScale(), Math.ceil(1.5 * (window.devicePixelRatio || 1)));
+  }
+
+  /**
    * The automatic GUI scale. Minecraft's own rule (the largest scale that keeps 320x240 GUI
    * pixels) is huge on big monitors, and players usually pick about half of it (3 at 1440p), so
    * auto uses half. On high-density screens (phones) it keeps at least 1.5 device pixels per CSS
@@ -401,7 +410,7 @@ export class Host {
     if (this.canvas.width !== W) this.canvas.width = W;
     if (this.canvas.height !== H) this.canvas.height = H;
     // ScaledResolution never goes past the largest scale that keeps at least 320x240 GUI pixels.
-    this.scale = this.scaleSetting > 0 ? Math.min(this.scaleSetting, this.maxScale()) : this.autoScale();
+    this.scale = this.scaleSetting > 0 ? Math.max(this.minScale(), Math.min(this.scaleSetting, this.maxScale())) : this.autoScale();
     this.w = Math.ceil(W / this.scale);
     this.h = Math.ceil(H / this.scale);
     this.gfx.g.imageSmoothingEnabled = false;

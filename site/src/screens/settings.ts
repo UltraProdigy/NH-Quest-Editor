@@ -132,15 +132,17 @@ export class SettingsScreen extends Screen {
         prefs.theme = next.id;
       },
     );
-    row(
-      () => `GUI scale: ${this.host.scaleSetting === 0 ? `Auto (${this.host.scale})` : this.host.scaleSetting}`,
+    const scales = row(
+      () => `GUI scale: ${this.host.scaleSetting === 0 ? `Auto (${this.host.scale})` : this.host.scale}`,
       () => {
-        const max = this.host.maxScale();
-        const next = this.host.scaleSetting >= max ? 0 : this.host.scaleSetting + 1;
+        const min = this.host.minScale(), max = this.host.maxScale();
+        const at = this.host.scaleSetting === 0 ? 0 : this.host.scale;
+        const next = at === 0 ? min : at >= max ? 0 : at + 1;
         this.host.setScale(next);
         prefs.scale = next;
       },
     );
+    scales.active = this.host.scaleSetting !== 0 || this.host.minScale() < this.host.maxScale();
     if (questbook) row(
       () => `Show quests as: ${STATES.find((s) => s[0] === view.state)?.[1]}`,
       () => {
