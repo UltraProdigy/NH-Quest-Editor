@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readBook } from '../src/thaum/model.ts';
-import { bodyFrom, childrenOf, leafAt, leavesOf, openAt, piecesOf, turned, withheldText, type Page } from '../src/thaum/pages.ts';
+import { bodyFrom, childrenOf, leafAt, leavesOf, openAt, piecesOf, turned, type Page } from '../src/thaum/pages.ts';
 import type { Screen } from '../src/gui/screen.ts';
 import { siteModules } from './site-modules.ts';
 
@@ -39,19 +39,16 @@ test('pages keep the game\'s numbers, and only those with something to show are 
   assert.deepEqual(leavesOf({ pages: [null, { t: 'constructor' }] as never }).length, 1);
 });
 
-test('texts are pages too, and those of one mod that can\'t be shown are one page while they are in a row', () => {
+test('only texts that are there show, never a message standing for one', () => {
   const out = (o?: string, needs?: string): Page => ({ t: 'text', ...(o ? { out: o } : {}), ...(needs ? { needs } : {}) });
   const leaves = leavesOf({ pages: [
-    out('Shut'), out('Shut'), out('Shut'), out('unknown'), { t: 'text', text: 'Made up.' }, { t: 'text', text: 'More.' }, out('Shut'), raw('arcane'), out('Shut'), out('Shut', 'CHILD'), out('Shut', 'CHILD'), out(),
+    out('Shut'), out('unknown'), { t: 'text', text: 'Made up.' }, out(), { t: 'text', text: 'More.', needs: 'CHILD' }, out('Shut', 'CHILD'), raw('arcane'),
   ] });
-  assert.deepEqual(leaves.map((l) => (l.last ? [l.number, l.last] : l.number)), [0, [1, 3], 4, 5, 6, 7, 8, 9, [10, 11], 12]);
-  // Any page of a row opens it.
-  assert.deepEqual([1, 2, 3, 4, 11, 12, 13].map((n) => leafAt(leaves, n)), [1, 1, 1, 2, 8, 9, 0]);
-  const shut = readBook({ ...index(), leftOut: { Shut: 'Shut Mod' } });
-  assert.deepEqual([shut.texts, book.texts, book.leftOut], [true, false, {}]);
-  assert.deepEqual(withheldText(shut, 'Shut'), { says: 'Shut Mod\'s text isn\'t shown here', why: 'All rights reserved' });
-  assert.match(withheldText(shut, 'unknown').why!, /^It isn't known who wrote it/);
-  assert.deepEqual(withheldText(shut, undefined), { says: 'Text not shown here' });
+  assert.deepEqual(leaves.map((l) => l.number), [0, 3, 5, 7]);
+  // A page that doesn't show opens the opening page.
+  assert.deepEqual([1, 3, 4, 5, 6].map((n) => leafAt(leaves, n)), [0, 1, 0, 2, 0]);
+  // An entry with only withheld texts keeps its opening page alone.
+  assert.deepEqual(leavesOf({ pages: [out('Shut'), out()] }).map((l) => l.number), [0]);
 });
 
 test('a text\'s breaks part paragraphs, its codes go on over them, and pictures are left out', () => {
@@ -234,12 +231,11 @@ test('the open book: addresses, history steps, links, a missing chunk and closin
   }
 });
 
-test('a page of text: the text, or one message, after the research it waits for', async () => {
+test('a page of text: the text, after the research it waits for', async () => {
   const { textPage } = await import('../src/thaum/textPage.ts');
   const env = { width: 150, book, entry: get('ROOT') } as never;
   assert.equal(textPage({ t: 'text', text: 'One<LINE>Two' }, 1, env).length, 5);
-  assert.equal(textPage({ t: 'text', out: 'unknown' }, 1, env).length, 1);
-  assert.equal(textPage({ t: 'text', out: 'unknown', needs: 'CHILD' }, 1, env).length, 3);
+  assert.equal(textPage({ t: 'text', text: 'One', needs: 'CHILD' }, 1, env).length, 4);
 });
 
 test('opened from NEI or a quest: Back and Escape return there, the cross leads to the map', async () => {

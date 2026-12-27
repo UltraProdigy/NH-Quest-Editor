@@ -297,8 +297,8 @@ export class BookScreen extends Screen {
     addMark(this, this.credits);
   }
 
-  private pageText({ number, last }: Leaf): string {
-    return this.body && number ? `Page${last ? 's' : ''} ${last ? `${number}-${last}` : number} of ${this.body.pages.length}` : '';
+  private pageText(leaf: Leaf): string {
+    return this.body && leaf.number ? `Page ${this.leaves.indexOf(leaf)} of ${this.leaves.length - 1}` : '';
   }
 
   // ---------------------------------------------------------------- drawing

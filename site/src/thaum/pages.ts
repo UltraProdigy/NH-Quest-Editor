@@ -63,26 +63,22 @@ export const KINDS: Record<string, string> = {
 export interface Leaf {
   number: number;
   page: Page | null;
-  /** The last page of several texts in a row that aren't in the data: one message stands for them all. */
-  last?: number;
 }
 const OPENING: Leaf = { number: 0, page: null };
 
+/** Whether a page shows: texts that are there, and the kinds drawn. */
+function shows(page: Page | null | undefined): page is Page {
+  if (page?.t === 'text') return !!page.text;
+  return !!page && Object.hasOwn(KINDS, page.t);
+}
+
 /** The opening page and those with something to show; only the opening page until the pages have loaded. */
 export function leavesOf(body: Body | null): Leaf[] {
-  const out: Leaf[] = [OPENING];
-  (body?.pages ?? []).forEach((page, i) => {
-    if (page?.t !== 'text' && !Object.hasOwn(KINDS, page?.t)) return;
-    const before = out[out.length - 1], p = before.page;
-    const same = page.t === 'text' && !page.text && p?.t === 'text' && !p.text && p.out === page.out && p.needs === page.needs;
-    if (same && (before.last ?? before.number) === i) before.last = i + 1;
-    else out.push({ number: i + 1, page });
-  });
-  return out;
+  return [OPENING, ...(body?.pages ?? []).flatMap((page, i) => (shows(page) ? [{ number: i + 1, page }] : []))];
 }
 
 /** The leaf a page number opens: the opening page when that page doesn't show. */
-export const leafAt = (leaves: Leaf[], number: number) => Math.max(0, leaves.findIndex((l) => number >= l.number && number <= (l.last ?? l.number)));
+export const leafAt = (leaves: Leaf[], number: number) => Math.max(0, leaves.findIndex((l) => l.number === number));
 
 /** The first of the leaves open together with leaf `i`. */
 export const openAt = (i: number, wide: boolean) => (wide ? i - (i % 2) : i);
@@ -91,14 +87,6 @@ export const openAt = (i: number, wide: boolean) => (wide ? i - (i % 2) : i);
 export function turned(count: number, i: number, d: number, wide: boolean): number | null {
   const to = openAt(i, wide) + d * (wide ? 2 : 1);
   return to >= 0 && to < count ? to : null;
-}
-
-/** What stands where a text isn't in the data, and why it isn't. */
-export function withheldText(book: Book, out: string | undefined): { says: string; why?: string } {
-  const name = out === undefined ? undefined : book.leftOut[out];
-  if (!name) return { says: 'Text not shown here', ...(out === undefined ? {} : { why: 'It isn\'t known who wrote it' }) };
-  // Its license allows sharing the text, but only as its author wrote it.
-  return { says: `${name}'s text isn't shown here`, why: out === 'TaintedMagic' ? 'Its license doesn\'t allow the pack\'s changed version' : 'All rights reserved' };
 }
 
 /** A piece of a text: a paragraph with the codes this site draws, or a line across the page. */
