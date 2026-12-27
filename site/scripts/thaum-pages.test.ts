@@ -223,7 +223,8 @@ test('the open book: addresses, history steps, links, a missing chunk and closin
   inner().menuRows()[1].pick();
   assert.equal(host.screen!.route(), at('Two'));
 
-  // The credits: a mark in the corner opens them, over the book too; what loads leaves them open, Escape and a click beside them close only them.
+  // The credits: the tab bar's word opens them, over the book too; what loads leaves them open, Escape and a click beside them close only them.
+  const { creditsOpener } = await src<typeof import('../src/book/credits.ts')>('book/credits.ts');
   const press = (x: number, y: number) => {
     host.screen!.mouseDown(x, y, 0);
     host.screen!.mouseUp(x, y, 0);
@@ -234,7 +235,7 @@ test('the open book: addresses, history steps, links, a missing chunk and closin
     await quiet();
     const s = host.screen!, was = past.length;
     for (const close of [() => key('Escape'), () => key('Backspace'), () => press(3, 3)]) {
-      press(637, 397);
+      creditsOpener(s)!();
       assert.ok(s.popup);
       host.refresh();
       key('ArrowRight');
