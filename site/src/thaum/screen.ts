@@ -34,6 +34,13 @@ const UNDER_TABS = 10;
 /** Threads of gold and silver. */
 const LINE = 0xffc19a52, HIDDEN_LINE = 0xff8f96ad, TO_PARENT = 0xffffdc7a, TO_MANY = 0x60ffc845, TO_CHILD = 0xff8fdcff;
 
+/** Where a name plate `w` wide goes in `room`: its middle as near to `middle` as the room lets it. */
+export function plateIn(room: { x: number; w: number }, w: number, middle: number): { x: number; w: number } {
+  const width = Math.min(w, room.w);
+  const x = Math.max(room.x, Math.min(room.x + room.w - width, Math.round(middle - width / 2)));
+  return { x, w: width };
+}
+
 /** The map as it was left: the tab, and each tab's middle and zoom. */
 const left = { tab: 0, views: new Map<string, { x: number; y: number; zoom: number }>() };
 
@@ -387,18 +394,19 @@ export class ThaumScreen extends Screen {
     const lit = () => this.field.focused;
     // A finger that misses the field by a little still reaches it.
     this.root.add(new Press(phone ? new Rect(fieldX, field.ry - 3, fieldW, 22) : field, (gfx) => drawSlip(gfx, field.rx, field.ry, field.rw, field.rh, lit()), () => this.field.focus()));
-    const plate = { x: box.rx + clear, w: box.rw - clear * 2 - (low ? 0 : fieldW + 4) };
+    const room = { x: box.rx + clear, w: box.rw - clear * 2 - (low ? 0 : fieldW + 4) };
     if (phone) {
       const step = (x: number, right: boolean) => {
         const r = new Rect(x, box.ry + 2, 24, 24);
         this.root.add(new Press(r, (gfx, mx, my) => giltArrow(gfx, r.rx, r.ry, r.rw, r.rh, right, contains(r, mx, my)), () => this.step(right ? 1 : -1)));
       };
-      step(plate.x, false);
-      step(plate.x + plate.w - 24, true);
-      plate.x += 26;
-      plate.w -= 52;
+      step(room.x, false);
+      step(room.x + room.w - 24, true);
+      room.x += 26;
+      room.w -= 52;
     }
-    const title = trim(tab.name, plate.w - 16 - PLATE_PAD * 2), py = box.ry + Math.floor((bar - 22) / 2);
+    const title = trim(tab.name, room.w - 16 - PLATE_PAD * 2), py = box.ry + Math.floor((bar - 22) / 2);
+    const plate = plateIn(room, stringWidth(title) + 16 + PLATE_PAD * 2, box.rx + box.rw / 2);
     this.root.add(new Paint(new Rect(plate.x, py, plate.w, 22), (gfx) => drawPlate(gfx, title, plate.x, py, plate.w, 22, (x, y) => drawTabIcon(gfx, tab.key, x, y, 12))));
     if (!phone) this.buildTabs(book, box, tabs);
     this.root.add(this.field);
