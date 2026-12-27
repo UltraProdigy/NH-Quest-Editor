@@ -622,3 +622,19 @@ test('a saved version\'s export drops the books and structures stages with a not
   assert.notEqual(resolve('books', '2.9.1').status, 0);
   assert.notEqual(resolve('structures', '2.9.1').status, 0);
 });
+
+test('the weekly translations: started when due, on the data stage\'s build, then the site is built again only after a publish', () => {
+  const start = key(job('site.yml', 'lang'), 'if');
+  for (const r of [MASTER, DEV]) {
+    assert.equal(evaluate(start, at(r, { needs: { check: { outputs: { lang: 'true' } }, 'cloudflare-dev': { result: 'failure' } } })), true);
+    assert.equal(evaluate(start, at(r, { needs: { check: { outputs: { lang: 'false' } } } })), false);
+  }
+  const exp = job('lang.yml', 'export');
+  assert.equal(key(exp, 'stages'), 'lang');
+  assert.equal(key(exp, 'daily_tag'), '${{ needs.check.outputs.tag }}');
+  assert.equal(evaluate(key(exp, 'if'), at(DEV, { needs: { check: { outputs: { due: 'false' } } } })), false);
+  const site = key(job('lang.yml', 'site'), 'if');
+  assert.equal(evaluate(site, at(DEV, { needs: { export: { result: 'failure', outputs: { published: 'false' } } } })), false);
+  assert.equal(evaluate(site, at(DEV, { needs: { export: { result: 'failure', outputs: { published: 'true' } } } })), true);
+  assert.match(yml('lang.yml'), /cancel-in-progress: false/);
+});

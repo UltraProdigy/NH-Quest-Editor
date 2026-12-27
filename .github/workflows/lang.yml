@@ -1,0 +1,78 @@
+name: Update translations
+
+# The export's lang stage (export.yml) once a week, on the daily build the site's data stage is of, so every
+# name it has gets translated; then the site is built again with them. site.yml starts this once its daily run
+# is done and the translations in use are a week old (game-data.ts lang_due). A run that fails publishes nothing
+# (or only the languages that worked) and starts no build: the site keeps the translations it had.
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even if the translations are less than a week old"
+        type: boolean
+        default: false
+
+concurrency:
+  group: lang-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      due: ${{ steps.plan.outputs.due }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: site
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Find the data stage's build
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          node site/scripts/game-data.ts game-data --plan | tee plan.out
+          tag=$(sed -n 's/^tag=//p' plan.out)
+          due=$(sed -n 's/^lang_due=//p' plan.out)
+          if [ "$FORCE" = true ]; then due=true; fi
+          if [ -z "$tag" ]; then due=false; echo "::warning title=No data stage::No game data to match the translations to."; fi
+          echo "Translations due: $due (data stage of $tag)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "due=$due" >> "$GITHUB_OUTPUT"
+
+  export:
+    needs: check
+    if: needs.check.outputs.due == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/export.yml
+    with:
+      daily_tag: ${{ needs.check.outputs.tag }}
+      stages: lang
+      publish: true
+      max_minutes: "30"
+
+  site:
+    needs: export
+    if: always() && needs.export.outputs.published == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # starting a workflow run
+    steps:
+      - name: Build the site with them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f export=never

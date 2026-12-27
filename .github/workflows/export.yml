@@ -16,7 +16,7 @@ name: Export game data
 # data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships, and the
 # Thaumonomicon without its pictures or Thaumcraft's own text and the Lexica Botania; dropped for a saved
 # version) and structures (StructureLib multiblocks built per tier and channel, with block meshes; latest only, so
-# dropped for a saved version too). "lang" runs only when named: the game's own names, tooltips, NEI tab names and
+# dropped for a saved version too). "lang" runs only when named (weekly, by lang.yml): the game's own names, tooltips, NEI tab names and
 # quest texts per language in "lang_locales", one cold boot each after an en_US one, published as lang.<locale>.json.gz
 # (only what differs from en_US) and lang.<locale>.books.tar.gz (guide pages unlike en_US's, Thaumonomicon and Lexica texts
 # where the English book shows them) with lang.stages.json; a locale that fails is left out and the others go.
@@ -276,7 +276,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           TAG: ${{ steps.daily.outputs.tag }}
-        run: node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --can-publish "$TAG"
+          RUN: ${{ steps.stages.outputs.run }}
+        run: node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --can-publish "$TAG" --stages "$RUN"
 
       - name: Download and unpack client
         env:
@@ -1157,10 +1158,11 @@ jobs:
           LEXICA: ${{ steps.outcome.outputs.lexica }}
           STRUCTURES: ${{ steps.outcome.outputs.structures }}
           LANG_DONE: ${{ steps.outcome.outputs.lang }}
+          RUN: ${{ steps.stages.outputs.run }}
         run: |
           tag=$(cat "$WORK/out/daily-tag.txt")
           release=${RELEASE:?}
-          node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --can-publish "$tag"
+          node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --can-publish "$tag" --stages "$RUN"
           node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --publish-name
           dir="$WORK/stage-assets"
           mkdir -p "$dir"

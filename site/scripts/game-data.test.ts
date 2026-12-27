@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { selectStages, selectWithDev, publishName, draftProblem, compareBuilds, buildProblem, layOut, mergeManifests, describe, inputsKey, STAGE_ASSETS, type Asset, type Marker, type Published } from './game-data.ts';
+import { selectStages, selectWithDev, publishName, draftProblem, compareBuilds, buildProblem, langDue, LANG_DAYS, layOut, mergeManifests, describe, inputsKey, STAGE_ASSETS, type Asset, type Selection, type Marker, type Published } from './game-data.ts';
 
 const DAILY = 'daily-2026-12-18+897';
 let nextId = 100;
@@ -778,4 +778,17 @@ test('script: master never reads a dev release, other branches lay out its newer
   for (const ref of ['refs/heads/dev', 'refs/heads/recipe-previews']) {
     assert.deepEqual(both(ref), { export: 'export v2', layout: 'layout v2', icon: 'stone v1', data: 'dev-game-data', readsDev: true });
   }
+});
+
+test('the weekly lang run is due without translations or once they are LANG_DAYS old', () => {
+  const now = Date.parse(at(0));
+  const sel = (published?: string) => ({ stages: published ? { lang: { published } } : {} }) as unknown as Selection;
+  assert.equal(langDue(sel(), now), true);
+  assert.equal(langDue(sel(new Date(now - (LANG_DAYS - 0.1) * 86400e3).toISOString()), now), false);
+  assert.equal(langDue(sel(new Date(now - LANG_DAYS * 86400e3).toISOString()), now), true);
+});
+
+test('a lang publish older than the full export can be published, a data one not', () => {
+  assert.equal(buildProblem('daily-2026-12-25+918', 'daily-2026-12-26+920', false), null);
+  assert.match(buildProblem('daily-2026-12-25+918', 'daily-2026-12-26+920', true) ?? '', /older/);
 });

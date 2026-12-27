@@ -15,6 +15,7 @@ name: Build and deploy site
 # changes go live in a few minutes. When there is a new daily build, the export runs alongside,
 # and once it has published, the site is built and deployed again with the new game data. If the
 # export fails, the site stays deployed with the previous game data (for the stages that failed, if others published).
+# A daily or started run also starts lang.yml when the translations are a week old; it builds the site again after.
 
 on:
   push:
@@ -53,6 +54,7 @@ jobs:
       tag: ${{ steps.check.outputs.tag }}
       saved: ${{ steps.check.outputs.saved }}
       state: ${{ steps.state.outputs.state }}
+      lang: ${{ steps.lang.outputs.lang_due }}
       skip: ${{ inputs.if_changed && steps.built.outputs.cache-hit == 'true' }}
     steps:
       # A push never exports, so its build doesn't depend on this check.
@@ -97,6 +99,15 @@ jobs:
           done
           cat state.txt
           echo "state=$(sha256sum state.txt | cut -c1-32)" >> "$GITHUB_OUTPUT"
+
+      - name: See if the translations are due
+        # lang.yml, once a week; started by the job "lang" when the rest is done.
+        id: lang
+        if: github.event_name != 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node site/scripts/game-data.ts game-data --plan --output | grep '^lang_due='
 
       - name: Look for an earlier deploy of the same
         id: built
@@ -193,3 +204,17 @@ jobs:
     with:
       artifact: github-pages-game-data
     secrets: inherit
+
+  lang:
+    # After the rest, so on master the translations are of the build just exported. Their run is lang.yml's own:
+    # how it goes changes nothing here.
+    needs: [check, cloudflare-dev, cloudflare-redeploy]
+    if: always() && needs.check.outputs.lang == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write # starting a workflow run
+    steps:
+      - name: Start the weekly translations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run lang.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"

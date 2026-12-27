@@ -1,6 +1,6 @@
 // Lays a game-data release out for the build, each stage from the newer of the full export and its own publish.
 // On any branch but master, "dev-<release tag>" is read too, and is the only release published to.
-// Usage: node scripts/game-data.ts <release tag> (<out dir> | --plan | --can-publish <build> | --publish-name) [--output] [--summary] [--repo owner/name]
+// Usage: node scripts/game-data.ts <release tag> (<out dir> | --plan | --can-publish <build> [--stages a,b] | --publish-name) [--output] [--summary] [--repo owner/name]
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -247,6 +247,14 @@ export function describe(release: string, sel: Selection) {
   );
 }
 
+/** Translations this old or older are made again (lang.yml, started once a day): a week, less the daily run's drift. */
+export const LANG_DAYS = 6.5;
+/** Whether the weekly lang run is due: no usable lang stage, or one published LANG_DAYS ago. */
+export function langDue(sel: Selection, now = Date.now()): boolean {
+  const lang = sel.stages.lang;
+  return !lang || now - Date.parse(lang.published) >= LANG_DAYS * 86400e3;
+}
+
 /** Everything of the release that ends up in a saved version's files: its cache key. */
 export function inputsKey(release: string, sel: Selection): string {
   const ids = new Set(Object.values(sel.stages).flatMap((s) => [...s.assets, ...(s.gui ? [s.gui] : [])]).map((a) => a.id));
@@ -448,8 +456,8 @@ function fetchRelease(repo: string, tag: string, outDir: string | null, dl: stri
   return sel;
 }
 
-/** Why a partial run of this build can't be published: what the build above would skip. Null when it can. */
-function publishProblem(repo: string, tag: string, build: string, dl: string, production: boolean): string | null {
+/** Why a partial run of these stages of this build can't be published: what the build above would skip. Null when it can. */
+function publishProblem(repo: string, tag: string, build: string, dl: string, production: boolean, stages: string[] | null): string | null {
   const releases = production ? [tag] : [tag, publishName(tag, false)];
   const whole = releases
     .map((r) => readRelease(repo, r))
@@ -457,7 +465,7 @@ function publishProblem(repo: string, tag: string, build: string, dl: string, pr
   if (!whole.length) return `there is no ${tag} release; publish a full export first`;
   for (const assets of whole) {
     fullExport(assets);
-    const problem = buildProblem(build, readText(downloader(repo, assets, dl)('daily-tag.txt')));
+    const problem = buildProblem(build, readText(downloader(repo, assets, dl)('daily-tag.txt')), !stages || stages.some((st) => IN_FULL.includes(st)));
     if (problem) return problem;
   }
   return null;
@@ -492,11 +500,12 @@ function main(argv: string[]) {
   };
   const repo = option('--repo') ?? process.env.GITHUB_REPOSITORY;
   const build = option('--can-publish');
+  const stageList = option('--stages');
   const plan = flag('--plan'), toOutput = flag('--output'), toSummary = flag('--summary'), naming = flag('--publish-name');
   const production = isProduction();
   const [tag, outArg] = argv;
   if (!tag || (!plan && !naming && build === undefined && !outArg) || !repo) {
-    console.error('Usage: node scripts/game-data.ts <release tag> (<out dir> | --plan | --can-publish <build> | --publish-name) [--output] [--summary] [--repo owner/name]');
+    console.error('Usage: node scripts/game-data.ts <release tag> (<out dir> | --plan | --can-publish <build> [--stages a,b] | --publish-name) [--output] [--summary] [--repo owner/name]');
     process.exit(2);
   }
   const outDir = plan || naming || build !== undefined ? null : resolve(outArg);
@@ -528,7 +537,8 @@ function main(argv: string[]) {
     return;
   }
   if (build !== undefined) {
-    const problem = retry(() => publishProblem(repo, tag, build, dl, production));
+    const stages = stageList ? stageList.split(/[ ,]+/).filter(Boolean) : null;
+    const problem = retry(() => publishProblem(repo, tag, build, dl, production, stages));
     if (problem) {
       console.log(`::error title=Can't publish stages to ${publishName(tag, production)}::${problem}`);
       process.exit(1);
@@ -537,7 +547,7 @@ function main(argv: string[]) {
   }
   const sel = retry(() => fetchRelease(repo, tag, outDir, dl, production));
   const lines = sel
-    ? ['found=true', `tag=${sel.tag}`, `version=${sel.key}`, `recipes=${sel.recipesKey}`, `inputs=${inputsKey(tag, sel)}`, `mixed=${sel.mixed}`, `stages=${sel.mixed ? JSON.stringify(describe(tag, sel)) : ''}`]
+    ? ['found=true', `tag=${sel.tag}`, `version=${sel.key}`, `recipes=${sel.recipesKey}`, `inputs=${inputsKey(tag, sel)}`, `mixed=${sel.mixed}`, `stages=${sel.mixed ? JSON.stringify(describe(tag, sel)) : ''}`, `lang_due=${langDue(sel)}`]
     : ['found=false'];
   if (sel) {
     const summary = [
