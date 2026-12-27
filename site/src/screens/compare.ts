@@ -186,10 +186,16 @@ export class CompareScreen extends Screen {
         },
       }));
     const recipeCount = recipes.from === from && recipes.data ? ` (${recipes.data.handlers.reduce((n, h) => n + h.added + h.removed + h.changed, 0)})` : '';
-    const tw = narrow ? Math.floor((2 * half - 4) / 3) : 134;
-    tab(-half, tw, 'quests', `Quests (${data.items.length})`);
-    tab(-half + tw + 2, tw, 'recipes', `NEI recipes${recipeCount}`);
-    tab(-half + 2 * tw + 4, half - (-half + 2 * tw + 4), 'changelog', 'Changelog');
+    const tabs: [typeof ui.tab, string][] = [['quests', `Quests (${data.items.length})`], ['recipes', `NEI recipes${recipeCount}`], ['changelog', 'Changelog']];
+    // Narrow: each tab as wide as its name, the room left shared out.
+    const need = tabs.map(([, t]) => stringWidth(`§l${t}`) + 8);
+    const spare = Math.floor((2 * half - 4 - need.reduce((a, b) => a + b, 0)) / 3);
+    const widths = !narrow ? [134, 134, 136] : spare >= 0 ? need.map((n) => n + spare) : need.map(() => Math.floor((2 * half - 4) / 3));
+    let tx = -half;
+    tabs.forEach(([id, t], i) => {
+      tab(tx, i === 2 ? half - tx : widths[i], id, t);
+      tx += widths[i] + 2;
+    });
     y += 22;
 
     if (ui.tab === 'quests') {
