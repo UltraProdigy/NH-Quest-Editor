@@ -14,7 +14,7 @@ import { texture } from '../gui/assets.ts';
 import { animating, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import {
-  loadList, itemList, loadTooltips, tooltipData, itemName, itemMod, itemKeyAt, drawNeiItem, itemTooltipLines,
+  loadList, itemList, loadTooltips, tooltipData, itemName, englishName, itemMod, itemKeyAt, drawNeiItem, itemTooltipLines,
 } from './data.ts';
 import { getFilter, formatSearch, stripFormatting, setSubsets, type SearchItem } from './search.ts';
 import type { NeiTooltips } from './model.ts';
@@ -142,7 +142,7 @@ function searchData(): SearchItem[] | null {
   searchItems = list.items.map((i, pos) => {
     const key = itemKeyAt(i);
     return {
-      name: stripFormatting(itemName(i)),
+      name: stripFormatting(itemName(i) + (englishName(i) !== undefined ? `\n${englishName(i)}` : '')),
       mod: itemMod(i) ?? 'Minecraft',
       tooltip: stripFormatting((tips?.lines[i] ?? []).join('\n')),
       ores: (tips?.ore[i] ?? []).map((n) => tips!.ores[n]),

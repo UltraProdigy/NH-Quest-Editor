@@ -6,7 +6,7 @@ import { firstUrls } from './art.ts';
 import { readBook, type Book, type Entry } from './model.ts';
 import { bodyFrom, type Body } from './pages.ts';
 
-const files = bookFiles('lexica', readBook);
+const files = bookFiles('lexica', 'lexica', readBook);
 
 /** The book once it has loaded. */
 export let lexica: Book | null = null;

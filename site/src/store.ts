@@ -12,6 +12,14 @@ export async function loadQuestbook() {
   setQuestbook(await fetchJson<QuestbookData>(dataUrl('questbook.json')));
 }
 
+/** The questbook in English, when a translation is shown over it. */
+let english: QuestbookData | null = null;
+export const englishBook = () => english ?? book;
+export function showTranslated(b: QuestbookData) {
+  english ??= book;
+  setQuestbook(b);
+}
+
 /** Show another questbook (the editor's, after a change) and rebuild the lookups. */
 export function setQuestbook(b: QuestbookData) {
   book = b;

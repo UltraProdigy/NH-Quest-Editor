@@ -3,6 +3,7 @@
 import { dataUrl, fetchJson } from '../gui/assets.ts';
 import { navTree, type GuideIndex, type GuideLink, type GuidePage, type NavTree } from './model.ts';
 import { ItemPages, questPages, targetOf } from './lookup.ts';
+import { language, translations } from '../language.ts';
 
 export { titleOf } from './model.ts';
 export { itemsReady, loadItemKeys as loadGuideItems, neiKey, neiName } from '../itemKeys.ts';
@@ -18,7 +19,8 @@ export let guide: Guide | null = null;
 let loading: Promise<Guide> | null = null;
 
 const readIndex = async (init?: RequestInit): Promise<Guide> => {
-  const index = await fetchJson<GuideIndex>(guideUrl('index.json'), init);
+  let index = await fetchJson<GuideIndex>(guideUrl('index.json'), init);
+  if (language.code) index = await translations().then((m) => m.guideIndex(index)).catch(() => index);
   return (guide = { index, ...navTree(index), items: new ItemPages(index.pages), quests: questPages(index.pages) });
 };
 

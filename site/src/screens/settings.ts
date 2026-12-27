@@ -19,6 +19,8 @@ import { PopContextMenu } from '../gui/popup.ts';
 import { bookOf } from '../books.ts';
 import { compareStart } from '../tabs.ts';
 import { version, isSnapshot, isDevSite, canChange, versionLabel, switchVersion } from '../version.ts';
+import { dataUrl, fetchJson } from '../gui/assets.ts';
+import { language } from '../language.ts';
 
 const STATES: [QuestState, string][] = [
   ['UNLOCKED', 'Unlocked'],
@@ -27,6 +29,19 @@ const STATES: [QuestState, string][] = [
   ['COMPLETED', 'Completed'],
   ['REPEATABLE', 'Repeatable'],
 ];
+
+/** The translations' own names, by code, once asked for. */
+let natives: Record<string, string> | null = null;
+let askedNatives = false;
+const languageName = (code: string | null) => (code ? (natives?.[code] ?? code) : 'English');
+
+/** Opens the page again in the language now picked (a `?lang=` of the address no longer counts). */
+function reopen() {
+  const url = new URL(location.href);
+  url.searchParams.delete('lang');
+  history.replaceState(history.state, '', url.href);
+  location.reload();
+}
 
 export class SettingsScreen extends Screen {
   title() {
@@ -76,6 +91,37 @@ export class SettingsScreen extends Screen {
       ];
     }
 
+    const languages = version.list.find((v) => v.id === version.id)?.lang ?? [];
+    if (languages.length) {
+      if (!askedNatives) {
+        askedNatives = true;
+        void fetchJson<{ languages: { code: string; native: string }[] }>(dataUrl('lang/index.json'))
+          .then((i) => {
+            natives = Object.fromEntries(i.languages.map((l) => [l.code, l.native]));
+            this.host.refresh();
+          })
+          .catch(() => (askedNatives = false));
+      }
+      const asked = new URLSearchParams(location.search).has('lang');
+      row(
+        () => `Language: ${languageName(language.wanted)}`,
+        (b) => {
+          const t = b.transform;
+          const codes = [null, ...languages];
+          const menu = new PopContextMenu(new Rect(t.x(), t.y() + t.h(), t.w(), codes.length * 16), true, () => this.closePopup());
+          for (const c of codes) {
+            const here = c === language.wanted;
+            menu.addButton(here ? `§l${languageName(c)}` : languageName(c), null, here && !asked ? null : () => {
+              prefs.lang = c ?? 'en';
+              save();
+              reopen();
+            });
+          }
+          this.openPopup(menu);
+        },
+      ).tooltipLines = editing.on && language.wanted ? ['Edit mode shows English.'] : ['The game\'s text: items, quests and books.'];
+    }
+
     const themes = themeList();
     if (questbook) row(
       () => `Theme: ${themes.find((t) => t.id === currentTheme())?.name ?? currentTheme()}`,
@@ -115,6 +161,11 @@ export class SettingsScreen extends Screen {
       () => {
         prefs.editMode = !editing.on;
         editMode.on = prefs.editMode;
+        // Edit mode works on the English texts.
+        if (language.wanted) {
+          save();
+          return reopen();
+        }
         if (editing.on) stopEditing();
         else void Promise.all([startEditing(), loadBookKit().catch(() => null)]).then(() => this.host.refresh());
       },

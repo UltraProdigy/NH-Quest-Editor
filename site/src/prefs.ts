@@ -12,6 +12,8 @@ export interface Prefs {
   trayLock: boolean;
   /** Edit mode (the site's editor) is on. */
   editMode: boolean;
+  /** The language picked: a translation's code, "en", or "" for the browser's. */
+  lang: string;
 }
 
 const KEY = 'nhqe.prefs.v1';
@@ -25,6 +27,7 @@ const defaults: Prefs = {
   mono: false,
   trayLock: true,
   editMode: false,
+  lang: '',
 };
 
 export function loadPrefs(): Prefs {

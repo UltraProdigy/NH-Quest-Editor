@@ -4,7 +4,7 @@ import { bookFiles } from '../book/data.ts';
 import { readBook, type Book, type Entry } from './model.ts';
 import { bodyFrom, type Body } from './pages.ts';
 
-const files = bookFiles('thaumonomicon', readBook);
+const files = bookFiles('thaumonomicon', 'thaum', readBook);
 
 /** The book once it has loaded. */
 export let thaum: Book | null = null;

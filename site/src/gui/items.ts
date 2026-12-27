@@ -34,6 +34,14 @@ export async function loadItems() {
   }
 }
 
+/** Other names for items of the index, by key. */
+export function renameItems(names: Record<string, string>) {
+  for (const [k, n] of Object.entries(names)) {
+    const info = index?.items[k];
+    if (info) info.n = n;
+  }
+}
+
 export const hasItemIndex = () => index !== null;
 /** Every key of the quest item index ("id@meta", "id@meta#hash", "fluid:name"). */
 export const itemIndexKeys = (): string[] => (index ? Object.keys(index.items) : []);

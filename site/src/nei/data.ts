@@ -11,6 +11,7 @@ import type {
   TooltipAnim,
 } from './model.ts';
 import { ICON_CELLS, plainIndexKey, shardOf } from './model.ts';
+import { language, translations } from '../language.ts';
 
 const DIR = 'nei/';
 
@@ -24,15 +25,19 @@ let speciesByKey = new Map<string, string>();
 /** Ore names each item belongs to (only names some recipe uses). */
 let oreOf = new Map<number, number[]>();
 let loading: Promise<boolean> | null = null;
+/** The English names of the items shown by another name. */
+let english = new Map<number, string>();
 
 /** Load the item table and the handler list. Resolves false when there is no recipe data. */
 export function loadNei(): Promise<boolean> {
   loading ??= (async () => {
     try {
-      const [it, hs] = await Promise.all([
+      const [it, hs, translate] = await Promise.all([
         fetchJson<NeiItems>(dataUrl(DIR + 'items.json')),
         fetchJson<NeiHandlers>(dataUrl(DIR + 'handlers.json')),
+        language.code ? translations().then((m) => m.neiNames()).catch(() => null) : null,
       ]);
+      if (translate) english = translate(it, hs.handlers);
       items = it;
       handlers = hs.handlers;
       fuels = hs.fuels ?? [];
@@ -130,7 +135,9 @@ let tooltipsLoading: Promise<NeiTooltips | null> | null = null;
 export function loadTooltips(): Promise<NeiTooltips | null> {
   tooltipsLoading ??= (async () => {
     try {
-      tooltips = await fetchJson<NeiTooltips>(dataUrl(DIR + 'tooltips.json'));
+      const t = await fetchJson<NeiTooltips>(dataUrl(DIR + 'tooltips.json'));
+      if (language.code && (await loadNei())) await translations().then((m) => m.neiTooltips(t, itemIndexOf)).catch(() => null);
+      tooltips = t;
     } catch {
       tooltips = null;
     }
@@ -456,6 +463,9 @@ export const slotAmount = (s: Slot | null | undefined) => (s && typeof s === 'ob
 export function itemName(i: number): string {
   return items?.names[i] ?? '?';
 }
+
+/** An item's English name, when it is shown by another. */
+export const englishName = (i: number): string | undefined => english.get(i);
 
 export function itemMod(i: number): string | null {
   if (!items) return null;

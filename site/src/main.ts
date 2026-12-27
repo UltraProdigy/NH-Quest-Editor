@@ -6,7 +6,7 @@ import { registerThemes, setTheme, setShowDependencyArrows, type ThemeJson } fro
 import { loadItems } from './gui/items.ts';
 import { fetchJson, resourceUrl, dataUrl } from './gui/assets.ts';
 import { boundLexica, boundPages, boundResearch, sameInLexica, withReader } from './guideEntry.ts';
-import { loadVersions, isSnapshot, canChange, versionLabel } from './version.ts';
+import { loadVersions, isSnapshot, canChange, versionLabel, version } from './version.ts';
 import { textLinks, itemLookup } from './gui/widgets.ts';
 import { PopItemList, PopMessage } from './gui/popup.ts';
 import { openLookup, RecipeScreen, type RecipeMode } from './nei/recipeScreen.ts';
@@ -42,6 +42,7 @@ import { installBooks, bookOf, eKey, isLexica, isThaumonomicon, openBook, otherB
 import { NeiOptions } from './screens/neiOptions.ts';
 import { installTabBar } from './tabBar.ts';
 import { watchLoading, installPreview, PREVIEW_SCALE } from './preview.ts';
+import { language, pickLanguage, translations } from './language.ts';
 
 const SITE_TITLE = 'GTNH Questbook';
 const canvas = document.getElementById('gui') as HTMLCanvasElement;
@@ -51,6 +52,12 @@ async function start() {
   if (previewMode) watchLoading();
   await loadVersions(import.meta.env.BASE_URL);
   const siteTitle = isSnapshot() ? `${SITE_TITLE} ${versionLabel()}` : SITE_TITLE;
+  const prefs = loadPrefs();
+  // Edit mode and link previews show English.
+  const listed = version.list.find((v) => v.id === version.id)?.lang ?? [];
+  language.wanted = listed.length ? pickLanguage(listed, new URLSearchParams(location.search).get('lang'), prefs.lang, navigator.languages ?? [navigator.language]) : null;
+  const shown = language.wanted && !previewMode && !(prefs.editMode && canChange()) ? language.wanted : null;
+  const translating = shown ? translations().then(async (m) => ((await m.start(shown)) ? m : null)).catch(() => null) : null;
   const [, , themes] = await Promise.all([
     loadFont(),
     loadLang(['betterquesting', 'bq_standard']),
@@ -59,6 +66,7 @@ async function start() {
     loadItems(),
     loadVending(),
   ]);
+  await translating?.then((m) => m?.questbook()).catch(() => null);
   registerThemes(themes);
   // Themes shipped with the modpack (config/betterquesting/resources), copied in by the data build.
   try {
@@ -74,7 +82,6 @@ async function start() {
     // none
   }
 
-  const prefs = loadPrefs();
   setTheme(prefs.theme);
   view.state = prefs.state as QuestState;
   mapSettings.markHidden = prefs.markHidden;
