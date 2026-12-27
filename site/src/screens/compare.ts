@@ -460,7 +460,7 @@ function groupByLine(items: ReviewItem[], beforeLines: { id: string; quests: [st
   return groups;
 }
 
-const groupTitle = (g: string) => (g === 'book' ? 'Questbook' : g === 'none' ? 'Not in a quest line' : lineName(g));
+const groupTitle = (g: string) => (g === 'book' ? 'Questbook' : g === 'none' ? 'Unassigned Quests' : lineName(g));
 
 /** "Iron Plate x2 from Iron Ingot x3": a recipe in a line of text. */
 function recipeText(kind: Parameters<typeof sides>[0]['kind'], r: NeiRecipe): string {

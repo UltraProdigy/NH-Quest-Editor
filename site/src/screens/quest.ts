@@ -12,7 +12,7 @@ import { texture as loadTexture, whenLoaded, resourceUrl } from '../gui/assets.t
 import { plainText, forceMonochrome } from '../gui/text.ts';
 import { stringWidth, stripFormatting } from '../gui/font.ts';
 import { staticColor } from '../gui/color.ts';
-import { quest as getQuest, prop, dependantsOf, isInAnyLine, shortId, questTrades } from '../store.ts';
+import { quest as getQuest, prop, dependantsOf, isInAnyLine, homeLine, shortId, questTrades } from '../store.ts';
 import type { Quest } from '../lib/model.ts';
 import { taskPanel, rewardPanel, tradePanel, typeName } from './taskPanels.ts';
 import { PropertiesScreen } from './properties.ts';
@@ -79,6 +79,7 @@ export class QuestScreen extends Screen {
     const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
     bg.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 16, 0, -32]), mono(q.name)).setAlignment(1).setColor(col('text_header')));
     const review = reviewHooks.active();
+    let noLineAt = -16;
     const mark = (area: QuestArea, index?: number) => (review ? reviewHooks.areaMark(q.id, area, index) : null);
     if (review) {
       // Changes are marked beside the content, never over it: a line under the name and the
@@ -102,7 +103,14 @@ export class QuestScreen extends Screen {
         const sw = addSideSwitch(bg, Align.TOP_RIGHT, -36, 10);
         const what = whole === STATUS_COLOR.added ? '§2New quest' : whole === STATUS_COLOR.removed ? '§4Removed quest' : '';
         if (what) bg.add(new PanelTextBox(Transform.at(Align.TOP_RIGHT, -40 - sw - 120, 14, 120, 10), what).setAlignment(2).setColor(col('text_main')));
+        noLineAt = -44 - sw - (what ? 120 : 0);
       }
+    }
+    if (!isInAnyLine(q.id)) {
+      // Beside the name when there is room, else under it.
+      const beside = stringWidth(q.name) / 2 + 108 - noLineAt <= this.width / 2;
+      bg.add(new PanelTextBox(beside ? Transform.at(Align.TOP_RIGHT, noLineAt - 100, 14, 100, 10) : new Transform(Align.TOP_EDGE, [0, 25, 0, -33]), '§oNo quest line')
+        .setAlignment(beside ? 2 : 1).setColor(col('text_main')));
     }
 
     // The site acts like an editor's view: Back plus a (read-only) properties button, or in edit
@@ -246,12 +254,12 @@ export class QuestScreen extends Screen {
   private dependencies() {
     return (this.q?.pre ?? [])
       .map(([id]) => getQuest(id))
-      .filter((x): x is Quest => !!x && isInAnyLine(x.id));
+      .filter((x): x is Quest => !!x && !!homeLine(x.id));
   }
   private dependants() {
     return dependantsOf(this.questId)
       .map((id) => getQuest(id))
-      .filter((x): x is Quest => !!x && isInAnyLine(x.id));
+      .filter((x): x is Quest => !!x && !!homeLine(x.id));
   }
 
   private depPopup(btn: GuiRect, list: Quest[]) {

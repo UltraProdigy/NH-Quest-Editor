@@ -11,7 +11,8 @@ import {
 } from '../gui/widgets.ts';
 import { tr } from '../gui/lang.ts';
 import { forceMonochrome, setForceMonochrome } from '../gui/text.ts';
-import { book, prop, quest as getQuest, line as getLine, shortId, dependantsOf } from '../store.ts';
+import { book, prop, quest as getQuest, line as getLine, shortId, dependantsOf, shownLines } from '../store.ts';
+import { isUnassigned } from '../lib/unassigned.ts';
 import { PopContextMenu } from '../gui/popup.ts';
 import { stringWidth, stripFormatting } from '../gui/font.ts';
 import type { Quest, QuestLine } from '../lib/model.ts';
@@ -153,13 +154,14 @@ export class QuestLinesScreen extends Screen {
           new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -72, 16, 16), {
             icon: icon('gear'),
             tooltip: [tr('betterquesting.btn.edit')],
-            onClick: () => this.host.show(new QuestLinesEditorScreen(this, this.selectedLine?.id)),
+            onClick: () => this.host.show(new QuestLinesEditorScreen(this, isUnassigned(this.selectedLine?.id) ? undefined : this.selectedLine?.id)),
           }),
         );
         bg.add(
           new PanelButton(Transform.at(Align.BOTTOM_LEFT, 24, -72, 16, 16), {
             icon: icon('sort'),
-            tooltip: [tr('betterquesting.btn.designer')],
+            tooltip: isUnassigned(this.selectedLine?.id) ? [tr('betterquesting.btn.designer'), '§7Not for quests in no line: add them to one in the quest line editor'] : [tr('betterquesting.btn.designer')],
+            active: !isUnassigned(this.selectedLine?.id),
             onClick: () => this.selectedLine && this.host.show(new DesignerScreen(this, this.selectedLine.id)),
           }),
         );
@@ -389,8 +391,8 @@ export class QuestLinesScreen extends Screen {
   }
 
   private visibleLines() {
-    // The site shows every quest line, as an editor would see them.
-    return book.lines;
+    // The site shows every quest line, as an editor would see them, then the quests in none.
+    return shownLines();
   }
 
   private buildChapterList() {
@@ -453,7 +455,7 @@ export class QuestLinesScreen extends Screen {
   private computeGlobalCompletion() {
     const seen = new Set<string>();
     let total = 0;
-    for (const l of this.visibleLines()) {
+    for (const l of book.lines) {
       for (const [id] of l.quests) {
         if (seen.has(id)) continue;
         seen.add(id);
@@ -550,7 +552,7 @@ export class QuestLinesScreen extends Screen {
     const l =
       (has(preferred) ? preferred : null) ??
       (has(this.selectedLine) ? this.selectedLine : null) ??
-      book.lines.find((x) => has(x));
+      shownLines().find((x) => has(x));
     if (!l) return;
     if (l !== this.selectedLine || !this.cvQuest.questLine) this.openQuestLine(l);
     else {

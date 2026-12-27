@@ -14,7 +14,7 @@ import { NeiInventoryScreen, openNeiInventory } from './nei/inventoryScreen.ts';
 import { neiItemUnder } from './neiHover.ts';
 import { NeiBooks, overlays } from './neiBooks.ts';
 import { splitString, plainText, setForceMonochrome } from './gui/text.ts';
-import { loadQuestbook, loadVending, quest as getQuest, fullId, linesContaining, view, questNbtFluid, questNbtSpecies, type QuestState } from './store.ts';
+import { loadQuestbook, loadVending, quest as getQuest, fullId, homeLine, view, questNbtFluid, questNbtSpecies, type QuestState } from './store.ts';
 import { nbtFluidOf, nbtSpeciesOf, questTab, loadNei, itemIndexOf, itemKeyAt } from './nei/data.ts';
 import { toggleItem } from './nei/bookmarks.ts';
 import { installQuestTab } from './nei/quests.ts';
@@ -165,7 +165,7 @@ async function start() {
       s.focusQuest(questId, lineId);
       host.notify(s);
     } else {
-      const lines = new QuestLinesScreen(null, lineId ?? linesContaining(questId)[0]?.id, questId);
+      const lines = new QuestLinesScreen(null, lineId ?? homeLine(questId)?.id, questId);
       host.show(lines, true);
     }
   };
@@ -348,7 +348,7 @@ async function start() {
     quest: ([arg, sub]) => {
       const id = fullId(arg ?? '');
       if (!arg || !getQuest(id)) return false;
-      const q = new QuestScreen(map(linesContaining(id)[0]?.id), id);
+      const q = new QuestScreen(map(homeLine(id)?.id), id);
       if (sub === 'properties') {
         q.host = host;
         host.show(new PropertiesScreen(q, id), false);
