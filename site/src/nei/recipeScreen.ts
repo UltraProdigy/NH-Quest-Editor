@@ -34,7 +34,7 @@ import {
   drawSprite, skinButton, recipeTex, OPTION_ICON_COLORS,
 } from './draw.ts';
 import { ItemPanelOverlay, addToHistory, bookmarkHotkeys } from './itemPanel.ts';
-import { toggleItem, toggleRecipe, recipeAmount, recipeIdOf, parseRecipeId, type RecipeStack } from './bookmarks.ts';
+import { toggleItem, toggleRecipe, recipeAmount, recipeIdOf, parseRecipeId, isRecipeBookmarked, type RecipeStack } from './bookmarks.ts';
 import { neiGui } from '../version.ts';
 import { previewMode } from '../address.ts';
 import { previewHeight, previewGap } from '../previewSize.ts';
@@ -105,6 +105,16 @@ export class RecipeScreen extends Screen {
     start?: { handler?: string; page?: number; recipe?: number },
   ) {
     super(parent);
+    this.overlay.topButton = {
+      label: 'Bookmark Recipe',
+      enabled: () => !!this.pageRecipe(),
+      click: () => this.bookmarkPageRecipe(),
+      tip: () => {
+        const focus = this.pageRecipe();
+        const saved = !!focus && isRecipeBookmarked(recipeIdOf(focus.h, focus.recipe));
+        return [(saved ? word('nei.bookmark.remove_recipe') : 'Bookmark Recipe') + LINESPACE, '§7CTRL + SHIFT + A'];
+      },
+    };
     if (start?.handler) {
       const i = list.findIndex((e) => handlerList()[e.handler]?.id === start.handler);
       if (i >= 0) {
@@ -457,24 +467,45 @@ export class RecipeScreen extends Screen {
     const h = this.handler();
     if (!h) return null;
     const w = Math.max(166, h.width ?? 166);
-    const now = performance.now();
     for (const p of this.placed()) {
-      if (!inside({ x: p.x, y: p.y, w, h: p.h }, mx, my)) continue;
-      const rec = getRecipe(this.list[this.type].handler, p.recipe);
-      if (!rec) return null;
-      const stack = (ps: PlacedSlot): RecipeStack => {
-        const o = slotObj(ps.slot);
-        return { item: slotItem(ps.slot, now), n: slotAmount(ps.slot), ...(o.c !== undefined ? { c: o.c } : {}), perms: slotItems(ps.slot) };
-      };
-      const slots = recipeSlots(h, rec, now).filter((ps) => !ps.other && slotItem(ps.slot, now) >= 0);
-      return {
-        h,
-        recipe: p.recipe,
-        ingredients: slots.filter((ps) => ps.input).map((ps) => ({ ps, stack: stack(ps) })),
-        results: slots.filter((ps) => !ps.input).map((ps) => ({ ps, stack: stack(ps) })),
-      };
+      if (inside({ x: p.x, y: p.y, w, h: p.h }, mx, my)) return this.recipeStacks(p.recipe);
     }
     return null;
+  }
+
+  /** Recipe.of(handler, index): a recipe of the open handler's ingredients and results. */
+  private recipeStacks(recipe: number) {
+    const h = this.handler();
+    const rec = h && getRecipe(this.list[this.type].handler, recipe);
+    if (!h || !rec) return null;
+    const now = performance.now();
+    const stack = (ps: PlacedSlot): RecipeStack => {
+      const o = slotObj(ps.slot);
+      return { item: slotItem(ps.slot, now), n: slotAmount(ps.slot), ...(o.c !== undefined ? { c: o.c } : {}), perms: slotItems(ps.slot) };
+    };
+    const slots = recipeSlots(h, rec, now).filter((ps) => !ps.other && slotItem(ps.slot, now) >= 0);
+    return {
+      h,
+      recipe,
+      ingredients: slots.filter((ps) => ps.input).map((ps) => ({ ps, stack: stack(ps) })),
+      results: slots.filter((ps) => !ps.input).map((ps) => ({ ps, stack: stack(ps) })),
+    };
+  }
+
+  /** The recipe "Bookmark Recipe" saves: the first one on the page, when it has a result. */
+  private pageRecipe() {
+    if (this.structurePage()) return null;
+    const r = this.pages[this.page]?.[0];
+    const focus = r === undefined ? null : this.recipeStacks(r);
+    return focus?.results.length ? focus : null;
+  }
+
+  /** Ctrl + Shift + A on the page's recipe: saved with its amounts, or removed when it is saved. */
+  private bookmarkPageRecipe() {
+    const focus = this.pageRecipe();
+    if (!focus) return;
+    const own = this.mode === 'recipe' ? focus.results.find((x) => x.stack.perms.some((i) => itemKeyAt(i) === this.itemKey)) : undefined;
+    toggleRecipe(recipeIdOf(focus.h, focus.recipe), (own ?? focus.results[0]).stack, focus.ingredients.map((x) => x.stack));
   }
 
   /** A generic handler's own tooltip for the area under the mouse (IRecipeHandler.handleTooltip). */
@@ -687,6 +718,10 @@ export class RecipeScreen extends Screen {
       const ox = p.x, oy = p.y + h.yShift;
       drawRecipeWidget(gfx, h, rec, ox, oy, now, mx, my);
       this.drawRecipeButtons(gfx, p, mx, my);
+      // Which recipe "Bookmark Recipe" saves, when the page shows more than one.
+      if (placed.length > 1 && p === placed[0] && this.overlay.overTopButton(mx, my)) {
+        outline(gfx, p.x - 2, p.y + h.yShift - 2, Math.max(166, h.width ?? 166) + 4, p.h - h.yShift + 4, 0xffffffa0);
+      }
       const note = extraRecipes.note(hi, p.recipe);
       if (note) this.drawNote(gfx, h, p, rec, note);
     }

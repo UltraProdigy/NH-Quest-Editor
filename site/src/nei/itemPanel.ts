@@ -283,6 +283,8 @@ export class ItemPanelOverlay {
   private full: FullLayout | null = null;
 
   readonly bookmarkPanel: BookmarkPanel;
+  /** A button the screen puts in the subsets button's place (the recipe window's "Bookmark Recipe"). */
+  topButton: { label: string; enabled: () => boolean; click: () => void; tip: () => (string | TipLine)[] } | null = null;
 
   /** `toggleFull` turns the bookmarks button into the fullscreen toggle (the item list's). */
   constructor(private open: PanelOpen, private toggleFull?: () => void) {
@@ -384,6 +386,11 @@ export class ItemPanelOverlay {
     return { x: Math.trunc((this.W - 150) / 2), y: MARGIN, w: 150, h: 16 };
   }
 
+  overTopButton(mx: number, my: number) {
+    const sub = this.subsets();
+    return !!this.topButton && !!sub && inside(sub, mx, my);
+  }
+
   /** Lay out again when the history panel appears or grows a row. */
   private ensureLayout() {
     if (this.laidOutHistory !== state.history.length && this.W) this.layout(this.W, this.H, this.gui, this.blocked.slice(1), !!this.full);
@@ -478,7 +485,9 @@ export class ItemPanelOverlay {
     const sub = this.subsets();
     if (sub) {
       const hover = inside(sub, mx, my);
-      neiButton(gfx, sub, hover ? Btn.HOVER : Btn.NORMAL, word('nei.inventory.item_subsets'));
+      const top = this.topButton;
+      if (top) neiButton(gfx, sub, !top.enabled() ? Btn.DISABLED : hover ? Btn.HOVER : Btn.NORMAL, top.label);
+      else neiButton(gfx, sub, hover ? Btn.HOVER : Btn.NORMAL, word('nei.inventory.item_subsets'));
     }
 
     // Header: "<", page n/m, "G" (when there are groups), ">".
@@ -580,6 +589,11 @@ export class ItemPanelOverlay {
       return true;
     }
     if (this.bookmarkPanel.mouseDown(mx, my, b)) return true;
+    const sub = this.subsets();
+    if (this.topButton && sub && inside(sub, mx, my)) {
+      if (b === 0 && this.topButton.enabled()) this.topButton.click();
+      return true;
+    }
     if (!this.contains(mx, my)) return false;
     const s = shownItems();
     const pages = this.numPages(s.items.length);
@@ -816,7 +830,7 @@ export class ItemPanelOverlay {
       return this.full ? ['Show the inventory and bookmarks'] : ['Fullscreen item list', '§7B hides the bookmarks'];
     }
     const sub = this.subsets();
-    if (sub && inside(sub, mx, my)) return [word('nei.inventory.item_subsets'), '§7Only in game'];
+    if (sub && inside(sub, mx, my)) return this.topButton ? this.topButton.tip() : [word('nei.inventory.item_subsets'), '§7Only in game'];
     return null;
   }
 }

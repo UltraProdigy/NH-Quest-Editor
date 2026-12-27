@@ -347,6 +347,12 @@ export function toggleRecipe(rid: string, result: RecipeStack, ingredients: Reci
   changed();
 }
 
+/** Whether a recipe is saved in the bookmarks' default group. */
+export function isRecipeBookmarked(rid: string) {
+  const sp = space();
+  return !!sp && sp.items.some((b) => sameRecipe(b, rid, 0));
+}
+
 /** BookmarkGrid.removeRecipe(itemIndex, removeFullRecipe). */
 function removeAt(sp: Space, i: number, full: boolean) {
   const it = sp.items[i];
