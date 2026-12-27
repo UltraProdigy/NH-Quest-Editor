@@ -15,6 +15,8 @@ export interface VersionInfo {
   assets?: string[];
   /** NEI's recipe window: 2 for the one NEI 2.9.19 redrew, absent for the older one. */
   neiGui?: number;
+  /** It ships GregTech's font (assets/gregtech/font/). */
+  gtFont?: boolean;
   /** Books whose data it ships (data/<dir>/books/<id>/), listed by scripts/move-versions.ts. */
   books?: BookId[];
   /** Languages it has translations in (data/<dir>/lang/index.json), listed by scripts/move-versions.ts. */
@@ -73,6 +75,7 @@ export function dataUrlOf(id: string, path: string): string {
 }
 
 export const versionAssets = (domain: string) => assetDomains.has(domain);
+export const hasGtFont = () => !!version.list.find((v) => v.id === version.id)?.gtFont;
 export const neiGui = () => version.list.find((v) => v.id === version.id)?.neiGui ?? 1;
 export const labelOf = (id: string) => version.list.find((v) => v.id === id)?.label ?? id;
 export const versionLabel = () => labelOf(version.id);

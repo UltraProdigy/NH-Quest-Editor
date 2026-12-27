@@ -8,7 +8,7 @@
 // when the version ships them (gregtech:font/, from the export).
 
 import { resourceUrl, loadImage, tinted, image } from './assets.ts';
-import { versionAssets } from '../version.ts';
+import { hasGtFont } from '../version.ts';
 import type { Gfx } from './core.ts';
 import { animating } from './frame.ts';
 
@@ -47,7 +47,7 @@ let ready = false;
 let gtPages = new Set<string>();
 
 async function gtFont(): Promise<ArrayBuffer | null> {
-  if (!versionAssets('gregtech')) return null;
+  if (!hasGtFont()) return null;
   try {
     const [pages, sizes] = await Promise.all([
       fetch(resourceUrl('gregtech:font/pages.json')).then((r) => (r.ok ? (r.json() as Promise<string[]>) : null)),
