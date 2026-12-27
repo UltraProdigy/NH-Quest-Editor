@@ -113,6 +113,14 @@ test('matching: a recipe that adds a tag, and no guess when two fit', () => {
   assert.equal(find({ type: 'infusion', out: item('named', { nbt: '{display:{}}' }), in: item('gem'), components: [item('gem')], aspects: { aqua: 1 }, instability: 1 }), 'more than one fits');
 });
 
+test('matching: the one recipe of a type for a result, for a recipe the game hasn\'t registered', () => {
+  const only = (r: BookRecipe) => ((m) => (m && 'handler' in m ? `${m.handler} ${m.recipe}` : null))(nei.only(r));
+  assert.equal(only({ type: 'infusion', out: item('wand'), in: item('dust') }), 'thaumcraft.infusion 0');
+  assert.equal(only({ type: 'infusion', out: item('named', { nbt: '{display:{}}' }), in: item('dust') }), null);
+  assert.equal(only({ type: 'arcane', out: item('wand') }), null);
+  assert.equal(only({ type: 'crucible', out: item('gem') }), null);
+});
+
 test('stacks: a key as NEI has it, more only when needed', () => {
   assert.equal(stackOf(item('gem')), 'mod:gem@0');
   assert.equal(stackOf(item('Jar@2', { nbt: JAR })), `mod:jar@2#${sha(JAR)}`);
@@ -201,11 +209,13 @@ test('build: the index has the map, chunks the pages per tab, and copies point a
     { t: 'enchant', recipes: [{ id: 7, name: 'Glow', maxLevel: 3, xp: 2, instability: 1, aspects: { aqua: 1 }, components: ['mod:gem@0'] }] },
     { t: 'smelting', recipes: [place('smelting')] },
     { t: 'compound', size: [1, 1, 2], blocks: ['mod:gem@0', null], aspects: { aqua: 1 } },
-    { t: 'infusion', recipes: [{ out: 'mod:wand@0', in: 'mod:dust@0', components: ['mod:gem@0'], aspects: { aqua: 1 }, instability: 2, unregistered: 1 }] },
+    // Not registered: the game's one infusion making a wand stands for it.
+    { t: 'infusion', recipes: [place('thaumcraft.infusion')] },
     { t: 'crucible', recipes: [place('thaumcraft.alchemy')] },
   ]);
   assert.deepEqual(json(out, 'recipes.json'), {
     'thaumcraft.alchemy': { 0: [['A', 2, 'Entry A'], ['B', 5, 'Entry B']] }, 'crafting.shaped': { 0: [['A', 3, 'Entry A']] }, smelting: { 0: [['B', 2, 'Entry B']] },
+    'thaumcraft.infusion': { 0: [['B', 4, 'Entry B']] },
   });
   assert.deepEqual(json(out, 'previews.json'), { tabs: { ONE: 'First', TWO: 'Second' }, research: {
     A: ['Entry A', 'Our own words.', 'ONE'], B: ['Entry B', '', 'ONE'], EMPTY: ['Empty', '', 'ONE'], COPY: ['Copy', 'Our own words.', 'TWO'], COPY2: ['Copy', 'Our own words.', 'TWO'],
@@ -213,14 +223,29 @@ test('build: the index has the map, chunks the pages per tab, and copies point a
   assert.deepEqual([stats.pages, stats.warnings, all(out).length], [9, [], 4]);
   assert.match(report(stats), /- crafting: 1 of 2 matched; other ingredients in NEI: 1\n/);
   assert.match(report(stats), /- infusion: 0 of 1 matched; not registered in the game: 1$/m);
+  assert.deepEqual(stats.unregistered, { inNei: [], replaced: ['B#4'], hidden: [] });
   rmSync(root, { recursive: true });
 });
 
-test('build: a recipe NEI has although the game hasn\'t registered it keeps saying so', () => {
+test('build: recipes the game hasn\'t registered are its own when NEI has them, else only one NEI recipe for the result stands in', () => {
   const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
-  const { src, neiDir, out } = fixture(root, (b) => void ((b.research[2].pages![1].recipes![0] as { registered?: boolean }).registered = false));
-  buildThaum(src, out, neiDir);
-  assert.deepEqual(json(out, json(out, 'index.json').chunks[0]).research.A.pages[1].recipes, [place('thaumcraft.alchemy', 1)]);
+  const { src, neiDir, out } = fixture(root, (b) => {
+    const [, crucible, crafting] = b.research[2].pages!;
+    (crucible.recipes![0] as { registered?: boolean }).registered = false;
+    // The second wand gets the first's recipe, which is there once; nothing makes a gem.
+    for (const r of crafting.recipes!) Object.assign(r, { registered: false });
+    crafting.recipes!.push({ type: 'crafting', out: item('gem'), size: [1, 1], in: [item('dust')], registered: false } as never);
+    // Two infusions make it: no guess.
+    b.research[3].pages!.push({ t: 'infusion', recipes: [{ type: 'infusion', out: item('named', { nbt: '{display:{}}' }), in: item('dust'), registered: false }] } as never);
+    // One already on the page isn't shown twice.
+    b.research[3].pages!.push({ t: 'crucible', recipes: [{ type: 'crucible', out: item('ingot'), catalyst: item('gem'), registered: false }, { ...b.research[3].pages![4].recipes![0] }] } as never);
+  });
+  const stats = buildThaum(src, out, neiDir);
+  const { research } = json(out, json(out, 'index.json').chunks[0]);
+  assert.deepEqual(research.A.pages[1].recipes, [place('thaumcraft.alchemy')]);
+  assert.deepEqual(research.A.pages[2].recipes, [place('crafting.shaped')]);
+  assert.deepEqual(research.B.pages.slice(5).map((p: { recipes: unknown }) => p.recipes), [[], [place('thaumcraft.alchemy')]]);
+  assert.deepEqual(stats.unregistered, { inNei: ['A#2', 'A#3'], replaced: ['A#3', 'B#4', 'B#7'], hidden: ['A#3', 'B#6'] });
   rmSync(root, { recursive: true });
 });
 

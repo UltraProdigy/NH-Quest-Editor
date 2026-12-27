@@ -75,9 +75,9 @@ test('nothing written on is darker than the paper the inks are made for', () => 
 
 test('every ink can be read on the darkest paper', async () => {
   const src = siteModules(async () => new Response('', { status: 404 }));
-  const { INK, WARN, accentOf } = await src<typeof import('../src/thaum/art.ts')>('thaum/art.ts');
+  const { INK, accentOf } = await src<typeof import('../src/thaum/art.ts')>('thaum/art.ts');
   const { drawnTabs } = await import('../src/thaum/pictures.ts');
-  for (const c of [INK.text, INK.dim, INK.link, INK.lit, INK.arrow, WARN, ...[...drawnTabs, 'nope'].map(accentOf)]) assert.ok(contrast(c, PAPER) >= READABLE, c.toString(16));
+  for (const c of [INK.text, INK.dim, INK.link, INK.lit, INK.arrow, ...[...drawnTabs, 'nope'].map(accentOf)]) assert.ok(contrast(c, PAPER) >= READABLE, c.toString(16));
 });
 
 /** The entries the game draws with a picture of a mod's, as the data has them. */

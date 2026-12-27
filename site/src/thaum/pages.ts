@@ -66,10 +66,15 @@ export interface Leaf {
 }
 const OPENING: Leaf = { number: 0, page: null };
 
-/** Whether a page shows: texts that are there, and the kinds drawn. */
+const unregistered = (r: PageRecipe) => !!(Array.isArray(r) ? r[2] : r.unregistered);
+/** A page's recipes that the game has registered. */
+export const recipesOf = (page: Page): PageRecipe[] => (page.recipes ?? []).filter((r) => !unregistered(r));
+
+/** Whether a page shows: texts that are there, and recipe pages with a recipe the game has. */
 function shows(page: Page | null | undefined): page is Page {
   if (page?.t === 'text') return !!page.text;
-  return !!page && Object.hasOwn(KINDS, page.t);
+  if (!page || !Object.hasOwn(KINDS, page.t)) return false;
+  return !page.recipes || recipesOf(page).length > 0;
 }
 
 /** The opening page and those with something to show; only the opening page until the pages have loaded. */

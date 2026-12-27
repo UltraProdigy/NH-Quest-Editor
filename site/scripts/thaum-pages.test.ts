@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readBook } from '../src/thaum/model.ts';
-import { bodyFrom, childrenOf, leafAt, leavesOf, openAt, piecesOf, turned, type Page } from '../src/thaum/pages.ts';
+import { bodyFrom, childrenOf, leafAt, leavesOf, openAt, piecesOf, recipesOf, turned, type Page } from '../src/thaum/pages.ts';
 import type { Screen } from '../src/gui/screen.ts';
 import { siteModules } from './site-modules.ts';
 
@@ -49,6 +49,20 @@ test('only texts that are there show, never a message standing for one', () => {
   assert.deepEqual([1, 3, 4, 5, 6].map((n) => leafAt(leaves, n)), [0, 1, 0, 2, 0]);
   // An entry with only withheld texts keeps its opening page alone.
   assert.deepEqual(leavesOf({ pages: [out('Shut'), out()] }).map((l) => l.number), [0]);
+});
+
+test('recipes the game hasn\'t registered don\'t show, nor a page left without one', () => {
+  const nei = (u: 0 | 1) => ['thaumcraft.infusion', 1, u, 's'] as [string, number, 0 | 1, string];
+  const pages: Page[] = [
+    { t: 'infusion', recipes: [{ out: 'a:b@0', unregistered: 1 }] },
+    { t: 'infusion', recipes: [nei(1)] },
+    { t: 'arcane', recipes: [{ out: 'a:c@0', unregistered: 1 }, { out: 'a:d@0' }, nei(1), nei(0)] },
+    { t: 'enchant', recipes: [{ name: 'Repair' }] },
+    { t: 'compound', size: [1, 1, 1] },
+    { t: 'crafting', recipes: [] },
+  ];
+  assert.deepEqual(leavesOf({ pages }).map((l) => l.number), [0, 3, 4, 5]);
+  assert.deepEqual(recipesOf(pages[2]), [{ out: 'a:d@0' }, nei(0)]);
 });
 
 test('a text\'s breaks part paragraphs, its codes go on over them, and pictures are left out', () => {

@@ -81,6 +81,8 @@ export interface Stats {
   /** Per recipe type: how many there are, how many are NEI recipes, and why the others aren't. */
   recipes: Record<string, { all: number; matched: number; why: Record<string, string[]> }>;
   neiRecipes: number;
+  /** Recipes the game hasn't registered: shown as its own recipe for the same result, or not at all. */
+  unregistered: { inNei: string[]; replaced: string[]; hidden: string[] };
   /** Quests with a link to the book; null without a questbook. */
   quests: number | null;
   warnings: string[];
@@ -111,7 +113,7 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'pages'), { recursive: true });
   const stats: Stats = {
-    tabs: book.tabs.length, research: book.research.length, pages: 0, told: 0, untold: 0, chunks: 0, recipes: {}, neiRecipes: 0, quests: null, warnings: [], files: {},
+    tabs: book.tabs.length, research: book.research.length, pages: 0, told: 0, untold: 0, chunks: 0, recipes: {}, neiRecipes: 0, unregistered: { inNei: [], replaced: [], hidden: [] }, quests: null, warnings: [], files: {},
     edit: { texts: {}, code: {}, names: {} },
   };
   const write = (name: string, data: unknown) => {
@@ -135,22 +137,39 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
 
   const byKey = new Map(book.research.map((r) => [r.key, r]));
   const shownIn: ShownIn = {};
+  const shownAt = (m: { handler: string; recipe: number; sum: string }, key: string, page: number) => {
+    show(shownIn, m.handler, m.recipe, [key, page, plain(byKey.get(key)!.name)]);
+    return [m.handler, m.recipe, 0, m.sum];
+  };
+  /** Null for a recipe the game hasn't registered and has no other of for the same result. */
   const recipeOf = (r: BookRecipe, key: string, page: number): unknown => {
     const count = (stats.recipes[r.type] ??= { all: 0, matched: 0, why: {} });
     count.all++;
     const m = nei ? nei.find(r) : { why: 'no NEI data' };
+    // NEI only has the game's recipes, so one it has is registered after all.
     if ('handler' in m) {
       count.matched++;
-      show(shownIn, m.handler, m.recipe, [key, page, plain(byKey.get(key)!.name)]);
-      return [m.handler, m.recipe, r.registered === false ? 1 : 0, m.sum];
+      if (r.registered === false) stats.unregistered.inNei.push(`${key}#${page}`);
+      return shownAt(m, key, page);
     }
     (count.why[m.why] ??= []).push(`${key}#${page}`);
+    if (r.registered === false) {
+      const real = nei?.only(r);
+      if (real && 'handler' in real) {
+        stats.unregistered.replaced.push(`${key}#${page}`);
+        return shownAt(real, key, page);
+      }
+      stats.unregistered.hidden.push(`${key}#${page}`);
+      return null;
+    }
     return filled({
       out: stackOf(r.out ?? null), outTag: r.outTag, size: r.size, catalyst: stackOf(r.catalyst ?? null),
       in: Array.isArray(r.in) ? stacks(r.in) : stackOf(r.in ?? null), components: stacks(r.components), aspects: r.aspects, instability: r.instability,
-      research: r.research !== key && byKey.has(r.research ?? '') ? r.research : undefined, unregistered: r.registered === false ? 1 : undefined,
+      research: r.research !== key && byKey.has(r.research ?? '') ? r.research : undefined,
     });
   };
+  /** A page's recipes without the hidden ones, each once. */
+  const real = (list: unknown[]) => [...new Map(list.filter((r) => r !== null).map((r) => [JSON.stringify(r), r])).values()];
   const pageOf = (p: Page, key: string, page: number): Out => {
     switch (p.t) {
       case 'text': {
@@ -161,8 +180,8 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
         return filled({ t: 'text', needs: p.needs, text, out: text ? undefined : p.withheld });
       }
       case 'arcane': case 'crucible': case 'infusion': case 'crafting':
-        return { t: p.t, recipes: (p.recipes ?? []).map((r) => recipeOf(r, key, page)) };
-      case 'smelting': return { t: p.t, recipes: [recipeOf({ type: 'smelting', in: p.in, out: p.out }, key, page)] };
+        return { t: p.t, recipes: real((p.recipes ?? []).map((r) => recipeOf(r, key, page))) };
+      case 'smelting': return { t: p.t, recipes: real([recipeOf({ type: 'smelting', in: p.in, out: p.out }, key, page)]) };
       case 'compound': return filled({ t: p.t, size: p.size, blocks: stacks(p.blocks), aspects: p.aspects });
       case 'enchant': return { t: p.t, recipes: (p.recipes ?? []).flatMap((r) => {
         const e = book.enchantments[r.enchantment ?? -1];
@@ -303,6 +322,8 @@ export function report(s: Stats): string {
     `Its recipes among NEI's ${s.neiRecipes}:`,
     ...Object.entries(s.recipes).map(([type, r]) => `- ${type}: ${r.matched} of ${r.all} matched` +
       Object.entries(r.why).map(([why, at]) => `; ${why}: ${at.length}`).join('')),
+    `- not registered in the game: ${s.unregistered.inNei.length} in NEI all the same, ${s.unregistered.replaced.length} shown as the game's recipe for the same result, ` +
+      `${s.unregistered.hidden.length} left out`,
     ...(s.quests === null ? [] : [`- ${s.quests} quests link to it`]),
     ...s.warnings.map((w) => `- ${w}`),
   ].join('\n');
@@ -337,6 +358,7 @@ function main(argv: string[]) {
   const text = report(s);
   console.log(text);
   for (const [type, r] of Object.entries(s.recipes)) for (const [why, list] of Object.entries(r.why)) console.log(`  ${type}, ${why}: ${[...new Set(list)].join(', ')}`);
+  for (const [what, list] of Object.entries(s.unregistered)) if (list.length) console.log(`  not registered, ${what}: ${list.join(', ')}`);
   for (const w of s.warnings) console.log(`::warning title=Thaumonomicon::${w}`);
   const counts = Object.values(s.recipes);
   const all = counts.reduce((a, r) => a + r.all, 0), matched = counts.reduce((a, r) => a + r.matched, 0);

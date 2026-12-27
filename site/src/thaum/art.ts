@@ -46,7 +46,6 @@ export const INK: Ink = {
 };
 /** A scroll bar's colours. */
 export const BAR: [number, number] = [0x30603a1a, 0xc07a4c22];
-export const WARN = dark(0xa01010);
 /** A heading's colour on the paper: a tab's own. */
 export const accentOf = (key: string) => dark(hsl(tabHue(key), 0.62, 0.32));
 /** A tab's colour on dark leather. */

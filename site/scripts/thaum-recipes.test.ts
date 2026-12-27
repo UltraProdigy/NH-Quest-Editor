@@ -281,7 +281,7 @@ test('multiblocks list their blocks, equal ones together and empty places left o
   assert.ok(Array.isArray(await page({ t: 'compound' })));
 });
 
-test('a recipe the game hasn\'t registered says so, whether NEI has it or not', async () => {
+test('a recipe the game hasn\'t registered isn\'t drawn, whether NEI has it or not', async () => {
   const { recipePage, knownOf, env, quiet, hits } = await ready;
   const height = async (r: PageRecipe) => {
     const p: Page = { t: 'crafting', recipes: [r] };
@@ -292,8 +292,8 @@ test('a recipe the game hasn\'t registered says so, whether NEI has it or not', 
     return blocks.reduce((n, b) => n + b.h, 0);
   };
   const raw = { out: 'a:rod@0', in: ['a:gem@0'] };
-  assert.ok(await height({ ...raw, unregistered: 1 }) > await height(raw));
-  assert.ok(await height(at('crafting.shaped', 0, 1)) > await height(at('crafting.shaped', 0)));
+  assert.ok(await height({ ...raw, unregistered: 1 }) < await height(raw));
+  assert.ok(await height(at('crafting.shaped', 0, 1)) < await height(at('crafting.shaped', 0)));
 });
 
 test('the slots around an infusion never touch', () => {

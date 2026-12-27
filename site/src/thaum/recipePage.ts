@@ -3,22 +3,22 @@
 import { drawString, stringWidth } from '../gui/font.ts';
 import { itemsReady } from '../itemKeys.ts';
 import { handlerList } from '../nei/data.ts';
-import { button, column, gap, heading, saying, text, type Block } from '../book/leaf.ts';
+import { button, column, gap, heading, text, type Block } from '../book/leaf.ts';
 import { takeTurns } from '../book/recipe.ts';
 import { hitOf, stackRow, titleOf, type Stack } from '../book/stacks.ts';
 import { invalidate } from '../gui/frame.ts';
-import { INK, WARN } from './art.ts';
+import { INK } from './art.ts';
 import { lay } from './lay.ts';
 import { aspectRows, link, type PageEnv } from './leaf.ts';
 import { changes, fromBook, fromNei, itemsIn, type Made } from './made.ts';
 import { neiRecipe, reloadSite, retryRecipes } from './neiRecipes.ts';
-import { KINDS, type Page, type PageRecipe, type RawRecipe } from './pages.ts';
+import { KINDS, recipesOf, type Page, type PageRecipe, type RawRecipe } from './pages.ts';
 import { recipeBlock } from './recipeDraw.ts';
 import { compound, compoundSize, flourish, RED, type Cell, type Drawn, type Look } from './sketch.ts';
 import { whatOf } from './stacks.ts';
 
 /** Loads what a page shown needs; changes when it has more to show than when it was laid out. */
-export const knownOf = (p: Page | null) => (p?.recipes ?? []).map((r) => {
+export const knownOf = (p: Page | null) => (p ? recipesOf(p) : []).map((r) => {
   const found = Array.isArray(r) ? neiRecipe(r, true) : null;
   return typeof found === 'string' ? found[0] : 1;
 }).join('');
@@ -29,7 +29,7 @@ const EMPTY = /^thaumcraft:blockhole@/;
 /** What a recipe's data doesn't have in its stacks: only for one that NEI hasn't got. */
 type Extra = Pick<RawRecipe, 'name' | 'maxLevel' | 'xp' | 'research'>;
 
-function part(m: Made, extra: Extra | null, unregistered: boolean, env: PageEnv): Block {
+function part(m: Made, extra: Extra | null, env: PageEnv): Block {
   const enchant = m.kind === 'enchant';
   const needs = extra?.research ? env.book.byKey.get(extra.research) : undefined;
   const facts = [
@@ -45,8 +45,6 @@ function part(m: Made, extra: Extra | null, unregistered: boolean, env: PageEnv)
     ...aspectRows(m, env),
     ...(changes(m) ? [text('Changes the item in the middle', env, INK.dim, true), gap(4)] : []),
     ...(needs ? [link(needs, env, 'Needs'), gap(4)] : []),
-    // Creatures and wand changes are made in ways of their own, so this doesn't say that it can't be done.
-    ...(unregistered ? [saying(text('May not work in the game', env, WARN, true), 'The game hasn\'t registered this recipe:', 'it may not work, or work in a way of its own')] : []),
   ]);
 }
 
@@ -57,7 +55,7 @@ function recipes(page: Page, list: PageRecipe[], env: PageEnv): Block[] {
     const got = found[i];
     if (typeof got === 'string') return [];
     const m = got ? fromNei(page.t, got.h, got.rec) : fromBook(page.t, r as RawRecipe, env.body?.ores ?? {});
-    return [{ m, block: part(m, Array.isArray(r) ? null : r, !!(Array.isArray(r) ? r[2] : r.unregistered), env) }];
+    return [{ m, block: part(m, Array.isArray(r) ? null : r, env) }];
   });
   const which = shown.length ? 'Some of its recipes' : list.length > 1 ? 'Its recipes' : 'The recipe';
   return [
@@ -203,5 +201,5 @@ export function recipePage(page: Page, env: PageEnv): Block[] {
   if (!handlerList().length) {
     return [...out, text('NEI\'s items and recipes could not load.', env), button('Try again', env, retryRecipes)];
   }
-  return [...out, ...(page.t === 'compound' ? multiblock(page, env) : recipes(page, page.recipes ?? [], env))];
+  return [...out, ...(page.t === 'compound' ? multiblock(page, env) : recipes(page, recipesOf(page), env))];
 }

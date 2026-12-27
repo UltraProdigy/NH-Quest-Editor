@@ -107,7 +107,17 @@ export class NeiRecipes extends BookRecipes<ThaumKnown> {
     const exact = fitting.filter((k) => calm(k) && ((r.out as { n?: number })?.n ?? 1) === k.out.n && aspects.length === k.aspects.size && aspects.every(([tag, n]) => k.aspects.get(tag) === n));
     if (!exact.length) return no('other aspects or amounts in NEI');
     if (new Set(exact.map((k) => k.same)).size > 1) return no('more than one fits');
-    const { handler, recipe, raw } = exact[0];
+    return this.placeOf(exact[0]);
+  }
+
+  /** For a recipe the game hasn't registered: the game's own recipe of that type for the same result, when it has exactly one. */
+  only(r: BookRecipe): Match | null {
+    if (!r.out) return null;
+    const results = this.making(r.type, r.out).filter((k) => this.resultFits(r, k));
+    return new Set(results.map((k) => k.same)).size === 1 ? this.placeOf(results[0]) : null;
+  }
+
+  private placeOf({ handler, recipe, raw }: ThaumKnown): Match {
     return { handler, recipe, sum: sumOf(raw, (i) => this.items.keys[i], (o) => this.items.ore[o]?.[1] ?? []) };
   }
 }
