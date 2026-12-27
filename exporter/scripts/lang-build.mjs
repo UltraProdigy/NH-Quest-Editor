@@ -11,11 +11,22 @@ export const FORMAT = 'nhqe-lang-1';
 const SECTIONS = { 'i:': 'items', 't:': 'tooltips', 'f:': 'fluids', 'h:': 'handlers', 'ht:': 'tabs' };
 const QUESTS = { 'qn:': ['quests', 'name'], 'qd:': ['quests', 'desc'], 'ln:': ['questLines', 'name'], 'ld:': ['questLines', 'desc'] };
 
-/** Keys whose text changed between two reads in any boot: random names, timers and the like. */
+/** Keys whose text changed between two reads in any boot (lists of keys or key -> both texts): random names, timers and the like. */
 export function noiseOf(lists) {
   const all = new Set();
-  for (const l of lists) for (const k of l ?? []) all.add(k);
+  for (const l of lists) for (const k of Array.isArray(l) ? l : Object.keys(l ?? {})) all.add(k);
   return all;
+}
+
+/** Noisy keys per kind and mod ("t:gregtech"), most first. */
+export function noiseByMod(noise) {
+  const by = {};
+  for (const k of noise) {
+    const colon = k.indexOf(':');
+    const group = k.slice(0, colon + 1) + k.slice(colon + 1).split(/[:@#]/)[0];
+    by[group] = (by[group] ?? 0) + 1;
+  }
+  return Object.fromEntries(Object.entries(by).sort((a, b) => b[1] - a[1]));
 }
 
 /** A locale's dump against en_US's: only keys en_US has, that aren't noise and whose text differs. */
@@ -101,8 +112,11 @@ function main([dir, statusFile, outDir, build, namesFile]) {
     infos[s.locale] = readJson(path.join(dir, s.locale, 'info.json')) ?? {};
   }
   const en = dumps.en_US;
-  const noise = noiseOf(status.filter((s) => s.ok).map((s) => readJson(path.join(dir, s.locale, 'noise.json'))));
+  const noises = Object.fromEntries(status.filter((s) => s.ok).map((s) => [s.locale, readJson(path.join(dir, s.locale, 'noise.json'))]));
+  const noise = noiseOf(Object.values(noises));
   const report = { build, noise: noise.size, locales: {}, failed: {} };
+  // Not published: what was left out and why, for a look at the run's artifact.
+  fs.writeFileSync(path.join(outDir, 'lang-noise.json'), JSON.stringify(noises) + '\n');
   const md = ['## Lang stage', ''];
   const warnings = [];
 
@@ -120,7 +134,8 @@ function main([dir, statusFile, outDir, build, namesFile]) {
     warnings.push('no data export names to check the en_US names against');
   }
 
-  md.push(`Noise (text that changed between two reads, left out everywhere): ${noise.size} keys.`, '');
+  const top = Object.entries(noiseByMod(noise)).slice(0, 8).map(([g, n]) => `${g} ${n}`).join(', ');
+  md.push(`Noise (text that changed between two reads, left out everywhere): ${noise.size} keys${top ? `; most in ${top}` : ''}.`, '');
   md.push('| Locale | Result | Boot (s) | Items | Tooltips | Fluids | NEI tabs | Quests | Questlines | gz size |', '|---|---|---|---|---|---|---|---|---|---|');
   const pct = (c) => (c ? `${c.translated} (${Math.round((100 * c.translated) / Math.max(1, c.of))}%)` : '-');
   for (const s of status) {

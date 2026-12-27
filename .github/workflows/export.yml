@@ -577,12 +577,22 @@ jobs:
             jq -c "$filter" "$json" > "$names" || rm -f "$names"
             echo "en_US check against this run's data export."
           else
-            mkdir -p "$WORK/site-export"
-            if gh release download game-data -R "$GITHUB_REPOSITORY" -p export.json.gz -p daily-tag.txt -D "$WORK/site-export"; then
-              echo "en_US check against the published export of $(cat "$WORK/site-export/daily-tag.txt"); this run: $(cat "$WORK/out/daily-tag.txt")" | tee -a "$GITHUB_STEP_SUMMARY"
-              gzip -dc "$WORK/site-export/export.json.gz" | jq -c "$filter" > "$names" || rm -f "$names"
+            # The data the site build uses: off master, dev's own data stage first (only dev's exporter names the aspects).
+            d="$WORK/site-export"
+            mkdir -p "$d"
+            from=
+            if [ "$GITHUB_REF" != refs/heads/master ] &&
+              gh release download dev-game-data -R "$GITHUB_REPOSITORY" -p data.export.json.gz -p data.stages.json -D "$d" 2>/dev/null; then
+              from="dev-game-data data stage of $(jq -r '.build // "?"' "$d/data.stages.json")"
+              mv "$d/data.export.json.gz" "$d/export.json.gz"
+            elif gh release download game-data -R "$GITHUB_REPOSITORY" -p export.json.gz -p daily-tag.txt -D "$d"; then
+              from="game-data export of $(cat "$d/daily-tag.txt")"
             fi
-            rm -rf "$WORK/site-export"
+            if [ -n "$from" ]; then
+              echo "en_US names checked against the $from; this run: $(cat "$WORK/out/daily-tag.txt")" | tee -a "$GITHUB_STEP_SUMMARY"
+              gzip -dc "$d/export.json.gz" | jq -c "$filter" > "$names" || rm -f "$names"
+            fi
+            rm -rf "$d"
           fi
           set -o pipefail
           node exporter/scripts/lang-build.mjs "$WORK/oracle/lang" "$WORK/out/lang-status.tsv" "$WORK/lang-assets" \

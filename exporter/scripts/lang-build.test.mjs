@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noiseOf, translate, coverage, checkNames, FORMAT } from './lang-build.mjs';
+import { noiseOf, noiseByMod, translate, coverage, checkNames, FORMAT } from './lang-build.mjs';
 
 const en = {
   'i:gregtech:gt.blockmachines@1': 'Basic Macerator',
@@ -29,7 +29,14 @@ const zh = {
 };
 
 test('noise is the union of every boot', () => {
-  assert.deepEqual([...noiseOf([['a'], null, ['b', 'a']])].sort(), ['a', 'b']);
+  assert.deepEqual([...noiseOf([['a'], null, { b: ['x', 'y'], a: ['1', '2'] }])].sort(), ['a', 'b']);
+});
+
+test('groups noise by kind and mod', () => {
+  assert.deepEqual(noiseByMod(new Set(['t:gregtech:gt.blockmachines@1', 't:gregtech:gt.metaitem.01@2', 'i:dreamcraft:ovenglove#{a:1}'])), {
+    't:gregtech': 2,
+    'i:dreamcraft': 1,
+  });
 });
 
 test('keeps only text that differs from en_US, sorted into sections', () => {

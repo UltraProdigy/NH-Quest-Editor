@@ -54,7 +54,8 @@ import java.util.regex.Pattern;
  * stage's resource id ("#nbt" added for stacks with a tag), f: fluid, h:/ht: NEI handler name and tab, qn:/qd:
  * quest name and description, ln:/ld: questline. The first boot writes the stacks it named to
  * {@code gtnh.oracle.langStacks}; later boots name exactly those. Names and tooltips are read three times: the
- * first warms the caches some tooltips fill late, keys that differ between the other two go to noise.json.
+ * first warms the caches some tooltips fill late, keys that differ between the other two go to noise.json
+ * with both texts.
  */
 public final class LangDump {
 
@@ -109,11 +110,12 @@ public final class LangDump {
         info.put("dumpMs", Long.valueOf(System.currentTimeMillis() - t0));
         info.put("failed", Integer.valueOf(failed[0] / 3));
 
-        TreeSet<String> noise = new TreeSet<String>();
+        Map<String, String[]> noise = new TreeMap<String, String[]>();
         for (Map.Entry<String, String> e : out.entrySet()) {
-            if (!e.getValue().equals(first.get(e.getKey()))) noise.add(e.getKey());
+            String was = first.get(e.getKey());
+            if (!e.getValue().equals(was)) noise.put(e.getKey(), new String[] {was, e.getValue()});
         }
-        for (String k : first.keySet()) if (!out.containsKey(k)) noise.add(k);
+        for (String k : first.keySet()) if (!out.containsKey(k)) noise.put(k, new String[] {first.get(k), null});
         info.put("noise", Integer.valueOf(noise.size()));
 
         handlers(out);
