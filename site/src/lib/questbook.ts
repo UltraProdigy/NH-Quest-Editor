@@ -87,6 +87,9 @@ export function stackReader(stacks?: Map<string, QuestStack>) {
   return { plain, item, convert };
 }
 
+/** Not localeCompare: the order must not depend on the machine's language. */
+const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 /**
  * Build the questbook model. `stacks`, when given, collects every distinct item stack shown
  * (icons, task and reward items) keyed like the site looks them up.
@@ -145,7 +148,7 @@ export function buildQuestbook(
   }
   const total = Object.keys(rawProps).length;
   const defaults: Record<string, unknown> = {};
-  for (const [k, m] of [...counts].sort((a, b) => a[0].localeCompare(b[0]))) {
+  for (const [k, m] of [...counts].sort((a, b) => byCode(a[0], b[0]))) {
     const best = [...m.values()].sort((a, b) => b.n - a.n)[0];
     // Keys missing from most quests (isGlobal, partySingleReward...) get no default.
     if (best.n * 2 > total) defaults[k] = best.v;
@@ -169,7 +172,7 @@ export function buildQuestbook(
       Number(e['sizeY:3'] ?? 24),
     ]);
     // Stable order: by position, then id.
-    placements.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0].localeCompare(b[0]));
+    placements.sort((a, b) => a[2] - b[2] || a[1] - b[1] || byCode(a[0], b[0]));
     lines.push({
       id,
       name: String(props['name:8'] ?? ''),

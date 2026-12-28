@@ -21,6 +21,8 @@ export function resourceUrl(loc: string): string {
 export const siteUrl = (path: string) => `${BASE}${path.replace(/^\//, '')}`;
 /** A file of the shown version's data (data/latest/, data/v/<id>/ or its R2 copy). */
 export const dataUrl = (path: string) => dataUrlOf(version.id, path);
+/** A file of the books (data/latest/books/), whatever version is shown: books aren't kept per version. */
+export const bookUrl = (path: string) => dataUrlOf('latest', `books/${path}`);
 
 // Files from data.gtnh.app are drawn into canvases whose pixels get read (item lighting), so they need CORS.
 const crossOrigin = (img: HTMLImageElement, url: string) => {
@@ -87,9 +89,16 @@ export function image(url: string): HTMLImageElement | null {
 
 export const texture = (loc: string) => image(resourceUrl(loc));
 
-/** Images asked for that are still loading. */
+let held = 0;
+/** Counts code still loading as an image, so a link preview waits for it too. */
+export function holding<T>(p: Promise<T>): Promise<T> {
+  held++;
+  return p.finally(() => held--);
+}
+
+/** Images (and code, see holding) asked for that are still loading. */
 export function pendingImages(): number {
-  let n = 0;
+  let n = held;
   for (const e of images.values()) if (!e.ok && !e.failed) n++;
   return n;
 }
@@ -112,9 +121,9 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-export async function fetchJson<T>(url: string): Promise<T> {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(url, init);
+  if (!r.ok) throw Object.assign(new Error(`${url}: HTTP ${r.status}`), { status: r.status });
   return (await r.json()) as T;
 }
 

@@ -54,6 +54,8 @@ export interface NeiRecipe {
   ln?: [number, number, number, number, number, number][];
   /** Generic handlers: areas with a tooltip of their own, [x, y, w, h, lines]. */
   tp?: [number, number, number, number, string[]][];
+  /** Rows of inventory slots drawn under the stacks: x, y, rows (Items Containing Aspect). */
+  sr?: [number, number, number];
   /** Generic handlers: pictures (NeiHandlers.pics) drawn under and over the stacks. */
   bg?: number;
   fg?: number;
@@ -172,8 +174,11 @@ export interface GtLayout {
 export interface NeiHandler {
   id: string;
   name: string;
-  /** quest: BetterQuesting's tab, whose recipes the site makes from the questbook (quests.ts). */
-  kind: 'shaped' | 'shapeless' | 'smelting' | 'gt' | 'generic' | 'quest';
+  /**
+   * quest: BetterQuesting's tab, whose recipes the site makes from the questbook (quests.ts).
+   * structure: BlockRenderer6343's multiblock tab, a 3D view per structure (neiStructures.ts).
+   */
+  kind: 'shaped' | 'shapeless' | 'smelting' | 'gt' | 'generic' | 'quest' | 'structure';
   count: number;
   /** Recipe chunks: [file number, recipe count], in recipe order. */
   chunks: [number, number][];
@@ -287,6 +292,9 @@ export type NeiIndexShard = Record<
 >;
 
 export const INDEX_SHARDS = 256;
+
+/** The key an item's recipes are indexed under: without its NBT, but for aspects, which are one item told apart by it. */
+export const plainIndexKey = (key: string) => (key.startsWith('aspectrecipeindex:aspect@0#') ? key : key.replace(/#.*$/, ''));
 
 /** FNV-1a hash of a key, to pick its index shard. */
 export function shardOf(key: string): number {

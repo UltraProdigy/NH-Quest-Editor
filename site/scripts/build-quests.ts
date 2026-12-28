@@ -1,7 +1,7 @@
 // Builds public/data/latest/questbook.json from a BetterQuesting DefaultQuests folder.
 //
 // Usage: node scripts/build-quests.ts <DefaultQuests dir> [out file] [--stacks <file>] [--trades <file>]
-// Optional env: QUESTS_REPO, QUESTS_COMMIT, QUESTS_DATE (recorded as the data source).
+// Optional env: QUESTS_REPO, QUESTS_COMMIT, QUESTS_DATE (recorded as the data source), GENERATED_AT (build-time.ts).
 //
 // --stacks writes every distinct item stack the questbook shows (icons, task and reward items,
 // vending machine trades), with its NBT exactly as BetterQuesting stores it, for the exporter to
@@ -18,6 +18,7 @@
 
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, statSync, cpSync, existsSync, rmSync } from 'node:fs';
 import { join, dirname, resolve, relative, sep } from 'node:path';
+import { generatedAt } from './build-time.ts';
 import { loadDb } from '../src/lib/bqsave.ts';
 import { buildQuestbook, type QuestStack } from '../src/lib/questbook.ts';
 import { buildVending } from '../src/lib/vending.ts';
@@ -51,7 +52,7 @@ const source = {
 };
 const db = loadDb(files);
 const stacks = new Map<string, QuestStack>();
-const data = buildQuestbook(db, source, stacks);
+const data = buildQuestbook(db, source, stacks, generatedAt());
 const { quests, lines } = data;
 
 mkdirSync(dirname(out), { recursive: true });
@@ -95,7 +96,7 @@ const resources = join(src, '..', 'resources');
 const themes: unknown[] = [];
 if (existsSync(resources)) {
   const assets = join(dirname(out), 'assets');
-  for (const domain of readdirSync(resources)) {
+  for (const domain of readdirSync(resources).sort()) {
     const dir = join(resources, domain);
     if (!statSync(dir).isDirectory()) continue;
     const target = join(assets, domain.toLowerCase());

@@ -5,16 +5,20 @@ import { loadLang, tr } from './gui/lang.ts';
 import { registerThemes, setTheme, setShowDependencyArrows, type ThemeJson } from './gui/theme.ts';
 import { loadItems } from './gui/items.ts';
 import { fetchJson, resourceUrl, dataUrl } from './gui/assets.ts';
-import { loadVersions, isSnapshot, canChange, versionLabel } from './version.ts';
+import { boundLexica, boundPages, boundResearch, sameInLexica, withReader } from './guideEntry.ts';
+import { loadVersions, isSnapshot, canChange, versionLabel, version, switchVersion } from './version.ts';
 import { textLinks, itemLookup } from './gui/widgets.ts';
-import { PopItemList } from './gui/popup.ts';
+import { PopItemList, PopMessage } from './gui/popup.ts';
 import { openLookup, RecipeScreen, type RecipeMode } from './nei/recipeScreen.ts';
-import { NeiInventoryScreen } from './nei/inventoryScreen.ts';
+import { NeiInventoryScreen, openNeiInventory } from './nei/inventoryScreen.ts';
+import { neiItemUnder } from './neiHover.ts';
+import { NeiBooks, overlays } from './neiBooks.ts';
 import { splitString, plainText, setForceMonochrome } from './gui/text.ts';
-import { loadQuestbook, loadVending, quest as getQuest, fullId, linesContaining, view, questNbtFluid, questNbtSpecies, type QuestState } from './store.ts';
+import { loadQuestbook, loadVending, quest as getQuest, fullId, homeLine, view, questNbtFluid, questNbtSpecies, type QuestState } from './store.ts';
 import { nbtFluidOf, nbtSpeciesOf, questTab, loadNei, itemIndexOf, itemKeyAt } from './nei/data.ts';
 import { toggleItem } from './nei/bookmarks.ts';
 import { installQuestTab } from './nei/quests.ts';
+import { installStructureTab } from './neiStructures.ts';
 import { QuestLinesScreen } from './screens/questLines.ts';
 import { QuestScreen } from './screens/quest.ts';
 import { SearchScreen } from './screens/search.ts';
@@ -23,15 +27,24 @@ import { PropertiesScreen } from './screens/properties.ts';
 import { mapSettings } from './screens/questCanvas.ts';
 import { setGameNames } from './screens/taskPanels.ts';
 import { loadPrefs } from './prefs.ts';
-import { setRefresh, startEditing, editKey } from './edit/session.ts';
+import { setRefresh, editKey } from './edit/session.ts';
+import { canEditBook, isEditBook, kit, resumeEditMode } from './edit/mode.ts';
 import { EditsScreen } from './screens/edits.ts';
 import { ReviewScreen, ReviewPickerScreen } from './screens/review.ts';
 import { CompareScreen, compareUi } from './screens/compare.ts';
 import { installReview } from './review/install.ts';
 import { startReview } from './review/session.ts';
 import { installTouchBar } from './touchbar.ts';
-import { currentRoute, addressFor, showsRoute, normRoute, previewMode } from './address.ts';
+import { currentRoute, addressFor, showsRoute, normRoute, routeParts, previewMode } from './address.ts';
+import { neiPageUnder, type HistoryState } from './tabs.ts';
+import { loadItemKeys, neiKey } from './itemKeys.ts';
+import type { BookId, Page } from './routes.ts';
+import { recipeOfPage } from './routes.ts';
+import { installBooks, bookOf, eKey, isLexica, isThaumonomicon, openBook, otherBook, questGuide, shownBooks, tabMemory, typing } from './books.ts';
+import { NeiOptions } from './screens/neiOptions.ts';
+import { installTabBar } from './tabBar.ts';
 import { watchLoading, installPreview, PREVIEW_SCALE } from './preview.ts';
+import { language, pickLanguage, translations } from './language.ts';
 
 const SITE_TITLE = 'GTNH Questbook';
 const canvas = document.getElementById('gui') as HTMLCanvasElement;
@@ -41,6 +54,12 @@ async function start() {
   if (previewMode) watchLoading();
   await loadVersions(import.meta.env.BASE_URL);
   const siteTitle = isSnapshot() ? `${SITE_TITLE} ${versionLabel()}` : SITE_TITLE;
+  const prefs = loadPrefs();
+  // Edit mode and link previews show English.
+  const listed = version.list.find((v) => v.id === version.id)?.lang ?? [];
+  language.wanted = listed.length ? pickLanguage(listed, new URLSearchParams(location.search).get('lang'), prefs.lang, navigator.languages ?? [navigator.language]) : null;
+  const shown = language.wanted && !previewMode && !(prefs.editMode && canChange()) ? language.wanted : null;
+  const translating = shown ? translations().then(async (m) => ((await m.start(shown)) ? m : null)).catch(() => null) : null;
   const [, , themes] = await Promise.all([
     loadFont(),
     loadLang(['betterquesting', 'bq_standard']),
@@ -49,6 +68,7 @@ async function start() {
     loadItems(),
     loadVending(),
   ]);
+  await translating?.then((m) => m?.questbook()).catch(() => null);
   registerThemes(themes);
   // Themes shipped with the modpack (config/betterquesting/resources), copied in by the data build.
   try {
@@ -64,7 +84,6 @@ async function start() {
     // none
   }
 
-  const prefs = loadPrefs();
   setTheme(prefs.theme);
   view.state = prefs.state as QuestState;
   mapSettings.markHidden = prefs.markHidden;
@@ -75,7 +94,9 @@ async function start() {
   // Browser history follows the screens: opening a screen adds an entry, and closing it goes back
   // one, so the phone's back gesture and the site's own back buttons agree. Each entry the site
   // added counts how deep it is (history.state.depth); the first one is 0.
-  const depth = () => (history.state as { depth?: number } | null)?.depth ?? 0;
+  const depth = () => (history.state as Partial<HistoryState> | null)?.depth ?? 0;
+  // The screen under it is kept too, so a reload of settings opened over a recipe reopens that recipe.
+  const entry = (s: Screen | null, d: number): HistoryState => ({ depth: d, under: s?.parent ? normRoute(s.parent.route()) : undefined });
   /** Set while the site goes back in the history itself, until the browser reports it. */
   let ownBack = false;
   /** Screens closed in this task (one Escape may close several): one step back for them all. */
@@ -88,6 +109,7 @@ async function start() {
       const hash = s.route();
       const title = s.title();
       document.title = title ? `${title} · ${siteTitle}` : siteTitle;
+      tabMemory.seen(bookOf(s));
       touchBar?.update();
       if (followingHistory) return;
       if (back && depth() > 0) {
@@ -103,8 +125,8 @@ async function start() {
         return;
       }
       if (!showsRoute(hash)) {
-        if (push) history.pushState({ depth: depth() + 1 }, '', addressFor(hash));
-        else history.replaceState({ depth: depth() }, '', addressFor(hash));
+        if (push) history.pushState(entry(s, depth() + 1), '', addressFor(hash));
+        else history.replaceState(entry(s, depth()), '', addressFor(hash));
       }
     },
   });
@@ -118,7 +140,7 @@ async function start() {
     if (editKey(e)) e.preventDefault();
   }, true);
   // Editing and review work on the latest questbook only; saved versions are view-only.
-  if (canChange() && prefs.editMode) void startEditing();
+  await resumeEditMode();
   // Review mode: a modpack pull request (?pr=<number>, where editing is possible) or another
   // version compared with this one (?vs=<version>).
   // A ?vs= comparison that can't load shows its error over this version rather than failing the page.
@@ -144,7 +166,7 @@ async function start() {
       s.focusQuest(questId, lineId);
       host.notify(s);
     } else {
-      const lines = new QuestLinesScreen(null, lineId ?? linesContaining(questId)[0]?.id, questId);
+      const lines = new QuestLinesScreen(null, lineId ?? homeLine(questId)?.id, questId);
       host.show(lines, true);
     }
   };
@@ -152,8 +174,27 @@ async function start() {
   // NEI: left click on an item shows its recipes, right click its uses.
   nbtFluidOf.get = questNbtFluid;
   nbtSpeciesOf.get = questNbtSpecies;
-  itemLookup.open = (key, mode) => {
-    if (host.screen) void openLookup(host.screen, key, mode);
+  // A book's item that the version shown doesn't have: offer it in the latest, which the books are of.
+  // Books write keys in lower case: one NEI doesn't find as written may be there under its registered name.
+  const asRegistered = async (key: string) => {
+    await loadItemKeys();
+    return neiKey(key);
+  };
+  const absent = async (key: string) => isSnapshot() && itemIndexOf(await asRegistered(key)) === undefined;
+  const notInVersion = (s: Screen, key: string, mode: RecipeMode) =>
+    s.openPopup(new PopMessage(`Not in ${versionLabel()}`, () => s.closePopup(), {
+      text: 'Open in latest', onClick: () => switchVersion('latest', `#/${mode}/${encodeURIComponent(key)}`),
+    }));
+  itemLookup.open = (key, mode, start) => {
+    const from = host.screen;
+    if (!from) return;
+    void (async () => {
+      if (await openLookup(from, key, mode, start)) return;
+      const k = await asRegistered(key);
+      if (host.screen !== from || from.popup) return;
+      if (k !== key && (await openLookup(from, k, mode, start))) return;
+      if (await absent(key)) notInVersion(from, key, mode);
+    })();
   };
   // NEI's A key over quest items: bookmarks show in NEI's panel (E, or any recipe window).
   itemLookup.bookmark = (key, withCount) => {
@@ -164,6 +205,7 @@ async function start() {
   };
   // NEI's BetterQuesting tab: quests that ask for or give an item; their names open them.
   installQuestTab();
+  installStructureTab();
   questTab.open = (from, id) => host.show(new QuestScreen(from as Screen, id));
   itemLookup.variants = (title, stacks) => {
     const s = host.screen;
@@ -196,88 +238,227 @@ async function start() {
     }
   };
 
-  const openRoute = async () => {
-    const route = currentRoute();
-    const parts = route.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-    const [kind, arg, sub] = parts;
-    if ((kind === 'recipe' || kind === 'usage') && arg) {
-      // Reuse the recipe screen chain when going back and forth in the browser history.
-      const cur = host.screen;
-      if (cur instanceof RecipeScreen && normRoute(cur.route()) === route) return;
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
-      const ok = await openLookup(lines, arg, kind as RecipeMode, { handler: sub, page: Number(parts[3]) || undefined }, false);
-      if (ok) return;
-    }
-    if (kind === 'nei') {
-      if (host.screen instanceof NeiInventoryScreen) return;
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
-      host.show(new NeiInventoryScreen(lines), false);
-      return;
-    }
-    if (kind === 'quest' && arg) {
-      const id = fullId(arg);
-      if (getQuest(id)) {
-        const lines = new QuestLinesScreen(null, linesContaining(id)[0]?.id);
-        lines.host = host;
-        const q = new QuestScreen(lines, id);
-        if (sub === 'properties') {
-          q.host = host;
-          host.show(new PropertiesScreen(q, id), false);
-        } else host.show(q, false);
-        return;
+  // The books' readers load with their first use.
+  const guideReader = () => import('./guide/screen.ts');
+  const thaumReader = () => import('./thaum/screen.ts');
+  const lexicaReader = () => import('./lexica/screen.ts');
+  installBooks({
+    questbook: (from) => host.show(new QuestLinesScreen(from)),
+    nei: openNeiInventory,
+    guide: (from) =>
+      void guideReader().then(
+        ({ GuideScreen }) => {
+          if (host.screen === from) host.show(new GuideScreen(from));
+        },
+        // A page open since before an update asks for a file that is gone: start again from the address.
+        () => location.assign(addressFor('#/guide')),
+      ),
+    thaumonomicon: (from) =>
+      void thaumReader().then(
+        ({ ThaumScreen }) => {
+          if (host.screen === from) host.show(new ThaumScreen(from));
+        },
+        () => location.assign(addressFor('#/thaumonomicon')),
+      ),
+    lexica: (from) =>
+      void lexicaReader().then(
+        ({ LexicaScreen }) => {
+          if (host.screen === from) host.show(new LexicaScreen(from));
+        },
+        () => location.assign(addressFor('#/lexica')),
+      ),
+  });
+  const openResearch = (from: Screen, key: string, page: number) =>
+    void thaumReader().then((r) => r.openResearch(from, key, page), (e) => console.warn('Thaumonomicon:', e));
+  const openEntry = (from: Screen, key: string, page: number) =>
+    void lexicaReader().then((r) => r.openEntry(from, key, page)).catch((e) => console.warn('Lexica Botania:', e));
+  // GuideNH's G key, which loads the books' indexes, and the books' links from quests, which don't.
+  itemLookup.guide = (key) => {
+    const from = host.screen, books = shownBooks();
+    if (!from) return;
+    // A book opens itself, rather than the guide's page about it.
+    if (isThaumonomicon(key) && books.includes('thaumonomicon')) return openBook(from, 'thaumonomicon');
+    if (isLexica(key) && books.includes('lexica')) return openBook(from, 'lexica');
+    void (async () => {
+      if (books.includes('guide')) {
+        const [{ openPage }, { loadGuide, itemPage }] = await Promise.all([guideReader(), import('./guide/data.ts')]);
+        const to = itemPage(await loadGuide(), key);
+        if (to && host.screen === from) openPage(from, to);
+        if (to) return;
       }
-    }
-    if (kind === 'line' && arg) {
-      host.show(new QuestLinesScreen(null, fullId(arg)), false);
-      return;
-    }
-    if (kind === 'search') {
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
-      host.show(new SearchScreen(lines, arg ?? ''), false);
-      return;
-    }
-    if (kind === 'edits' && canChange()) {
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
-      host.show(new EditsScreen(lines), false);
-      return;
-    }
-    if (kind === 'review' && canChange()) {
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
+      // An item without a page of the guide's has the Lexica's entry.
+      if (books.includes('lexica')) await (await lexicaReader()).openItem(from, key);
+    })().catch((e) => console.warn('G:', e));
+  };
+  const linksLoaded = (has: (id: string) => boolean) => {
+    const s = host.screen;
+    if (s instanceof QuestScreen && !s.popup && has(s.questId)) host.refresh();
+  };
+  questGuide.pages = (questId) => {
+    if (previewMode || !shownBooks().includes('guide')) return [];
+    return boundPages(questId, linksLoaded).map(([page, title]) => ({
+      title,
+      open: (from) => void guideReader().then(({ openPage }) => openPage(from, { page }), (e) => console.warn('Guide:', e)),
+    }));
+  };
+  questGuide.research = (questId) => {
+    if (previewMode || !shownBooks().includes('thaumonomicon')) return [];
+    return boundResearch(questId, linksLoaded).map(([key, title, page]) => ({
+      title, open: (from) => (key ? openResearch(from, key, page) : openBook(from, 'thaumonomicon')),
+    }));
+  };
+  questGuide.lexica = (questId) => {
+    if (previewMode || !shownBooks().includes('lexica')) return [];
+    return boundLexica(questId, linksLoaded).map(([key, title, page]) => ({
+      title, open: (from) => (key ? openEntry(from, key, page) : openBook(from, 'lexica')),
+    }));
+  };
+  otherBook.ofResearch = (key, loaded) => {
+    const [to] = shownBooks().includes('lexica') ? sameInLexica(key, (has) => has(key) && loaded()) : [];
+    return to ? { title: 'Also in the Lexica Botania', open: (from) => openEntry(from, to[0], to[2]) } : null;
+  };
+  otherBook.ofLexica = (key) =>
+    (key && shownBooks().includes('thaumonomicon') ? { title: 'Also in the Thaumonomicon', open: (from) => openResearch(from, key, 0) } : null);
+
+  if (!previewMode) {
+    // A saved version's NEI numbers its recipes otherwise than the books' lists do.
+    const links = new NeiBooks(() => host.screen, (id) => !isSnapshot() && shownBooks().includes(id as BookId), (id, ...to) => (id === 'lexica' ? openEntry : openResearch)(...to));
+    host.overlay = overlays([new NeiOptions(host), links]);
+    installTabBar(host);
+  }
+  host.keyHook = (e, next) => {
+    const s = host.screen;
+    if (!s || e.ctrlKey || e.metaKey || e.altKey) return next();
+    const k = e.key.toLowerCase();
+    if (k === 'e') return eKey(s, next);
+    const item = k === 'g' && !typing(s) ? neiItemUnder(s) : null;
+    if (!item) return next();
+    itemLookup.guide(item);
+    return true;
+  };
+
+  /** The quest map, to open another screen over. */
+  const map = (lineId?: string) => {
+    const lines = new QuestLinesScreen(null, lineId);
+    lines.host = host;
+    return lines;
+  };
+  const inventory = () => {
+    const nei = new NeiInventoryScreen(map());
+    nei.host = host;
+    return nei;
+  };
+  const lookup = (mode: RecipeMode) => async ([item, handler, page]: string[]) => {
+    if (!item) return false;
+    // Reuse the recipe screen chain when going back and forth in the browser history.
+    const cur = host.screen;
+    if (cur instanceof RecipeScreen && normRoute(cur.route()) === currentRoute()) return true;
+    const recipe = recipeOfPage(page);
+    const at = recipe !== undefined ? { handler, recipe } : { handler, page: Number(page) || undefined };
+    if (await openLookup(map(), item, mode, at, false)) return true;
+    const k = await asRegistered(item);
+    if (k !== item && (await openLookup(map(), k, mode, at, false))) return true;
+    if (!(await absent(item))) return false;
+    const lines = map();
+    host.show(lines, false);
+    notInVersion(lines, item, mode);
+    return true;
+  };
+  /** Why the quest map shows instead of the page asked for. */
+  let sorry = '';
+  // What each page of routes.ts opens. false: nothing by that name, so the quest map shows.
+  const pages: Record<Page, (args: string[]) => boolean | Promise<boolean>> = {
+    recipe: lookup('recipe'),
+    usage: lookup('usage'),
+    nei: () => {
+      if (!(host.screen instanceof NeiInventoryScreen)) host.show(inventory(), false);
+      return true;
+    },
+    quest: ([arg, sub]) => {
+      const id = fullId(arg ?? '');
+      if (!arg || !getQuest(id)) return false;
+      const q = new QuestScreen(map(homeLine(id)?.id), id);
+      if (sub === 'properties') {
+        q.host = host;
+        host.show(new PropertiesScreen(q, id), false);
+      } else host.show(q, false);
+      return true;
+    },
+    line: ([arg]) => {
+      if (!arg) return false;
+      host.show(map(fullId(arg)), false);
+      return true;
+    },
+    search: ([arg]) => {
+      host.show(new SearchScreen(map(), arg ?? ''), false);
+      return true;
+    },
+    edits: () => {
+      if (!canChange()) return false;
+      host.show(new EditsScreen(map()), false);
+      return true;
+    },
+    bookEdits: async ([arg]) => {
+      const book = arg as BookId;
+      if (!isEditBook(book) || !canEditBook(book) || !(await pages[book]([])) || !host.screen) return false;
+      host.show(new (kit().BookEditsScreen)(host.screen, book), false);
+      return true;
+    },
+    review: ([arg]) => {
+      if (!canChange()) return false;
       const n = Number(arg);
       if (Number.isInteger(n) && n > 0) {
-        if (host.screen instanceof ReviewScreen && host.screen.n === n) return;
-        host.show(new ReviewScreen(lines, n), false);
+        if (host.screen instanceof ReviewScreen && host.screen.n === n) return true;
+        host.show(new ReviewScreen(map(), n), false);
         void startReview(n);
-      } else host.show(new ReviewPickerScreen(lines), false);
-      return;
-    }
-    if (kind === 'compare') {
-      if (host.screen instanceof CompareScreen) return;
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
+      } else host.show(new ReviewPickerScreen(map()), false);
+      return true;
+    },
+    guide: async (args) => shownBooks().includes('guide') && withReader(guideReader, ({ GuideScreen }) => {
+      if (!(host.screen instanceof GuideScreen && normRoute(host.screen.route()) === currentRoute())) host.show(new GuideScreen(map(), args), false);
+    }, () => (sorry = 'The guide could not load. Try its tab again in a moment.')),
+    thaumonomicon: async (args) => shownBooks().includes('thaumonomicon') && withReader(thaumReader, ({ thaumAt }) => {
+      if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(thaumAt(host.screen, map, args), false);
+    }, () => (sorry = 'The Thaumonomicon could not load. Try its tab again in a moment.')),
+    lexica: async (args) => shownBooks().includes('lexica') && withReader(lexicaReader, ({ lexicaAt }) => {
+      if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(lexicaAt(host.screen, map, args), false);
+    }, () => (sorry = 'The Lexica Botania could not load. Try its tab again in a moment.')),
+    compare: ([arg]) => {
+      if (host.screen instanceof CompareScreen) return true;
       if (arg === 'recipes' || arg === 'changelog') compareUi.tab = arg;
-      host.show(new CompareScreen(lines), false);
-      return;
-    }
-    if (kind === 'settings') {
-      const lines = new QuestLinesScreen(null);
-      lines.host = host;
-      host.show(new SettingsScreen(lines), false);
-      return;
-    }
-    host.show(new QuestLinesScreen(null), false);
+      host.show(new CompareScreen(map()), false);
+      return true;
+    },
+    structure: async ([id, shape]) => __DEV_PAGES__ && withReader(() => import('./view3d/devScreen.ts'), ({ StructureScreen }) => {
+      if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(new StructureScreen(map(), id ?? '', Number(shape) || 0), false);
+    }, () => (sorry = 'The 3D view could not load.')),
+    settings: async ([arg]) => {
+      const under = arg === 'nei' ? neiPageUnder(history.state) : null;
+      if (under) {
+        const { page, args } = routeParts(under);
+        if ((await pages[page as Page](args)) && host.screen) {
+          host.show(new SettingsScreen(host.screen), false);
+          return true;
+        }
+      }
+      host.show(new SettingsScreen(arg === 'nei' ? inventory() : map()), false);
+      return true;
+    },
+  };
+  const openRoute = async () => {
+    const { page, args } = routeParts(currentRoute());
+    if (Object.hasOwn(pages, page) && (await pages[page as Page](args))) return;
+    const lines = map();
+    host.show(lines, false);
+    if (sorry) lines.openPopup(new PopMessage(sorry, () => lines.closePopup()));
+    sorry = '';
   };
   window.addEventListener('popstate', () => {
     if (ownBack) {
       // Our own step back: the screen is shown already; the entry may name it differently.
       ownBack = false;
       const hash = host.screen?.route();
-      if (hash && !showsRoute(hash)) history.replaceState({ depth: depth() }, '', addressFor(hash));
+      if (hash && !showsRoute(hash)) history.replaceState(entry(host.screen, depth()), '', addressFor(hash));
       return;
     }
     // The browser's back button: when the entry is a screen we came from, close back to it so it

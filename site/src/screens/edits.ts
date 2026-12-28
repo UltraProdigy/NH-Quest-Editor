@@ -11,7 +11,7 @@ import { exportZip, exportPatch } from '../edit/export.ts';
 import { book } from '../store.ts';
 import { stripFormatting } from '../gui/font.ts';
 
-function download(name: string, data: Uint8Array | string, type: string) {
+export function download(name: string, data: Uint8Array | string, type: string) {
   const blob = new Blob([data as BlobPart], { type });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -60,7 +60,10 @@ export class EditsScreen extends Screen {
     const doc = editing.doc;
 
     let y = 24;
+    // Upright phones: the pairs of buttons shrink to the width there is.
+    const half = Math.min(152, Math.floor(inner.transform.w() / 2));
     const button = (x: number, w: number, text: string, onClick: () => void, active = true, tooltip?: string[]) => {
+      if (w === 148 && half < 152) [x, w] = [x < 0 ? -half : 2, half - 2];
       inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, x, y, w, 20), { text, onClick, active, tooltip }));
     };
 

@@ -247,11 +247,13 @@ export const fluidTexture = (f: FluidRef): GuiTexture => ({
  * of the item key. Installed by main.ts.
  */
 export const itemLookup = {
-  open: (_key: string, _mode: 'recipe' | 'usage'): void => {},
+  open: (_key: string, _mode: 'recipe' | 'usage', _start?: { handler: string }): void => {},
   /** Show the items an ore dictionary slot accepts (PopItemList). Installed by main.ts. */
   variants: (_title: string, _stacks: ItemRef[]): void => {},
   /** NEI's A key: add or remove a bookmark. Installed by main.ts. */
   bookmark: (_key: string, _withCount: boolean): void => {},
+  /** GuideNH's G key: the guide's page about the item, if it has one. Installed by main.ts. */
+  guide: (_key: string): void => {},
 };
 
 /**
@@ -269,10 +271,11 @@ export function lookupOnKey(panel: Panel, key: () => string | null) {
   const onKey = panel.key.bind(panel);
   panel.key = (e) => {
     const k = e.key.toLowerCase();
-    if (hoveredIn === redraw.frame && (k === 'r' || k === 'u') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (hoveredIn === redraw.frame && (k === 'r' || k === 'u' || k === 'g') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const item = key();
       if (item) {
-        itemLookup.open(item, k === 'r' ? 'recipe' : 'usage');
+        if (k === 'g') itemLookup.guide(item);
+        else itemLookup.open(item, k === 'r' ? 'recipe' : 'usage');
         return true;
       }
     }
@@ -599,7 +602,8 @@ export class PanelVScrollBar extends BasePanel implements ValueIO {
   read() { return this.value; }
   readRaw() { return this.value; }
   write(v: number) { this.value = Math.min(1, Math.max(0, v)); }
-  writeRaw(v: number) { this.value = v; }
+  // A flick or a kept scroll position writes past the ends.
+  writeRaw(v: number) { this.write(v); }
 }
 
 /** Scrollable (and optionally zoomable) canvas (CanvasScrolling). Children use canvas coordinates. */

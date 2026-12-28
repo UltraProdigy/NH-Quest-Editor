@@ -2,7 +2,7 @@
 // the first time a recipe view needs it and cached.
 
 import { fetchJson, dataUrl, image } from '../gui/assets.ts';
-import { type Gfx, keys as heldKeys } from '../gui/core.ts';
+import { type Gfx, type Tooltip, type TouchView, keys as heldKeys } from '../gui/core.ts';
 import { animating, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { drawItemKey, itemInfo, preloadIcons, itemFallback } from '../gui/items.ts';
@@ -10,7 +10,8 @@ import type {
   NeiItems, NeiHandlers, NeiHandler, NeiRecipe, NeiRecipeChunk, NeiIndexShard, Slot, SlotObj, NeiList, NeiTooltips, MobPreview,
   TooltipAnim,
 } from './model.ts';
-import { ICON_CELLS, shardOf } from './model.ts';
+import { ICON_CELLS, plainIndexKey, shardOf } from './model.ts';
+import { language, translations } from '../language.ts';
 
 const DIR = 'nei/';
 
@@ -24,15 +25,19 @@ let speciesByKey = new Map<string, string>();
 /** Ore names each item belongs to (only names some recipe uses). */
 let oreOf = new Map<number, number[]>();
 let loading: Promise<boolean> | null = null;
+/** The English names of the items shown by another name. */
+let english = new Map<number, string>();
 
 /** Load the item table and the handler list. Resolves false when there is no recipe data. */
 export function loadNei(): Promise<boolean> {
   loading ??= (async () => {
     try {
-      const [it, hs] = await Promise.all([
+      const [it, hs, translate] = await Promise.all([
         fetchJson<NeiItems>(dataUrl(DIR + 'items.json')),
         fetchJson<NeiHandlers>(dataUrl(DIR + 'handlers.json')),
+        language.code ? translations().then((m) => m.neiNames()).catch(() => null) : null,
       ]);
+      if (translate) english = translate(it, hs.handlers);
       items = it;
       handlers = hs.handlers;
       fuels = hs.fuels ?? [];
@@ -130,7 +135,9 @@ let tooltipsLoading: Promise<NeiTooltips | null> | null = null;
 export function loadTooltips(): Promise<NeiTooltips | null> {
   tooltipsLoading ??= (async () => {
     try {
-      tooltips = await fetchJson<NeiTooltips>(dataUrl(DIR + 'tooltips.json'));
+      const t = await fetchJson<NeiTooltips>(dataUrl(DIR + 'tooltips.json'));
+      if (language.code && (await loadNei())) await translations().then((m) => m.neiTooltips(t, itemIndexOf)).catch(() => null);
+      tooltips = t;
     } catch {
       tooltips = null;
     }
@@ -197,7 +204,7 @@ export const nbtSpeciesOf = { get: (_key: string): string | undefined => undefin
  */
 function indexKey(key: string): string {
   const species = speciesByKey.get(key) ?? (key.includes('#') ? nbtSpeciesOf.get(key) : undefined);
-  return species ? `species:${species}` : baseKey(key);
+  return species ? `species:${species}` : plainIndexKey(key);
 }
 
 /**
@@ -211,6 +218,50 @@ export const questTab = {
   /** Open a quest (clicking its name), from the recipe screen `from`. */
   open: (_from: unknown, _questId: string): void => {},
 };
+
+/** What a multiblock tab's page shows and does, in the recipe window's container. */
+export interface StructurePage {
+  /** The structure's name, shown where NEI shows the recipe's name. */
+  title(): string;
+  /** Item indexes of the blocks it is built of, shown in the catalyst panel as BlockRenderer6343 does. */
+  catalysts(): number[];
+  draw(gfx: Gfx, area: { x: number; y: number; w: number; h: number }, mx: number, my: number): void;
+  mouseDown(mx: number, my: number, b: number): boolean;
+  mouseUp(mx: number, my: number, b: number): boolean;
+  scroll(mx: number, my: number, d: number): boolean;
+  key(e: KeyboardEvent, mx: number, my: number): boolean;
+  tooltip(mx: number, my: number): Tooltip;
+  touchDrag(mx: number, my: number, pinch: boolean): TouchView | null | undefined;
+  /** The item under the mouse, for R, U and A. */
+  hovered(mx: number, my: number): number | null;
+}
+
+export interface StructureContext {
+  /** The lookup's item and mode: a block's usages open at the tier it belongs to. */
+  key: string;
+  mode: 'recipe' | 'usage';
+  open(key: string, mode: 'recipe' | 'usage'): void;
+  /** The blocks (catalysts) changed. */
+  changed(): void;
+}
+
+/**
+ * BlockRenderer6343's multiblock tabs (kind "structure"): the structures an item is the controller of (made) or a block
+ * of (used), per tab, and the page for one. Installed by neiStructures.ts; without structures there are no tabs.
+ */
+export const structureTab = {
+  lookup: async (_key: string, _mode: 'made' | 'used'): Promise<{ handler: NeiHandler; recipes: number[] }[]> => [],
+  page: (_h: NeiHandler, _r: number, _ctx: StructureContext): StructurePage | null => null,
+};
+
+async function addStructures(m: Map<number, Set<number> | null>, key: string, mode: 'made' | 'used') {
+  for (const { handler, recipes } of await structureTab.lookup(key, mode).catch(() => [])) {
+    if (!recipes.length) continue;
+    let h = handlers.indexOf(handler);
+    if (h < 0) h = handlers.push(handler) - 1;
+    m.set(h, new Set(recipes));
+  }
+}
 
 async function addQuests(m: Map<number, Set<number> | null>, key: string, mode: 'made' | 'used') {
   const h = handlers.findIndex((x) => x.kind === 'quest');
@@ -249,6 +300,7 @@ export async function recipesFor(key: string): Promise<HandlerRecipes[]> {
   if (ik !== baseKey(key)) merge(m, (await entry(baseKey(key)))?.m);
   for (const r of await Promise.all((await related(key, e, 'gm')).map(entry))) merge(m, r?.m, true);
   await addQuests(m, key, 'made');
+  await addStructures(m, key, 'made');
   return finish(m);
 }
 
@@ -274,6 +326,7 @@ export async function usagesFor(key: string): Promise<HandlerRecipes[]> {
     for (const oe of entries) merge(m, oe?.u);
   }
   await addQuests(m, key, 'used');
+  await addStructures(m, key, 'used');
   return finish(m);
 }
 
@@ -301,6 +354,25 @@ export function recipe(h: number, r: number): NeiRecipe | null {
         }).catch(() => chunks.delete(file));
       }
       return null;
+    }
+    start += count;
+  }
+  return null;
+}
+
+/** A recipe, once its chunk has loaded. */
+export async function loadRecipe(h: number, r: number): Promise<NeiRecipe | null> {
+  const now = recipe(h, r);
+  if (now) return now;
+  let start = 0;
+  for (const [file, count] of handlers[h]?.chunks ?? []) {
+    if (r < start + count) {
+      try {
+        await chunks.get(file);
+      } catch {
+        return null;
+      }
+      return recipe(h, r);
     }
     start += count;
   }
@@ -410,6 +482,9 @@ export const slotAmount = (s: Slot | null | undefined) => (s && typeof s === 'ob
 export function itemName(i: number): string {
   return items?.names[i] ?? '?';
 }
+
+/** An item's English name, when it is shown by another. */
+export const englishName = (i: number): string | undefined => english.get(i);
 
 export function itemMod(i: number): string | null {
   if (!items) return null;
@@ -524,6 +599,15 @@ export function drawNeiItem(gfx: Gfx, i: number, x: number, y: number, label = '
     }
   } else drawItemKey(gfx, key, x, y, 16);
   if (label) drawStackLabel(gfx, label, x, y);
+}
+
+/** Whether drawNeiItem draws item i still, from a loaded sheet (the same picture every frame). */
+export function neiStillIcon(i: number): boolean {
+  if (i < 0 || !items || questIcon(i)) return false;
+  const fluid = items.fluid?.[i];
+  if (fluid && (itemInfo(fluid)?.f ?? 0) > 1) return false;
+  const cell = items.icons[i];
+  return cell >= 0 && !!image(dataUrl(`${DIR}icons/${Math.floor(cell / ICON_CELLS)}.png`));
 }
 
 /** Draw an item by key at any slot size from NEI's icon sheets; false when NEI has no icon for it. */

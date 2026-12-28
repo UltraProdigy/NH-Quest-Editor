@@ -118,12 +118,43 @@ public final class NeiItemListExporter {
         }
         out.put("groups", groups);
         out.put("items", items);
+        out.put("extras", researchIcons());
         try {
             out.put("subsets", subsets(stacks));
         } catch (Throwable t) {
             warn("subsets: " + t);
         }
         return out;
+    }
+
+    /** The items Thaumcraft's research is shown with; a few are neither listed by NEI nor in any recipe. */
+    private List<Object> researchIcons() {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        Object categories = staticField("thaumcraft.api.research.ResearchCategories", "researchCategories");
+        if (!(categories instanceof Map)) {
+            return new ArrayList<Object>();
+        }
+        for (Object category : ((Map<?, ?>) categories).values()) {
+            Object research = field(category, "research");
+            if (!(research instanceof Map)) {
+                continue;
+            }
+            for (Object entry : ((Map<?, ?>) research).values()) {
+                Object icon = field(entry, "icon_item");
+                if (!(icon instanceof ItemStack)) {
+                    continue;
+                }
+                try {
+                    Map<String, Object> item = resources.item(withSize((ItemStack) icon));
+                    if (item != null) {
+                        out.put(item.get("id") + "#" + item.get("nbt"), item);
+                    }
+                } catch (Throwable t) {
+                    warn("research icon: " + t);
+                }
+            }
+        }
+        return new ArrayList<Object>(out.values());
     }
 
     /**

@@ -21,10 +21,12 @@ const TAP_REACH = 8;
 
 /**
  * Touch controls outside the canvas (the touch bar): `rightClick` makes the next tap a right click
- * (NEI's usages, the quest menu); `changed` is called when it changes.
+ * (NEI's usages, the quest menu); `changed` is called when it changes. `vertical`: while a one-finger
+ * drag is handed out, whether it goes more up or down than across.
  */
 export const touchInput = {
   rightClick: false,
+  vertical: false,
   changed: () => {},
 };
 
@@ -56,6 +58,7 @@ export abstract class Screen {
     const screenRect = (this.screenRect = new Rect(0, 0, w, h));
     const t = new Transform(Align.FULL_BOX, [0, 0, 0, 0]);
     t.parent = screenRect;
+    const popup = this.popup as (Panel & { stays?: boolean }) | null;
     this.popup = null;
     if (this.useMargins) {
       const mx = 16, my = 16;
@@ -63,6 +66,8 @@ export abstract class Screen {
     }
     this.root = new CanvasEmpty(t);
     this.build();
+    // One that doesn't depend on what the screen shows stays open while that loads.
+    if (popup?.stays) this.openPopup(popup);
   }
 
   openPopup(p: Panel) {
@@ -105,7 +110,7 @@ export abstract class Screen {
     return this.root.scroll(mx, my, d);
   }
   key(e: KeyboardEvent) {
-    if (this.popup && e.key === 'Escape') {
+    if (this.popup && (e.key === 'Escape' || e.key === 'Backspace')) {
       this.closePopup();
       return true;
     }
@@ -125,8 +130,14 @@ export abstract class Screen {
     if (this.popup?.enabled) return this.popup.touchDrag?.(mx, my, pinch) ?? null;
     return this.root.touchDrag(mx, my, pinch);
   }
+  /** Whether the screen is laid out again to the part above the on-screen keyboard, instead of moved up. */
+  fitsKeyboard() {
+    return false;
+  }
   /** Called after the screen is shown again (returning from a child screen). */
   resumed() {}
+  /** Called when another screen takes its place. */
+  left() {}
   /** Draw what tooltip() returned. Screens that stand for another mod's GUI can draw it their way. */
   drawTooltip(gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number) {
     drawHoveringText(gfx, lines, mx, my, this.width, this.height);
@@ -137,10 +148,12 @@ export abstract class Screen {
 
 /**
  * Forge's GuiUtils.drawHoveringText as BQ uses it (RenderUtils.drawHoveringText). Lines may also be
- * drawn by code (TipLine), each as tall as it says, as NEI's tooltips allow.
+ * drawn by code (TipLine), each as tall as it says, as NEI's tooltips allow. `box` draws another
+ * background than the game's.
  */
 export function drawHoveringText(
   gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number, sw: number, sh: number, maxW = -1,
+  box?: (x: number, y: number, w: number, h: number) => void,
 ) {
   if (!lines.length) return;
   const widthOf = (l: string | TipLine) => (typeof l === 'string' ? stringWidth(l) : l.width);
@@ -183,8 +196,10 @@ export function drawHoveringText(
   else if (ty + th + 4 > sh) ty = sh - th - 4;
 
   const bg = 0xf0100010, b0 = 0x505000ff, b1 = ((b0 & 0xfefefe) >> 1) | (b0 & 0xff000000);
-  const r = (x0: number, y0: number, x1: number, y1: number, c0: number, c1: number) =>
-    gfx.gradient(x0, y0, x1 - x0, y1 - y0, c0 >>> 0, c1 >>> 0);
+  const r = (x0: number, y0: number, x1: number, y1: number, c0: number, c1: number) => {
+    if (!box) gfx.gradient(x0, y0, x1 - x0, y1 - y0, c0 >>> 0, c1 >>> 0);
+  };
+  box?.(tx - 4, ty - 4, tw + 8, th + 8);
   r(tx - 3, ty - 4, tx + tw + 3, ty - 3, bg, bg);
   r(tx - 3, ty + th + 3, tx + tw + 3, ty + th + 4, bg, bg);
   r(tx - 3, ty - 3, tx + tw + 3, ty + th + 3, bg, bg);
@@ -222,10 +237,23 @@ export interface HostOptions {
   onNavigate?: (s: Screen, push: boolean, back: boolean) => void;
 }
 
+/** Something drawn over screens that takes the mouse first where it `covers` it (screens/neiOptions.ts). */
+export interface HostOverlay {
+  covers(mx: number, my: number): boolean;
+  draw(gfx: Gfx, mx: number, my: number): void;
+  mouseDown(mx: number, my: number, b: number): void;
+  tooltip(mx: number, my: number): Tooltip;
+}
+
 export class Host {
   canvas: HTMLCanvasElement;
   gfx: Gfx;
   screen: Screen | null = null;
+  overlay: HostOverlay | null = null;
+  /** A key goes here before the screen; `next` gives it to the screen (books.ts's E). */
+  keyHook: (e: KeyboardEvent, next: () => boolean) => boolean = (_e, next) => next();
+  /** Called after each frame is drawn (the tab bar). */
+  onFrame: () => void = () => {};
   /** 0 = auto (half of Minecraft's auto scale), otherwise a fixed GUI scale. */
   scaleSetting = 0;
   scale = 2;
@@ -240,8 +268,10 @@ export class Host {
   private lastFrame = 0;
   /** Whether tooltips show: always with a mouse; with touch only after a long press. */
   private tips = true;
-  /** CSS pixels the canvas is moved up to keep a text field above the on-screen keyboard. */
+  /** CSS pixels the canvas is moved up (down if negative) to keep a text field above the on-screen keyboard. */
   private kbShift = 0;
+  /** GUI height a fitsKeyboard screen is laid out to while the keyboard is up (0: the whole canvas). */
+  private kbFit = 0;
 
   private deviceSize() {
     const dpr = window.devicePixelRatio || 1;
@@ -298,7 +328,10 @@ export class Host {
     s.host = this;
     // Re-showing a screen that is already open (e.g. to rebuild it) is not navigation.
     const same = s === this.screen;
-    if (!same) leaveTextField();
+    if (!same) {
+      leaveTextField();
+      this.screen?.left();
+    }
     this.screen = s;
     this.relayout();
     this.invalidate();
@@ -309,6 +342,7 @@ export class Host {
     const p = this.screen?.parent;
     if (!p) return;
     leaveTextField();
+    this.screen?.left();
     p.host = this;
     this.screen = p;
     this.relayout();
@@ -349,6 +383,15 @@ export class Host {
   }
 
   /**
+   * The smallest GUI scale offered on a touch screen: Auto's own floor of 1.5 CSS pixels per GUI pixel,
+   * so text and buttons (the settings' own included) stay big enough to read and tap. 1 with a mouse.
+   */
+  minScale() {
+    if (!window.matchMedia?.('(pointer: coarse)').matches) return 1;
+    return Math.min(this.maxScale(), Math.ceil(1.5 * (window.devicePixelRatio || 1)));
+  }
+
+  /**
    * The automatic GUI scale. Minecraft's own rule (the largest scale that keeps 320x240 GUI
    * pixels) is huge on big monitors, and players usually pick about half of it (3 at 1440p), so
    * auto uses half. On high-density screens (phones) it keeps at least 1.5 device pixels per CSS
@@ -367,12 +410,12 @@ export class Host {
     if (this.canvas.width !== W) this.canvas.width = W;
     if (this.canvas.height !== H) this.canvas.height = H;
     // ScaledResolution never goes past the largest scale that keeps at least 320x240 GUI pixels.
-    this.scale = this.scaleSetting > 0 ? Math.min(this.scaleSetting, this.maxScale()) : this.autoScale();
+    this.scale = this.scaleSetting > 0 ? Math.max(this.minScale(), Math.min(this.scaleSetting, this.maxScale())) : this.autoScale();
     this.w = Math.ceil(W / this.scale);
     this.h = Math.ceil(H / this.scale);
     this.gfx.g.imageSmoothingEnabled = false;
     this.lastSize = this.deviceSize();
-    this.screen?.layout(this.w, this.h);
+    this.screen?.layout(this.w, this.kbFit && this.screen.fitsKeyboard() ? Math.min(this.h, this.kbFit) : this.h);
     this.dirty = false;
   }
 
@@ -390,6 +433,18 @@ export class Host {
       Math.floor(((e.clientX - r.left) * dpr) / this.scale),
       Math.floor(((e.clientY - r.top) * dpr) / this.scale),
     ];
+  }
+
+  private press(x: number, y: number, b: number) {
+    if (this.overlay?.covers(x, y)) this.overlay.mouseDown(x, y, b);
+    else this.screen?.mouseDown(x, y, b);
+  }
+
+  private tooltipAt(s: Screen, x: number, y: number): Tooltip {
+    if (!this.overlay?.covers(x, y)) return s.tooltip(x, y);
+    // The screen hears that the mouse left it (NEI's keys act on what is under it).
+    s.tooltip(-1, -1);
+    return this.overlay.tooltip(x, y);
   }
 
   /** Back to the mouse after touch: tooltips follow the pointer again. */
@@ -421,7 +476,7 @@ export class Host {
       // Minecraft numbers buttons left=0, right=1, middle=2.
       const b = e.button === 2 ? 1 : e.button === 1 ? 2 : 0;
       mouseButtons[b] = true;
-      this.screen?.mouseDown(this.mx, this.my, b);
+      this.press(this.mx, this.my, b);
       this.invalidate();
     });
     window.addEventListener('mouseup', (e) => {
@@ -440,7 +495,7 @@ export class Host {
         keys.alt = e.altKey;
         keys.ctrl = e.ctrlKey || e.metaKey;
         const d = Math.sign(e.deltaY);
-        if (d) this.screen?.scroll(this.mx, this.my, d);
+        if (d && !this.overlay?.covers(this.mx, this.my)) this.screen?.scroll(this.mx, this.my, d);
         this.invalidate();
       },
       { passive: false },
@@ -453,7 +508,7 @@ export class Host {
       if (e.key === 'Alt') e.preventDefault();
       this.invalidate();
       if ((e.target as HTMLElement)?.closest?.('input,textarea,select')) return;
-      if (this.screen?.key(e)) e.preventDefault();
+      if (this.keyHook(e, () => !!this.screen?.key(e))) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => {
       keys.shift = e.shiftKey;
@@ -583,7 +638,13 @@ export class Host {
         if (mode === 'press') {
           if (Math.hypot(t.clientX - scx, t.clientY - scy) < TOUCH_SLOP) return;
           cancelTimer();
+          if (this.overlay?.covers(sx, sy)) {
+            mode = 'idle';
+            return;
+          }
+          touchInput.vertical = Math.abs(t.clientY - scy) > Math.abs(t.clientX - scx);
           const v = this.screen?.touchDrag(sx, sy) ?? null;
+          touchInput.vertical = false;
           mouseButtons[0] = true;
           if (v) {
             mode = 'pan';
@@ -662,7 +723,7 @@ export class Host {
     this.mx = x;
     this.my = y;
     mouseButtons[b] = true;
-    s.mouseDown(x, y, b);
+    this.press(x, y, b);
     mouseButtons[b] = false;
     // A click that opened another screen is done; the new screen did not see it start.
     if (this.screen === s) s.mouseUp(x, y, b);
@@ -673,7 +734,7 @@ export class Host {
    * nothing with a tooltip goes to the nearest thing that has one within a few pixels.
    */
   private reach(s: Screen, x: number, y: number): [number, number] {
-    const hit = (px: number, py: number) => !!s.tooltip(px, py)?.length;
+    const hit = (px: number, py: number) => !!this.tooltipAt(s, px, py)?.length;
     if (hit(x, y)) return [x, y];
     const r = Math.max(2, Math.round((TAP_REACH * (window.devicePixelRatio || 1)) / this.scale));
     for (let d = 2; d <= r; d += 2) {
@@ -704,16 +765,32 @@ export class Host {
   private fitKeyboard() {
     const vv = window.visualViewport;
     const f = softKeyboard.field?.() ?? null;
-    let shift = 0;
-    if (vv && f && pointer.touch && document.activeElement?.closest?.('input,textarea')) {
+    const typing = !!(vv && f && pointer.touch && document.activeElement?.closest?.('input,textarea'));
+    const fit = typing && !!this.screen?.fitsKeyboard();
+    let shift = 0, fitH = 0;
+    if (typing && vv && f) {
       const k = this.scale / (window.devicePixelRatio || 1);
       const top = this.canvas.getBoundingClientRect().top + this.kbShift;
-      const y0 = top + f[1] * k, y1 = top + (f[1] + f[3]) * k;
       const visTop = vv.offsetTop, visBottom = vv.offsetTop + vv.height;
-      const margin = 8;
-      if (y1 + margin > visBottom) shift = y1 + margin - visBottom;
-      if (y0 - shift < visTop) shift = y0 - visTop;
-      shift = Math.max(0, Math.round(shift));
+      if (fit) {
+        // iOS may scroll the page when the keyboard opens (the canvas comes down to the visible top);
+        // Android only shrinks the visual viewport.
+        const down = Math.max(0, Math.round(visTop - top));
+        shift = -down;
+        const h = Math.floor((visBottom - top - down) / k);
+        if (h < this.h) fitH = Math.max(1, h);
+      } else {
+        const y0 = top + f[1] * k, y1 = top + (f[1] + f[3]) * k;
+        const margin = 8;
+        if (y1 + margin > visBottom) shift = y1 + margin - visBottom;
+        if (y0 - shift < visTop) shift = y0 - visTop;
+        shift = Math.max(0, Math.round(shift));
+      }
+    }
+    if (fitH !== this.kbFit) {
+      this.kbFit = fitH;
+      this.dirty = true;
+      this.invalidate();
     }
     if (shift !== this.kbShift) {
       this.kbShift = shift;
@@ -736,10 +813,13 @@ export class Host {
     g.fillStyle = '#1b1b1f';
     g.fillRect(0, 0, this.canvas.width, this.canvas.height);
     gfx.gradient(0, 0, this.w, this.h, 0xc0101010, 0xd0101010);
+    this.onFrame();
     const s = this.screen;
     if (!s) return;
-    s.draw(gfx, this.mx, this.my);
-    const tt = this.mx >= 0 && this.tips ? s.tooltip(this.mx, this.my) : null;
+    if (this.overlay?.covers(this.mx, this.my)) s.draw(gfx, -1, -1);
+    else s.draw(gfx, this.mx, this.my);
+    this.overlay?.draw(gfx, this.mx, this.my);
+    const tt = this.mx >= 0 && this.tips ? this.tooltipAt(s, this.mx, this.my) : null;
     if (tt && tt.length) s.drawTooltip(gfx, tt, this.mx, this.my);
     this.canvas.style.cursor = 'default';
     this.fitKeyboard();

@@ -1,0 +1,65 @@
+name: Exporter tests
+
+# The exporter's unit tests and the stage script's test (gradlew test). export.yml builds with -x test.
+
+on:
+  push:
+    branches: [master, dev]
+    paths:
+      - "exporter/**"
+      - ".github/workflows/exporter-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: exporter
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up JDKs
+        uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: |
+            8
+            17
+            21
+            25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Build
+        run: |
+          chmod +x gradlew
+          # Retried as in export.yml: one failed request makes Gradle skip a repository for the whole run.
+          for attempt in 1 2 3; do
+            refresh=()
+            if [ "$attempt" -gt 1 ]; then refresh=(--refresh-dependencies); fi
+            if ./gradlew --no-daemon --stacktrace "${refresh[@]}" testClasses; then exit 0; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "::warning title=Exporter build retried::Attempt $attempt failed, retrying in 60 s."
+            sleep 60
+          done
+
+      - name: Test
+        run: ./gradlew --no-daemon --stacktrace test
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: exporter-test-reports
+          path: exporter/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 7

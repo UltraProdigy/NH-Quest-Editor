@@ -8,7 +8,8 @@ name: Build site
 #
 # The NEI recipe data (public/data/latest/nei, mostly the icon sheets) depends only on the game data
 # release, the modpack's NEI handler ordering and the scripts that build it, so it is cached on
-# those and only rebuilt when one of them changes.
+# those and only rebuilt when one of them changes. Other branches read master's caches; their pushes don't
+# save any, so they can't push master's out of the repository's 10 GB.
 
 on:
   workflow_call:
@@ -82,22 +83,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Each stage (data, items, quests) from the newer of the full export and that stage's partial
+          # publish, on dev also from the dev release (scripts/game-data.ts). Assets are downloaded by the ids
+          # the cache key is made of.
           mkdir -p ../game-data
-          # Release assets get a new id whenever they are uploaded again, even for the same daily
-          # build. Read before downloading, so an upload in between can't pair new ids with old files.
-          ids=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/game-data" \
-            --jq '[.assets[] | select(.name == "export.json.gz" or .name == "icons-full.tar.gz") | .id] | sort | map(tostring) | join("-")' \
-            2>/dev/null || true)
-          if gh release download game-data -R "$GITHUB_REPOSITORY" -D ../game-data \
-              -p export.json.gz -p icons-full.tar.gz -p daily-tag.txt; then
-            # Item icons, and the pictures the exporter captured of NEI handlers (nei-layouts).
-            tar -xzf ../game-data/icons-full.tar.gz -C ../game-data
-            echo "tag=$(cat ../game-data/daily-tag.txt)" >> "$GITHUB_OUTPUT"
-            echo "version=${ids:-unknown-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
+          node scripts/game-data.ts game-data ../game-data --output --summary
+          if grep -q '^found=false' "$GITHUB_OUTPUT"; then
             echo "::warning title=No game data::The game-data release does not exist yet; items show placeholders."
-            echo "found=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Restore recipe data
@@ -106,21 +98,48 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: site/public/data/latest/nei
-          key: nei-${{ steps.gamedata.outputs.version }}-${{ hashFiles('modpack/config/NEI/handlerordering.csv', 'site/scripts/build-recipes.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/nei/**', 'site/package-lock.json') }}
+          key: nei-${{ steps.gamedata.outputs.recipes }}-${{ hashFiles('modpack/config/NEI/handlerordering.csv', 'site/scripts/build-recipes.ts', 'site/scripts/gtLookup.ts', 'site/scripts/aspect-items.ts', 'site/scripts/jsonStream.ts', 'site/src/nei/**', 'site/package-lock.json') }}
 
       - name: Build item data
         if: steps.gamedata.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           DAILY_TAG: ${{ steps.gamedata.outputs.tag }}
+          GAME_DATA_STAGES: ${{ steps.gamedata.outputs.stages }}
         run: |
           npm run data:items -- ../game-data/export.json.gz ../game-data/icons public/data/latest/questbook.json
           # NEI, GregTech and ModularUI GUI textures (LGPL) from the pack's jars, for the recipe views.
-          if gh release download game-data -R "$GITHUB_REPOSITORY" -D ../game-data -p gui-textures.tar.gz; then
+          if [ -f ../game-data/gui-textures.tar.gz ]; then
             tar -xzf ../game-data/gui-textures.tar.gz -C public/data/latest
           else
             echo "::warning title=No GUI textures::The game-data release has no gui-textures.tar.gz yet; recipe windows lack their textures until the next export."
           fi
+
+      - name: Build guide data
+        # A guide that can't be built leaves the site without one; the script reports it and removes what it wrote.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        env:
+          # The books' edit data (edit.json), only in dev builds.
+          EDIT: ${{ github.ref == 'refs/heads/dev' && '--edit' || '' }}
+        run: |
+          # GuideNH pages from the books stage, latest only; no guide means no guide tab.
+          if [ -f ../game-data/books/guide/guide.json ]; then
+            node scripts/build-guide.ts ../game-data/books/guide public/data/latest/books/guide --files ../game-data/books/guide-files.json $EDIT --summary
+          else
+            echo "No guide in the game data."
+          fi
+
+      - name: Check the guide preview against the export
+        # The edit preview reads pages' Markdown itself: every page at the export's tag must give the exporter's tree.
+        if: github.ref == 'refs/heads/dev' && steps.gamedata.outputs.found == 'true' && hashFiles('site/public/data/latest/books/guide/index.json') != ''
+        continue-on-error: true
+        run: |
+          tag=$(node -e "console.log(JSON.parse(require('fs').readFileSync('../game-data/books/guide/guide.json', 'utf8')).pack?.version ?? '')")
+          if [ -z "$tag" ]; then echo "The guide names no pack version."; exit 0; fi
+          git -c advice.detachedHead=false clone -q --depth 1 --branch "$tag" --filter=blob:none --sparse https://github.com/GTNewHorizons/GTNH-Guide-Pack.git "$RUNNER_TEMP/guide-pack"
+          git -C "$RUNNER_TEMP/guide-pack" sparse-checkout set --no-cone '/assets/*/guidenh/_en_us/**/*.md'
+          GUIDE_PACK="$RUNNER_TEMP/guide-pack" GUIDE_EXPORT=../game-data/books/guide GUIDE_BUILT=public/data/latest/books/guide node --test scripts/guide-markdown.test.ts
 
       - name: Build recipe data
         if: steps.gamedata.outputs.found == 'true' && steps.nei.outputs.cache-hit != 'true'
@@ -131,11 +150,67 @@ jobs:
             --ordering ../modpack/config/NEI/handlerordering.csv
 
       - name: Save recipe data
-        if: steps.gamedata.outputs.found == 'true' && steps.nei.outputs.cache-hit != 'true'
+        if: steps.gamedata.outputs.found == 'true' && steps.nei.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.event_name != 'push')
         uses: actions/cache/save@v6
         with:
           path: site/public/data/latest/nei
           key: ${{ steps.nei.outputs.cache-primary-key }}
+
+      - name: Build Thaumonomicon data
+        # After NEI's recipes, which its pages point into. Like the guide, it can be missing or fail on its own.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        env:
+          EDIT: ${{ github.ref == 'refs/heads/dev' && '--edit' || '' }}
+        run: |
+          if [ -f ../game-data/books/thaum/thaum.json ]; then
+            node scripts/build-thaum.ts ../game-data/books/thaum public/data/latest/books/thaumonomicon public/data/latest/nei --quests public/data/latest/questbook.json $EDIT --summary
+          else
+            echo "No Thaumonomicon in the game data."
+          fi
+
+      - name: Build Lexica Botania data
+        # Like the Thaumonomicon: after NEI's recipes, and it can be missing or fail on its own.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        env:
+          EDIT: ${{ github.ref == 'refs/heads/dev' && '--edit' || '' }}
+        run: |
+          if [ -f ../game-data/books/lexica/lexica.json ]; then
+            node scripts/build-lexica.ts ../game-data/books/lexica public/data/latest/books/lexica public/data/latest/nei --quests public/data/latest/questbook.json $EDIT --summary
+          else
+            echo "No Lexica Botania in the game data."
+          fi
+
+      - name: Build translations
+        # The lang stage's languages over the English data above (names, quests, NEI, the books). Missing or failing, the site is
+        # English only: the script reports it and removes what it wrote.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        run: |
+          if [ -f ../game-data/lang/lang.stages.json ]; then
+            node scripts/build-lang.ts ../game-data public/data/latest --summary
+          else
+            echo "No translations in the game data."
+          fi
+
+      - name: Build structure data
+        # 3D data of the multiblocks, latest only. Missing or failing, only the 3D data is left out (the books keep their block lists):
+        # the script warns and removes what it wrote.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        run: |
+          if [ -f ../game-data/structures/index.json ]; then
+            node scripts/build-structures.ts ../game-data/structures public/data/latest/structures --summary
+          else
+            echo "::warning title=No 3D structures::The game data has no structures."
+          fi
+
+      - name: Count the guide's recipes
+        # A report only: a tag without a recipe shows a note.
+        if: steps.gamedata.outputs.found == 'true' && hashFiles('site/public/data/latest/books/guide/index.json') != ''
+        continue-on-error: true
+        run: node scripts/guide-recipes.ts public/data/latest --summary
 
       - name: Find saved versions
         id: saved
@@ -143,22 +218,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # saved-versions.json lists the stable versions the site carries. Each is built from its
-          # game-data-<version> release (an export of that version); without one it is skipped.
+          # game-data-<version> release (an export of that version); without one it is skipped, and one
+          # whose full export is not all there fails the build. The cache key is made of the tag's commit and
+          # the release assets used, so a moved tag or a replaced asset means a rebuild.
+          for wait in 10 30 0; do
+            git ls-remote --tags https://github.com/GTNewHorizons/GT-New-Horizons-Modpack > "$RUNNER_TEMP/tags.out" && break
+            [ "$wait" != 0 ] || exit 1
+            sleep "$wait"
+          done
           ready=()
-          ids=()
+          inputs=()
           for v in $(jq -r '.[]' saved-versions.json); do
-            # gh api prints the error response on failure, so go by its exit status.
-            if a=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/game-data-$v" \
-              --jq '[.assets[] | select(.name == "export.json.gz" or .name == "icons-full.tar.gz") | .id] | sort | map(tostring) | join("-")' \
-              2>/dev/null) && [ -n "$a" ]; then
+            node scripts/game-data.ts "game-data-$v" --plan --summary > "$RUNNER_TEMP/plan.out" || { cat "$RUNNER_TEMP/plan.out"; exit 1; }
+            a=$(sed -n 's/^inputs=//p' "$RUNNER_TEMP/plan.out")
+            if [ -n "$a" ]; then
               ready+=("$v")
-              ids+=("$v=$a")
+              # An annotated tag's commit is on the line after it, as <tag>^{}.
+              commit=$(awk -v t="refs/tags/$v" '$2 == t || $2 == t "^{}" { c = $1 } END { print c }' "$RUNNER_TEMP/tags.out")
+              if [ -z "$commit" ]; then echo "::error title=Saved version $v::The modpack has no tag $v."; exit 1; fi
+              inputs+=("$v=$commit=$a")
             else
               echo "::notice title=Saved version skipped::$v has no game-data-$v release yet."
             fi
           done
           echo "versions=${ready[*]}" >> "$GITHUB_OUTPUT"
-          echo "key=$(echo "${ids[*]}" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "inputs=${inputs[*]}" >> "$GITHUB_OUTPUT"
+          echo "key=$(echo "${inputs[*]}" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore saved versions
         id: saved-cache
@@ -166,45 +251,19 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: site/public/data/v
-          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/gtLookup.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package-lock.json') }}
+          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/build-saved.sh', 'site/scripts/game-data.ts', 'site/scripts/deploy-target.ts', 'site/scripts/gtLookup.ts', 'site/scripts/aspect-items.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package.json', 'site/package-lock.json', '!site/scripts/build-guide.ts', '!site/scripts/build-thaum.ts', '!site/scripts/build-lexica.ts', '!site/scripts/build-structures.ts', '!site/scripts/build-lang.ts', '!site/scripts/*.test.ts') }}
 
       - name: Build saved versions
+        id: saved-build
         if: steps.saved.outputs.versions != '' && steps.saved-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSIONS: ${{ steps.saved.outputs.versions }}
-        run: |
-          # Quests, trades and NEI ordering from the modpack's tag for the version; items, icons,
-          # recipes and GUI textures from its export. One at a time, to keep the disk free.
-          for v in $VERSIONS; do
-            echo "::group::$v"
-            out="public/data/v/$v"
-            src="../saved/$v"
-            rm -rf "$out" "$src"
-            mkdir -p "$out" "$src"
-            git -c advice.detachedHead=false clone -q --depth 1 --branch "$v" --filter=blob:none --sparse \
-              https://github.com/GTNewHorizons/GT-New-Horizons-Modpack "$src/modpack"
-            git -C "$src/modpack" sparse-checkout set config/betterquesting config/NEI config/vendingmachine
-            gh release download "game-data-$v" -R "$GITHUB_REPOSITORY" -D "$src" \
-              -p export.json.gz -p icons-full.tar.gz -p gui-textures.tar.gz
-            tar -xzf "$src/icons-full.tar.gz" -C "$src"
-            rm "$src/icons-full.tar.gz"
-            QUESTS_REPO=GTNewHorizons/GT-New-Horizons-Modpack \
-            QUESTS_COMMIT=$(git -C "$src/modpack" rev-parse HEAD) \
-            QUESTS_DATE=$(git -C "$src/modpack" log -1 --format=%cI) \
-              npm run data:quests -- "$src/modpack/config/betterquesting/DefaultQuests" "$out/questbook.json"
-            # Only the editor reads the raw files, and saved versions are view-only.
-            rm "$out/quests-raw.json"
-            DAILY_TAG="$v" npm run data:items -- "$src/export.json.gz" "$src/icons" "$out/questbook.json" "$out"
-            if [ -f "$src/gui-textures.tar.gz" ]; then tar -xzf "$src/gui-textures.tar.gz" -C "$out"; fi
-            DAILY_TAG="$v" npm run data:recipes -- "$src/export.json.gz" "$src/icons" "$out/nei" \
-              --ordering "$src/modpack/config/NEI/handlerordering.csv"
-            rm -rf "$src"
-            echo "::endgroup::"
-          done
+          INPUTS: ${{ steps.saved.outputs.inputs }}
+        run: bash scripts/build-saved.sh
 
       - name: Save saved versions
-        if: steps.saved.outputs.versions != '' && steps.saved-cache.outputs.cache-hit != 'true'
+        if: steps.saved.outputs.versions != '' && steps.saved-build.outputs.current == 'true' && (github.ref == 'refs/heads/master' || github.event_name != 'push')
         uses: actions/cache/save@v6
         with:
           path: site/public/data/v
@@ -226,7 +285,15 @@ jobs:
         run: npm run data:move-versions
 
       - name: Build site
-        run: npm run build
+        env:
+          # The dev site's own pages (routes.ts "dev"), only in its builds.
+          DEV_PAGES: ${{ github.ref == 'refs/heads/dev' && '1' || '' }}
+        run: |
+          set -o pipefail
+          npm run build | tee "$RUNNER_TEMP/build.log"
+
+      - name: Check third-party licences
+        run: BUILD_LOG="$RUNNER_TEMP/build.log" SITE_DIST=dist node --test scripts/third-party.test.ts
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4

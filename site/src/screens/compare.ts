@@ -7,13 +7,14 @@ import { tex, col } from '../gui/theme.ts';
 import { PanelButton, PanelTextBox, CanvasTextured, CanvasScrolling, PanelVScrollBar, PanelGeneric, itemTexture } from '../gui/widgets.ts';
 import { PanelTextField } from '../gui/textfield.ts';
 import { PopContextMenu } from '../gui/popup.ts';
-import { stripFormatting } from '../gui/font.ts';
+import { stripFormatting, stringWidth } from '../gui/font.ts';
 import { tr } from '../gui/lang.ts';
 import { line as getLine, quest as getQuest, linesContaining } from '../store.ts';
 import { reviewing, setShowBefore, stopReview } from '../review/session.ts';
 import type { ReviewItem } from '../review/diff.ts';
 import { itemTitle, itemDetails, lineName } from '../review/format.ts';
 import { version, labelOf } from '../version.ts';
+import { pathFor } from '../address.ts';
 import { startVersionCompare } from '../compare/start.ts';
 import { versionOrder, sides } from '../compare/recipes.ts';
 import { recipeDiff, rowsMatching, asLookup, changeKind, type RecipeDiff, type ChangeKind, type DiffHandler } from '../compare/recipeView.ts';
@@ -24,6 +25,8 @@ import { QuestScreen } from './quest.ts';
 import { addSideSwitch } from './sideSwitch.ts';
 
 const MAX_DETAILS = 6;
+/** Half the width of the controls' rows. */
+const HALF = 204;
 const KIND_NAME: Record<ChangeKind, string> = { changed: 'Changed', added: 'New', removed: 'Removed' };
 
 const ui = {
@@ -31,6 +34,8 @@ const ui = {
   search: '',
   kinds: new Set<ChangeKind>(['changed', 'added', 'removed']),
   scroll: 0,
+  /** The tab was set by opening compare from NEI, not picked. */
+  byNei: false,
 };
 
 /** The compare screen's tab (main.ts opens /compare/recipes and /compare/changelog on theirs). */
@@ -53,7 +58,7 @@ function compare(from: string, to: string) {
     if (to === 'latest') url.searchParams.delete('v');
     else url.searchParams.set('v', to);
     url.searchParams.set('vs', from);
-    url.pathname = '/compare';
+    url.pathname = pathFor(ui.tab === 'quests' ? '#/compare' : `#/compare/${ui.tab}`);
     url.hash = '';
     location.assign(url.href);
     return;
@@ -115,41 +120,49 @@ export class CompareScreen extends Screen {
     const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
     const inner = bg.add(new CanvasEmpty(new Transform(Align.FULL_BOX, [16, 16, 16, 16])));
     inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 0, 0, -12]), '§lCompare versions').setAlignment(1).setColor(col('text_header')));
-    const done = () =>
-      inner.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -100, -16, 200, 16), {
+    const from = reviewing.compare?.from ?? (version.vs || defaultFrom());
+    // Upright phones: the rows shrink to the width there is, and Stop goes beside Done.
+    const half = Math.min(HALF, Math.floor(inner.transform.w() / 2));
+    const narrow = half < HALF;
+    const pickW = narrow ? half - 12 : 150;
+    const stop = (t: Transform) =>
+      inner.add(new PanelButton(t, {
+        text: 'Stop',
+        tooltip: ['Stop comparing and show this version alone'],
+        onClick: () => {
+          stopReview();
+          version.vs = '';
+          this.host.back();
+        },
+      }));
+    const done = () => {
+      const w = narrow ? half - 1 : 200;
+      inner.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, narrow ? -half : -100, -16, w, 16), {
         text: tr('gui.done'),
         onClick: () => {
           this.keepScroll();
           this.host.back();
         },
       }));
-
-    const from = reviewing.compare?.from ?? (version.vs || defaultFrom());
+      if (narrow) stop(Transform.at(Align.BOTTOM_CENTER, 1, -16, w, 16));
+    };
     let y = 16;
-    const fromBtn: PanelButton = inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, -204, y, 150, 16), {
+    const fromBtn: PanelButton = inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, -half, y, pickW, 16), {
       text: `From: ${labelOf(from)}`,
       tooltip: ['The version before: what changed since it'],
       onClick: () => this.pick(fromBtn, from, (id) => compare(id, version.id)),
     }));
-    inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, -52, y, 20, 16), {
+    inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, -half + pickW + 2, y, 20, 16), {
       text: '<>',
       tooltip: ['Swap the two versions'],
       onClick: () => compare(version.id, from),
     }));
-    const toBtn: PanelButton = inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, -30, y, 150, 16), {
+    const toBtn: PanelButton = inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, -half + pickW + 24, y, pickW, 16), {
       text: `To: ${labelOf(version.id)}`,
       tooltip: ['The version after (the one the site shows)'],
       onClick: () => this.pick(toBtn, version.id, (id) => compare(id === from ? version.id : from, id)),
     }));
-    inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, 122, y, 82, 16), {
-      text: 'Stop',
-      tooltip: ['Stop comparing and show this version alone'],
-      onClick: () => {
-        stopReview();
-        version.vs = '';
-        this.host.back();
-      },
-    }));
+    if (!narrow) stop(Transform.at(Align.TOP_CENTER, 122, y, 82, 16));
     y += 20;
 
     if (!comparing() || !reviewing.data) {
@@ -167,26 +180,35 @@ export class CompareScreen extends Screen {
         active: ui.tab !== id,
         onClick: () => {
           ui.tab = id;
+          ui.byNei = false;
           ui.scroll = 0;
           this.host.refresh();
         },
       }));
     const recipeCount = recipes.from === from && recipes.data ? ` (${recipes.data.handlers.reduce((n, h) => n + h.added + h.removed + h.changed, 0)})` : '';
-    tab(-204, 134, 'quests', `Quests (${data.items.length})`);
-    tab(-68, 134, 'recipes', `NEI recipes${recipeCount}`);
-    tab(68, 136, 'changelog', 'Changelog');
+    const tabs: [typeof ui.tab, string][] = [['quests', `Quests (${data.items.length})`], ['recipes', `NEI recipes${recipeCount}`], ['changelog', 'Changelog']];
+    // Narrow: each tab as wide as its name, the room left shared out.
+    const need = tabs.map(([, t]) => stringWidth(`§l${t}`) + 8);
+    const spare = Math.floor((2 * half - 4 - need.reduce((a, b) => a + b, 0)) / 3);
+    const widths = !narrow ? [134, 134, 136] : spare >= 0 ? need.map((n) => n + spare) : need.map(() => Math.floor((2 * half - 4) / 3));
+    let tx = -half;
+    tabs.forEach(([id, t], i) => {
+      tab(tx, i === 2 ? half - tx : widths[i], id, t);
+      tx += widths[i] + 2;
+    });
     y += 22;
 
     if (ui.tab === 'quests') {
       // Which questbook the editor's screens show; quests open in it.
-      inner.add(new PanelTextBox(Transform.at(Align.TOP_CENTER, -204, y + 4, 200, 10), 'Showing in the questbook:').setColor(col('text_main')));
-      addSideSwitch(inner, Align.TOP_CENTER, 204, y, () => {
+      const sw = addSideSwitch(inner, Align.TOP_CENTER, half, y, () => {
         this.keepScroll();
         this.host.refresh();
       });
+      const room = Math.min(200, 2 * half - sw - 4), label = 'Showing in the questbook:';
+      inner.add(new PanelTextBox(Transform.at(Align.TOP_CENTER, -half, y + 4, room, 10), stringWidth(label) > room ? 'Showing:' : label).setColor(col('text_main')));
       y += 22;
       this.buildQuests(inner, y, data.items, data.result.before.lines, data.result.after.lines);
-    } else if (ui.tab === 'recipes') this.buildRecipes(inner, y);
+    } else if (ui.tab === 'recipes') this.buildRecipes(inner, y, half);
     else this.buildChangelog(inner, y, from, data.items);
     done();
   }
@@ -268,7 +290,7 @@ export class CompareScreen extends Screen {
     this.host.show(new CompareRecipeScreen(this, d, list, startId));
   }
 
-  private buildRecipes(inner: CanvasEmpty, y: number) {
+  private buildRecipes(inner: CanvasEmpty, y: number, half: number) {
     const d = recipes.data;
     if (!d) {
       const msg = recipes.missing ? 'There are no NEI recipe changes for these versions on the site yet.' : 'Loading the NEI recipe changes...';
@@ -280,13 +302,17 @@ export class CompareScreen extends Screen {
       ui.scroll = 0;
       this.host.refresh();
     };
-    this.field = inner.add(new PanelTextField(Transform.at(Align.TOP_CENTER, -204, y, 150, 16), ui.search));
+    const narrow = half < HALF;
+    this.field = inner.add(new PanelTextField(Transform.at(Align.TOP_CENTER, -half, y, narrow ? 2 * half : 150, 16), ui.search));
     this.field.watermark = 'Item name (Enter)';
     this.field.onEnter = find;
-    let x = -52;
+    if (narrow) y += 20;
+    const openW = stringWidth('Open in NEI') + 12;
+    const kw = narrow ? Math.floor((2 * half - openW - 6) / 3) : 60;
+    let x = narrow ? -half : -52;
     for (const k of ['changed', 'added', 'removed'] as ChangeKind[]) {
       const on = ui.kinds.has(k);
-      inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, x, y, 60, 16), {
+      inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, x, y, kw, 16), {
         text: `${on ? '§l' : '§8'}${KIND_NAME[k]}`,
         tooltip: [on ? `Hide ${KIND_NAME[k].toLowerCase()} recipes` : `Show ${KIND_NAME[k].toLowerCase()} recipes`],
         onClick: () => {
@@ -296,9 +322,9 @@ export class CompareScreen extends Screen {
           this.host.refresh();
         },
       }));
-      x += 62;
+      x += kw + 2;
     }
-    inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, x, y, 204 - x, 16), {
+    inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, x, y, half - x, 16), {
       text: 'Open in NEI',
       tooltip: ['Open these recipes in NEI\'s recipe window,', 'each changed one before and after.'],
       onClick: () => this.openRecipes(d),
@@ -456,7 +482,7 @@ function groupByLine(items: ReviewItem[], beforeLines: { id: string; quests: [st
   return groups;
 }
 
-const groupTitle = (g: string) => (g === 'book' ? 'Questbook' : g === 'none' ? 'Not in a quest line' : lineName(g));
+const groupTitle = (g: string) => (g === 'book' ? 'Questbook' : g === 'none' ? 'Unassigned Quests' : lineName(g));
 
 /** "Iron Plate x2 from Iron Ingot x3": a recipe in a line of text. */
 function recipeText(kind: Parameters<typeof sides>[0]['kind'], r: NeiRecipe): string {

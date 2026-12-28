@@ -4,14 +4,14 @@
 import type { QuestbookData } from '../lib/model.ts';
 import { startCompare, stopReview, reviewing } from '../review/session.ts';
 import { fetchJson } from '../gui/assets.ts';
-import { book } from '../store.ts';
+import { englishBook } from '../store.ts';
 import { version, dataUrlOf, loadManifest } from '../version.ts';
 import { compareItems } from './quests.ts';
 
 const books = new Map<string, Promise<QuestbookData>>();
 /** A version's questbook (the one shown is already loaded). */
 export function versionBook(id: string): Promise<QuestbookData> {
-  if (id === version.id) return Promise.resolve(book);
+  if (id === version.id) return Promise.resolve(englishBook());
   let p = books.get(id);
   if (!p) {
     p = loadManifest(id).then(() => fetchJson<QuestbookData>(dataUrlOf(id, 'questbook.json')));
@@ -25,7 +25,7 @@ export function versionBook(id: string): Promise<QuestbookData> {
 export function startVersionCompare(from: string) {
   // Back to the version's own questbook first, if another review or comparison shows its own.
   if (reviewing.data || reviewing.number || reviewing.compare) stopReview();
-  const after = book;
+  const after = englishBook();
   return startCompare(from, version.id, async () => {
     const before = await versionBook(from);
     // Let the loading message show before the work blocks the page.

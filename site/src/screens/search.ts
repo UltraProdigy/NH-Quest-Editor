@@ -8,7 +8,7 @@ import { PanelTextField } from '../gui/textfield.ts';
 import { tr } from '../gui/lang.ts';
 import { stripFormatting } from '../gui/font.ts';
 import { itemName } from '../gui/items.ts';
-import { book, quest as getQuest } from '../store.ts';
+import { quest as getQuest, line as getLine, shownLines } from '../store.ts';
 import type { ItemRef } from '../lib/model.ts';
 import { PanelButtonQuest } from './questCanvas.ts';
 import { QuestScreen } from './quest.ts';
@@ -27,7 +27,7 @@ let entries: Entry[] | null = null;
 function collect(): Entry[] {
   if (entries) return entries;
   entries = [];
-  for (const l of book.lines) {
+  for (const l of shownLines()) {
     for (const [id] of l.quests) {
       const q = getQuest(id);
       if (!q) continue;
@@ -102,7 +102,7 @@ export class SearchScreen extends Screen {
       if (seen.has(key)) continue;
       seen.add(key);
       const quest = getQuest(e.questId)!;
-      const line = book.lines.find((l) => l.id === e.lineId)!;
+      const line = getLine(e.lineId)!;
       const y = i * 32;
       panels.push(new PanelButton(new Rect(0, y, width, 32), { onClick: () => this.host.navigateToQuestOnMap(this, e.questId, e.lineId) }));
       panels.push(new PanelButtonQuest(new Rect(2, y + 2, 28, 28), quest, () => this.host.show(new QuestScreen(this, e.questId))));

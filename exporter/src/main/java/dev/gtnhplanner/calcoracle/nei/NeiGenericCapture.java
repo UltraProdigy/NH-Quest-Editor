@@ -569,16 +569,18 @@ public final class NeiGenericCapture {
         }
     }
 
-    /** Text lines: [text, x, y, colour, shadow, layer (0 background, 1 foreground)]. */
+    /** Text lines: [text, x, y, colour, shadow, layer (0 background, 1 foreground), scale when not 1]. */
     private static void addText(List<Object> out, RecordingFontRenderer recorder, int layer) {
         for (RecordingFontRenderer.Line line : recorder.lines) {
             List<Object> l = new ArrayList<Object>();
+            boolean scaled = line.k != 1;
             l.add(line.text);
-            l.add(Integer.valueOf(line.x));
-            l.add(Integer.valueOf(line.y));
+            l.add(scaled ? round(Float.valueOf(line.fx)) : Integer.valueOf(line.x));
+            l.add(scaled ? round(Float.valueOf(line.fy)) : Integer.valueOf(line.y));
             l.add(Integer.valueOf(line.color));
             l.add(Integer.valueOf(line.shadow ? 1 : 0));
             l.add(Integer.valueOf(layer));
+            if (scaled) l.add(round(Float.valueOf(line.k)));
             out.add(l);
         }
         recorder.lines.clear();
@@ -1380,7 +1382,14 @@ public final class NeiGenericCapture {
                 // laid over the recipe window on the site.
                 OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
                 GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-                drawing.run();
+                RecordingFontRenderer.originX = originX;
+                RecordingFontRenderer.originY = originY;
+                try {
+                    drawing.run();
+                } finally {
+                    RecordingFontRenderer.originX = Float.NaN;
+                    RecordingFontRenderer.originY = Float.NaN;
+                }
                 GL11.glFlush();
                 pixels.clear();
                 GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);

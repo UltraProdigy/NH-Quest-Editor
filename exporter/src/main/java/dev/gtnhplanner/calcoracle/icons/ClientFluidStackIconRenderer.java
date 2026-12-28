@@ -13,6 +13,8 @@ import java.util.Map;
 
 
 import dev.gtnhplanner.calcoracle.GtnhCalcOracleMod;
+import dev.gtnhplanner.calcoracle.StageManifest;
+import dev.gtnhplanner.calcoracle.Stages;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
@@ -102,7 +104,25 @@ public final class ClientFluidStackIconRenderer {
             if (finished) {
                 return;
             }
+            try {
+                drawBatch();
+            } catch (Throwable t) {
+                // Thrown out of drawScreen it would crash the game: fail the items stage, go on.
+                ClientItemStackIconRenderer.resetTessellator();
+                if (handedOn) {
+                    GtnhCalcOracleMod.LOG.error("GTNH icon pass after the fluid icons failed.", t);
+                    return;
+                }
+                finished = true;
+                handedOn = true;
+                StageManifest.failed(Stages.Stage.ITEMS.id, "fluid icon pass: " + t);
+                afterExport.run();
+            }
+        }
 
+        private boolean handedOn;
+
+        private void drawBatch() {
             long frameStart = System.nanoTime();
             long budget = ClientItemStackIconRenderer.ICON_FRAME_BUDGET_MS * 1000000L;
             while (iterator.hasNext() && System.nanoTime() - frameStart < budget) {
@@ -152,6 +172,7 @@ public final class ClientFluidStackIconRenderer {
                         + skipped
                         + "."
                 );
+                handedOn = true;
                 afterExport.run();
             }
         }
@@ -310,6 +331,7 @@ public final class ClientFluidStackIconRenderer {
 
     private static void warnRenderFailure(FluidStack stack, Throwable throwable) {
         renderWarnings++;
+        StageManifest.partFailed("items/fluid-icons", (stack.getFluid() != null ? stack.getFluid().getName() : String.valueOf(stack)) + ": " + throwable);
         if (renderWarnings <= MAX_RENDER_WARNINGS || renderWarnings % 1000 == 0) {
             GtnhCalcOracleMod.LOG.warn(
                 "GTNH 1.7.10 fluid icon exporter failed for "

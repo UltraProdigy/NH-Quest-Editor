@@ -320,8 +320,18 @@ export class ReviewScreen extends Screen {
     inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 12, 0, -24]), sub).setAlignment(1).setColor(col('text_main')));
 
     let y = 26;
-    const btn = (x: number, w: number, text: string, onClick: () => void, tooltip?: string[], active = true) =>
+    // Upright phones: two rows of two.
+    const half = Math.min(204, Math.floor(inner.transform.w() / 2)), narrow = half < 204;
+    let i = 0;
+    const btn = (x: number, w: number, text: string, onClick: () => void, tooltip?: string[], active = true) => {
+      if (narrow) {
+        x = i % 2 ? 1 : -half;
+        w = half - 1;
+        if (i === 2) y += 18;
+      }
+      i++;
       inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, x, y, w, 16), { text, onClick, tooltip, active }));
+    };
     btn(-204, 100, 'Open on GitHub', () => openLink(`${p.url}/files`));
     btn(-102, 100, reviewing.showBefore ? 'Showing: before' : 'Showing: after', () => {
       setShowBefore(!reviewing.showBefore);
@@ -395,7 +405,7 @@ export class ReviewScreen extends Screen {
       const shown = ui.hideTicked ? all.filter((it) => !isTicked(it)) : all;
       if (!shown.length) continue;
       const lineRef = getLine(g) ?? data.result.before.lines.find((l) => l.id === g);
-      const title = g === 'book' ? 'Questbook' : g === 'none' ? 'Not in a quest line' : lineName(g);
+      const title = g === 'book' ? 'Questbook' : g === 'none' ? 'Unassigned Quests' : lineName(g);
       panels.push(new PanelTick(new Rect(0, cy, 16, 16), () => all, refresh));
       if (lineRef?.icon) panels.push(new PanelGeneric(new Rect(18, cy, 16, 16), itemTexture(lineRef.icon)));
       const done = all.filter(isTicked).length;

@@ -19,6 +19,8 @@ import java.util.Map;
 import javax.imageio.ImageIO;
 
 import dev.gtnhplanner.calcoracle.GtnhCalcOracleMod;
+import dev.gtnhplanner.calcoracle.StageManifest;
+import dev.gtnhplanner.calcoracle.Stages;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
@@ -369,6 +371,7 @@ public final class ClientItemStackIconRenderer {
             this.afterExport = afterExport;
             this.iterator = PENDING_STACKS_BY_KEY.entrySet().iterator();
             this.total = PENDING_STACKS_BY_KEY.size();
+            StageManifest.mark("itemIconsStarted");
             GtnhCalcOracleMod.LOG.info(
                 "GTNH 1.7.10 item icon batch started: "
                     + total
@@ -385,7 +388,18 @@ public final class ClientItemStackIconRenderer {
             if (finished) {
                 return;
             }
+            try {
+                drawBatch();
+            } catch (Throwable t) {
+                // Thrown out of drawScreen it would crash the game: fail this stage, go on to the quest pass.
+                finished = true;
+                resetTessellator();
+                StageManifest.failed(Stages.Stage.ITEMS.id, "item icon pass: " + t);
+                questPassThen(afterExport);
+            }
+        }
 
+        private void drawBatch() {
             // As many icons as fit in the frame budget rather than a fixed count: every frame in
             // between also draws the game behind this screen, so fewer, fuller frames waste less.
             long frameStart = System.nanoTime();
@@ -462,16 +476,21 @@ public final class ClientItemStackIconRenderer {
             ClientFluidStackIconRenderer.exportQueuedIconsThen(new Runnable() {
                 @Override
                 public void run() {
-                    QuestStackIconExporter.exportThen(new Runnable() {
-                        @Override
-                        public void run() {
-                            mc.displayGuiScreen(null);
-                            afterExport.run();
-                        }
-                    });
+                    questPassThen(afterExport);
                 }
             });
         }
+    }
+
+    /** The quest stack pass after the item and fluid icons (or after either failed), then afterExport. */
+    static void questPassThen(final Runnable afterExport) {
+        QuestStackIconExporter.exportThen(Stages.current().has(Stages.Stage.QUESTS), new Runnable() {
+            @Override
+            public void run() {
+                Minecraft.getMinecraft().displayGuiScreen(null);
+                afterExport.run();
+            }
+        });
     }
 
     private enum MaterializedIconResult {
@@ -773,6 +792,7 @@ public final class ClientItemStackIconRenderer {
 
     private static void warnRenderFailure(ItemStack stack, Throwable throwable) {
         renderWarnings++;
+        StageManifest.partFailed("items/item-icons", stack + ": " + throwable);
         if (renderWarnings <= MAX_RENDER_WARNINGS || renderWarnings % 1000 == 0) {
             GtnhCalcOracleMod.LOG.warn(
                 "GTNH 1.7.10 icon exporter failed for "

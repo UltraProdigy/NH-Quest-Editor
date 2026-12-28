@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 public final class ClientAutorunHandler {
 
     private int ticks;
+    private boolean learned;
     private boolean started;
 
     @SubscribeEvent
@@ -32,12 +33,21 @@ public final class ClientAutorunHandler {
             return;
         }
 
+        // At once, so NEI sorts its item list by the aspects' real names.
+        if (!learned && minecraft.thePlayer != null) {
+            learned = true;
+            ThaumKnowledge.learnAspects();
+        }
+
         ticks++;
         if (ticks < Integer.getInteger("gtnh.oracle.autorunDelayTicks", 220)) {
             return;
         }
 
         started = true;
+        if (minecraft.thePlayer != null) {
+            ThaumKnowledge.learnAndCheck();
+        }
         GtnhCalcOracleMod.LOG.info("GTNH calculation oracle client is ready after {} ticks.", Integer.valueOf(ticks));
         GtnhCalcOracleMod.requestAutorunExport("client-tick");
     }

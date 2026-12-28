@@ -2,7 +2,6 @@
 // (betterquesting.client.gui2.GuiQuestLines).
 
 import { Screen } from '../gui/screen.ts';
-import { openNeiInventory } from '../nei/inventoryScreen.ts';
 import { Transform, Align, Rect, type Panel } from '../gui/core.ts';
 import { staticColor, pulseColor } from '../gui/color.ts';
 import { tex, col, icon, setShowDependencyArrows, showDependencyArrows } from '../gui/theme.ts';
@@ -12,7 +11,8 @@ import {
 } from '../gui/widgets.ts';
 import { tr } from '../gui/lang.ts';
 import { forceMonochrome, setForceMonochrome } from '../gui/text.ts';
-import { book, prop, quest as getQuest, line as getLine, shortId, dependantsOf } from '../store.ts';
+import { book, prop, quest as getQuest, line as getLine, shortId, dependantsOf, shownLines } from '../store.ts';
+import { isUnassigned } from '../lib/unassigned.ts';
 import { PopContextMenu } from '../gui/popup.ts';
 import { stringWidth, stripFormatting } from '../gui/font.ts';
 import type { Quest, QuestLine } from '../lib/model.ts';
@@ -29,7 +29,9 @@ import { DesignerScreen } from './editor/designer.ts';
 import { EditsScreen } from './edits.ts';
 import { reviewHooks } from '../review/hooks.ts';
 import { versionQuery, version } from '../version.ts';
-import { CompareScreen } from './compare.ts';
+import { pathFor } from '../address.ts';
+import { CompareScreen, compareUi } from './compare.ts';
+import { compareStart } from '../tabs.ts';
 import { addSideSwitch } from './sideSwitch.ts';
 
 const GRAY = staticColor(0xff444444);
@@ -74,12 +76,7 @@ export class QuestLinesScreen extends Screen {
     return this.selectedLine ? stripFormatting(this.selectedLine.name) : '';
   }
 
-  /** The inventory key (E) opens the inventory with NEI's item panel, as it would in game. */
   key(e: KeyboardEvent) {
-    if (!this.popup && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'e') {
-      openNeiInventory(this);
-      return true;
-    }
     // Review mode: B switches between the questbook before and after the pull request.
     if (!this.popup && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'b' && reviewHooks.active()) {
       reviewHooks.toggleBefore();
@@ -133,15 +130,20 @@ export class QuestLinesScreen extends Screen {
         onClick: () => reviewHooks.open(this),
       }),
     );
-    // Comparing two versions: what changed in the quests and NEI recipes.
-    if (version.list.length > 1) bg.add(
-      new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, canChange() ? -72 : -56, 32, 16), {
+    // Comparing two versions: what changed in the quests and NEI recipes. The editor's buttons take
+    // its place in edit mode, so there it shares a row with the edits.
+    const compares = version.list.length > 1, shared = compares && canEdit();
+    if (compares) bg.add(
+      new PanelButton(shared ? Transform.at(Align.BOTTOM_LEFT, 24, -88, 16, 16) : Transform.at(Align.BOTTOM_LEFT, 8, canChange() ? -72 : -56, 32, 16), {
         icon: icon('books'),
         iconColor: version.vs && reviewHooks.active() ? pulseColor(staticColor(0xff2f7cf6), WHITE, 2, 0) : null,
         tooltip: version.vs && reviewHooks.active()
           ? [`Comparing ${reviewHooks.label()}`, '§7Every change in the quests and NEI recipes']
           : ['Compare versions', '§7What changed in the quests and NEI recipes', '§7between two versions'],
-        onClick: () => this.host.show(new CompareScreen(this)),
+        onClick: () => {
+          compareStart(compareUi, 'questbook');
+          this.host.show(new CompareScreen(this));
+        },
       }),
     );
     // In edit mode: BetterQuesting's editor buttons (quest lines and the designer), and the
@@ -152,19 +154,20 @@ export class QuestLinesScreen extends Screen {
           new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -72, 16, 16), {
             icon: icon('gear'),
             tooltip: [tr('betterquesting.btn.edit')],
-            onClick: () => this.host.show(new QuestLinesEditorScreen(this, this.selectedLine?.id)),
+            onClick: () => this.host.show(new QuestLinesEditorScreen(this, isUnassigned(this.selectedLine?.id) ? undefined : this.selectedLine?.id)),
           }),
         );
         bg.add(
           new PanelButton(Transform.at(Align.BOTTOM_LEFT, 24, -72, 16, 16), {
             icon: icon('sort'),
-            tooltip: [tr('betterquesting.btn.designer')],
+            tooltip: isUnassigned(this.selectedLine?.id) ? [tr('betterquesting.btn.designer'), '§7Not for quests in no line: add them to one in the quest line editor'] : [tr('betterquesting.btn.designer')],
+            active: !isUnassigned(this.selectedLine?.id),
             onClick: () => this.selectedLine && this.host.show(new DesignerScreen(this, this.selectedLine.id)),
           }),
         );
       }
       bg.add(
-        new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -88, 32, 16), {
+        new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -88, shared ? 16 : 32, 16), {
           icon: icon('paint'),
           tooltip: ['Edits', '§7Undo, redo and download your changes'],
           onClick: () => this.host.show(new EditsScreen(this)),
@@ -178,9 +181,12 @@ export class QuestLinesScreen extends Screen {
     this.txCompletion.setColor(col('text_header'));
     this.icoChapter = bg.add(new PanelGeneric(Transform.at(Align.TOP_LEFT, 40, 8, 16, 16), null));
 
+    // Upright, an open tray takes the whole width (the map is closed under it).
+    const up = this.upright();
+    const trayOpen = () => (up ? new Transform(Align.FULL_BOX, [40, 24, 8, 8], -1) : new Transform(Align.LEFT_EDGE, [40, 24, -40 - 150 - 24, 8], -1));
     this.cvFrame = bg.add(
       new CanvasHoverTray(
-        new Transform(Align.FULL_BOX, [40 + 150 + 24, 24, 8, 8]),
+        new Transform(Align.FULL_BOX, [up ? 40 : 40 + 150 + 24, 24, 8, 8]),
         new Transform(Align.FULL_BOX, [40, 24, 8, 8]),
         tex('aux_frame_0'),
       ),
@@ -194,7 +200,7 @@ export class QuestLinesScreen extends Screen {
     this.cvChapterTray = bg.add(
       new CanvasHoverTray(
         new Transform(Align.LEFT_EDGE, [40, 24, -24, 8], -1),
-        new Transform(Align.LEFT_EDGE, [40, 24, -40 - 150 - 24, 8], -1),
+        trayOpen(),
         tex('panel_inner'),
       ),
     );
@@ -228,7 +234,7 @@ export class QuestLinesScreen extends Screen {
     this.cvDescTray = bg.add(
       new CanvasHoverTray(
         new Transform(Align.LEFT_EDGE, [40, 24, -24, 8], -1),
-        new Transform(Align.LEFT_EDGE, [40, 24, -40 - 150 - 24, 8], -1),
+        trayOpen(),
         tex('panel_inner'),
       ),
     );
@@ -388,8 +394,8 @@ export class QuestLinesScreen extends Screen {
   }
 
   private visibleLines() {
-    // The site shows every quest line, as an editor would see them.
-    return book.lines;
+    // The site shows every quest line, as an editor would see them, then the quests in none.
+    return shownLines();
   }
 
   private buildChapterList() {
@@ -452,7 +458,7 @@ export class QuestLinesScreen extends Screen {
   private computeGlobalCompletion() {
     const seen = new Set<string>();
     let total = 0;
-    for (const l of this.visibleLines()) {
+    for (const l of book.lines) {
       for (const [id] of l.quests) {
         if (seen.has(id)) continue;
         seen.add(id);
@@ -499,7 +505,7 @@ export class QuestLinesScreen extends Screen {
   /** Right-click menu on a quest (GuiQuestLines' context menu, minus the in-game actions). */
   private questMenu(q: Quest, mx: number, my: number) {
     const close = () => this.closePopup();
-    const link = () => `${location.origin}/quest/${shortId(q.id)}${versionQuery()}`;
+    const link = () => `${location.origin}${pathFor(`#/quest/${shortId(q.id)}`)}${versionQuery()}`;
     const deps = q.pre.map(([id]) => getQuest(id)).filter((x): x is Quest => !!x);
     const dependants = dependantsOf(q.id).map((id) => getQuest(id)).filter((x): x is Quest => !!x);
     const labels = [
@@ -549,7 +555,7 @@ export class QuestLinesScreen extends Screen {
     const l =
       (has(preferred) ? preferred : null) ??
       (has(this.selectedLine) ? this.selectedLine : null) ??
-      book.lines.find((x) => has(x));
+      shownLines().find((x) => has(x));
     if (!l) return;
     if (l !== this.selectedLine || !this.cvQuest.questLine) this.openQuestLine(l);
     else {

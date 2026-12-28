@@ -182,6 +182,9 @@ test('a tab must be one of the version\'s, and its page within its recipes', asy
   assert.ok(tabAllows(params('/recipe/minecraft:stone'), null, quests));
   assert.ok(tabAllows(params('/recipe/minecraft:stone/smelting/3'), tabs, quests));
   assert.ok(!tabAllows(params('/recipe/minecraft:stone/smelting/4'), tabs, quests));
+  assert.ok(tabAllows(params('/recipe/minecraft:stone/smelting/r2'), tabs, quests));
+  assert.ok(!tabAllows(params('/recipe/minecraft:stone/smelting/r3'), tabs, quests));
+  assert.ok(await tabAllows(params('/usage/minecraft:stone/bq/r4'), tabs, quests));
   assert.ok(!tabAllows(params('/recipe/minecraft:stone/nope'), tabs, quests));
   assert.ok(!tabAllows(params('/recipe/minecraft:stone/smelting'), null, quests));
   assert.ok(await tabAllows(params('/usage/minecraft:stone/bq/5'), tabs, quests));

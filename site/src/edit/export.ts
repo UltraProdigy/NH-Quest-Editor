@@ -6,13 +6,8 @@
 // changes.
 
 import { zipSync, strToU8 } from 'fflate';
-import { createTwoFilesPatch } from 'diff';
 import type { EditDocument } from './document.ts';
-import { sha1Hex } from '../lib/sha1.ts';
-
-/** Git's id of a file's contents (a blob), so `git apply --3way` can merge with newer files. */
-const blobId = (text: string) => sha1Hex(`blob ${new TextEncoder().encode(text).length}\0${text}`);
-const NO_BLOB = '0'.repeat(40);
+import { blobId, NO_BLOB, hunks as body } from './patch.ts';
 
 /** The files the edits add, change and delete, at their paths in the modpack repo. */
 export function exportedFiles(doc: EditDocument) {
@@ -43,12 +38,6 @@ export function exportZip(doc: EditDocument): Uint8Array {
 export function exportPatch(doc: EditDocument): string {
   const { write, deleted } = exportedFiles(doc);
   const out: string[] = [];
-  // jsdiff's hunks (it marks a missing final newline, which BetterQuesting's files all lack).
-  const body = (oldText: string, newText: string) => {
-    const lines = createTwoFilesPatch('a', 'b', oldText, newText, '', '', { context: 3 }).split('\n');
-    const first = lines.findIndex((l) => l.startsWith('@@'));
-    return first < 0 ? [] : lines.slice(first, lines[lines.length - 1] === '' ? -1 : undefined);
-  };
   for (const f of write) {
     const base = f.added ? '' : (doc.base.get(f.rel) ?? '');
     out.push(`diff --git a/${f.path} b/${f.path}`);

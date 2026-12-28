@@ -1,11 +1,11 @@
 // The touch bar: buttons for what a keyboard and a right mouse button do, on phones and tablets.
-// Back (Backspace), the inventory key E (between the questbook and NEI's item list) and a right
+// Back (Backspace), the inventory key E (between NEI and the last book looked at) and a right
 // click for the next tap (an item's usages, the quest menu). It shows once the screen is touched,
 // in a strip of its own beside the GUI (at the right in landscape, at the bottom in portrait), so
 // it never covers anything.
 
 import { touchInput, type Host, type Screen } from './gui/screen.ts';
-import { openNeiInventory } from './nei/inventoryScreen.ts';
+import { BOOKS, bookOf, eKey, eTarget } from './books.ts';
 
 const svg = (body: string) =>
   `<svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" shape-rendering="crispEdges" fill="currentColor">${body}</svg>`;
@@ -43,7 +43,7 @@ export function installTouchBar(host: Host) {
   document.body.appendChild(bar);
 
   const screen = () => host.screen;
-  const isNei = (s: Screen | null) => !!(s as { neiScreen?: boolean } | null)?.neiScreen;
+  const isNei = (s: Screen | null) => bookOf(s) === 'nei';
   /** Done typing: the field's hidden input lets go, so keys reach the screen again. */
   const leaveField = () => {
     const a = document.activeElement as HTMLElement | null;
@@ -64,7 +64,7 @@ export function installTouchBar(host: Host) {
     if (!s) return;
     leaveField();
     if (s.popup) s.closePopup();
-    if (!press(s, 'e') && !isNei(s)) openNeiInventory(s);
+    eKey(s, () => press(s, 'e'));
     host.invalidate();
   });
   right.addEventListener('click', () => {
@@ -76,7 +76,7 @@ export function installTouchBar(host: Host) {
     const s = screen();
     const inNei = isNei(s);
     nei.innerHTML = inNei ? ICONS.book : ICONS.items;
-    const label = inNei ? 'Questbook (E)' : 'Items (E)';
+    const label = inNei ? `${s ? BOOKS[eTarget(s)].name : 'Questbook'} (E)` : 'Items (E)';
     nei.title = label;
     nei.setAttribute('aria-label', label);
     back.disabled = !s?.parent && !s?.popup;

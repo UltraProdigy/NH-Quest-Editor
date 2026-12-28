@@ -1,26 +1,28 @@
 // NEI's overlay around a GUI (LayoutManager with LayoutStyleMinecraft and GTNH's settings in
 // config/NEI/client.cfg): the item panel on the right (ItemPanel, ItemsPanelGrid) with its page
 // buttons and collapsible groups, the search field centred at the bottom (SearchField), the item
-// quantity widget under the panel, the options and bookmarks buttons at the bottom left and the
-// subsets button at the top. One overlay is shared by every screen that shows it, so the search
+// quantity widget under the panel, the options and bookmarks buttons at the bottom left and, in the
+// subsets button's place at the top, a button that does what the bookmarks button does. One overlay is shared by every screen that shows it, so the search
 // and the page stay as they were, as in game.
 //
 // The bookmark panel on the left is in bookmarks.ts. What does nothing here: options, the subsets
-// dropdown (the "%" search does read the subsets), and the quantity (it only matters for cheating
+// (the "%" search does read them), and the quantity (it only matters for cheating
 // items in, and for Ctrl + A).
 
-import { type Gfx, type TipLine, type TouchView, keys as heldKeys, pointer, softKeyboard, SwipePager } from '../gui/core.ts';
+import { Gfx, type TipLine, type TouchView, keys as heldKeys, pointer, softKeyboard, SwipePager } from '../gui/core.ts';
 import { texture } from '../gui/assets.ts';
 import { animating, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import {
-  loadList, itemList, loadTooltips, tooltipData, itemName, itemMod, itemKeyAt, drawNeiItem, itemTooltipLines,
+  loadList, itemList, loadTooltips, tooltipData, itemName, englishName, itemMod, itemKeyAt, drawNeiItem, neiStillIcon, itemTooltipLines,
 } from './data.ts';
 import { getFilter, formatSearch, stripFormatting, setSubsets, type SearchItem } from './search.ts';
 import type { NeiTooltips } from './model.ts';
 import { Btn, type Rect, inside, neiButton, hotkeyLines, LINESPACE } from './draw.ts';
+import { word } from '../lib/gameWords.ts';
 import type { RecipeMode } from './recipeScreen.ts';
 import { BookmarkPanel, bookmarksHidden, toggleBookmarks, toggleItem } from './bookmarks.ts';
+import { fullLayout, type FullLayout } from './fullscreen.ts';
 
 /** Open an item's recipes or usages; `rid` focuses a recipe saved with a bookmark. */
 export type PanelOpen = (key: string, mode: RecipeMode, rid?: string) => void;
@@ -141,7 +143,7 @@ function searchData(): SearchItem[] | null {
   searchItems = list.items.map((i, pos) => {
     const key = itemKeyAt(i);
     return {
-      name: stripFormatting(itemName(i)),
+      name: stripFormatting(itemName(i) + (englishName(i) !== undefined ? `\n${englishName(i)}` : '')),
       mod: itemMod(i) ?? 'Minecraft',
       tooltip: stripFormatting((tips?.lines[i] ?? []).join('\n')),
       ores: (tips?.ore[i] ?? []).map((n) => tips!.ores[n]),
@@ -259,7 +261,64 @@ interface Slot {
   borders: [boolean, boolean, boolean, boolean];
 }
 
+function drawSlotIcons(gfx: Gfx, sl: Slot) {
+  if (sl.group >= 0 && !sl.extended && sl.bgItem >= 0) {
+    drawNeiItem(gfx, sl.bgItem, sl.rect.x + 2, sl.rect.y);
+    drawNeiItem(gfx, sl.item, sl.rect.x, sl.rect.y + 2);
+  } else drawNeiItem(gfx, sl.item, sl.rect.x + 1, sl.rect.y + 1);
+}
+
+const stillSlot = (sl: Slot) => neiStillIcon(sl.item) && (sl.group < 0 || sl.extended || sl.bgItem < 0 || neiStillIcon(sl.bgItem));
+
+/**
+ * The page's still icons, drawn once into a canvas of their own and copied in each frame: a full
+ * screen of icons from dozens of sheets redrawn on every mouse move lagged on large screens.
+ */
+class IconCache {
+  private canvas: HTMLCanvasElement | null = null;
+  private key = '';
+  private list: unknown = null;
+
+  draw(gfx: Gfx, slots: Slot[], list: unknown) {
+    if (!slots.length || typeof document === 'undefined') return slots.forEach((sl) => drawSlotIcons(gfx, sl));
+    // Icons spill up to 8 units around their slot.
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const { rect: r } of slots) {
+      x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y);
+      x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h);
+    }
+    const X = gfx.dx(x0 - 8), Y = gfx.dy(y0 - 8), W = gfx.dx(x1 + 8) - X, H = gfx.dy(y1 + 8) - Y;
+    const still = slots.map(stillSlot);
+    let key = `${gfx.ox},${gfx.oy},${gfx.s},${X},${Y},${W},${H}`;
+    for (let i = 0; i < slots.length; i++) {
+      const sl = slots[i];
+      key += `|${sl.rect.x},${sl.rect.y},${sl.item},${still[i] ? 1 : 0},${sl.group >= 0 && !sl.extended ? sl.bgItem : -1}`;
+    }
+    if (key !== this.key || list !== this.list || !this.canvas) {
+      const c = (this.canvas ??= document.createElement('canvas'));
+      if (c.width !== W || c.height !== H) {
+        c.width = W;
+        c.height = H;
+      } else c.getContext('2d')!.clearRect(0, 0, W, H);
+      const g = c.getContext('2d')!;
+      g.imageSmoothingEnabled = false;
+      const off = new Gfx(g);
+      off.ox = gfx.ox - X;
+      off.oy = gfx.oy - Y;
+      off.s = gfx.s;
+      off.base = gfx.base;
+      off.now = gfx.now;
+      slots.forEach((sl, i) => still[i] && drawSlotIcons(off, sl));
+      this.key = key;
+      this.list = list;
+    }
+    gfx.g.drawImage(this.canvas, X, Y);
+    slots.forEach((sl, i) => !still[i] && drawSlotIcons(gfx, sl));
+  }
+}
+
 export class ItemPanelOverlay {
+  private icons = new IconCache();
   private W = 0;
   private H = 0;
   private gui: GuiArea = { x: 0, y: 0, w: 176, h: 166 };
@@ -277,10 +336,13 @@ export class ItemPanelOverlay {
   private history: Rect | null = null;
   private historyColumns = 0;
   private laidOutHistory = -1;
+  /** The fullscreen item list's layout, while it is on. */
+  private full: FullLayout | null = null;
 
   readonly bookmarkPanel: BookmarkPanel;
 
-  constructor(private open: PanelOpen) {
+  /** `toggleFull` turns the bookmarks button into the fullscreen toggle (the item list's). */
+  constructor(private open: PanelOpen, private toggleFull?: () => void) {
     this.bookmarkPanel = new BookmarkPanel((key, mode, rid) => this.open(key, mode, rid));
     void loadList().then(() => {
       void loadTooltips();
@@ -288,30 +350,36 @@ export class ItemPanelOverlay {
     });
   }
 
-  /** LayoutManager.layout for a screen of W x H around `gui`; `blocked` are areas no slot may cover. */
-  layout(W: number, H: number, gui: GuiArea, blocked: Rect[] = []) {
+  /**
+   * LayoutManager.layout for a screen of W x H around `gui`; `blocked` are areas no slot may cover.
+   * `full`: the panel takes the screen (no GUI, no bookmarks) and the quantity widget joins the search's row.
+   */
+  layout(W: number, H: number, gui: GuiArea, blocked: Rect[] = [], full = false) {
     this.W = W;
     this.H = H;
     this.gui = gui;
-    this.blocked = [gui, ...blocked];
+    this.full = full ? fullLayout(W, H) : null;
+    this.blocked = full ? [] : [gui, ...blocked];
+    this.bookmarkPanel.off = full;
     // ItemPanel.calculateBounds (no extra padding configured).
     const maxWidth = Math.trunc((W - 176) / 2) - PADDING * 2;
     const maxHeight = H - PADDING * 2;
     const freeSpace = Math.trunc((W - gui.w) / 2) - PADDING * 2;
-    const width = Math.max(SLOT, Math.trunc(Math.min(freeSpace, maxWidth) / SLOT) * SLOT);
-    const height = Math.max(SLOT, maxHeight);
-    this.panel = { x: W - width - PADDING, y: PADDING, w: width, h: height };
+    const width = this.full ? this.full.panel.w : Math.max(SLOT, Math.trunc(Math.min(freeSpace, maxWidth) / SLOT) * SLOT);
+    const height = this.full ? this.full.panel.h : Math.max(SLOT, maxHeight);
+    this.panel = this.full ? this.full.panel : { x: W - width - PADDING, y: PADDING, w: width, h: height };
     // Header: page buttons (16 high) and 2 px; footer: the quantity widget and 2 px, and above it
     // the history panel once something was looked up (ItemPanel.resizeFooter).
     const header = 16 + 2;
-    let footer = BUTTON_SIZE + PADDING;
+    const qh = this.full ? 0 : BUTTON_SIZE;
+    let footer = this.full ? 0 : BUTTON_SIZE + PADDING;
     this.laidOutHistory = state.history.length;
     this.historyColumns = Math.trunc(width / SLOT);
     const historyRows = this.historyColumns ? Math.min(Math.ceil(state.history.length / this.historyColumns), HISTORY_ROWS) : 0;
     this.history = null;
     if (historyRows > 0) {
       const hh = 8 + SLOT * historyRows;
-      this.history = { x: this.panel.x, y: this.panel.y + height - BUTTON_SIZE - hh, w: width, h: hh };
+      this.history = { x: this.panel.x, y: this.panel.y + height - qh - hh, w: width, h: hh };
       footer += hh;
     }
     this.grid = { x: this.panel.x, y: this.panel.y + header, w: width, h: Math.max(0, height - header - footer) };
@@ -349,12 +417,13 @@ export class ItemPanelOverlay {
 
   /** LayoutStyleMinecraft.getSearchFieldArea with the search widget centred. */
   private searchArea(): Rect {
+    if (this.full) return this.full.search;
     const w = Math.min(this.gui.w, 176) - MARGIN * 2;
     return { x: Math.trunc((this.W - w) / 2), y: this.H - BUTTON_SIZE - MARGIN, w, h: BUTTON_SIZE };
   }
   /** The quantity widget: "-" and "+" buttons around the field, the panel's width. */
   private quantityArea(): { less: Rect; more: Rect; field: Rect } {
-    const p = this.panel;
+    const p = this.full ? this.full.quantity : this.panel;
     const y = p.y + p.h - BUTTON_SIZE;
     const less = { x: p.x, y, w: BUTTON_SIZE, h: BUTTON_SIZE };
     const more = { x: p.x + p.w - BUTTON_SIZE, y, w: BUTTON_SIZE, h: BUTTON_SIZE };
@@ -366,15 +435,16 @@ export class ItemPanelOverlay {
   private bookmarks(): Rect {
     return { x: MARGIN + BUTTON_SIZE + MARGIN, y: this.H - BUTTON_SIZE - MARGIN, w: BUTTON_SIZE, h: BUTTON_SIZE };
   }
-  /** The subsets dropdown on top (shown when the GUI leaves more than 20 px above it). */
+  /** The mode button on top, in the subsets dropdown's place (shown when the GUI leaves more than 20 px above it). */
   private subsets(): Rect | null {
+    if (this.full) return this.full.top;
     if (this.gui.y <= 20) return null;
     return { x: Math.trunc((this.W - 150) / 2), y: MARGIN, w: 150, h: 16 };
   }
 
   /** Lay out again when the history panel appears or grows a row. */
   private ensureLayout() {
-    if (this.laidOutHistory !== state.history.length && this.W) this.layout(this.W, this.H, this.gui, this.blocked.slice(1));
+    if (this.laidOutHistory !== state.history.length && this.W) this.layout(this.W, this.H, this.gui, this.blocked.slice(1), !!this.full);
   }
 
   /** The history panel's slots: as many items as fit, from its top left, 4 px under its line. */
@@ -461,12 +531,12 @@ export class ItemPanelOverlay {
 
     // Bottom left: options (recipe mode icon) and bookmarks (shown or hidden icon).
     this.iconButton(gfx, this.options(), 32, mx, my);
-    this.iconButton(gfx, this.bookmarks(), bookmarksHidden() ? 0 : 16, mx, my);
+    this.iconButton(gfx, this.bookmarks(), this.full || bookmarksHidden() ? 0 : 16, mx, my);
     this.bookmarkPanel.draw(gfx, mx, my);
     const sub = this.subsets();
     if (sub) {
       const hover = inside(sub, mx, my);
-      neiButton(gfx, sub, hover ? Btn.HOVER : Btn.NORMAL, 'Item Subsets');
+      neiButton(gfx, sub, hover ? Btn.HOVER : Btn.NORMAL, this.modeLabel());
     }
 
     // Header: "<", page n/m, "G" (when there are groups), ">".
@@ -477,12 +547,16 @@ export class ItemPanelOverlay {
       neiButton(gfx, b.next, !paged ? Btn.DISABLED : inside(b.next, mx, my) ? Btn.HOVER : Btn.NORMAL, '>');
       if (list!.groups.length) neiButton(gfx, b.groups, inside(b.groups, mx, my) ? Btn.HOVER : Btn.NORMAL, 'G');
       const label = `${state.page + 1}/${Math.max(1, this.numPages(s.items.length))}`;
-      drawString(gfx, label, b.label[0] - Math.trunc(stringWidth(label) / 2), b.label[1], 0xffffffff, true);
+      // Centred on the panel as in NEI, or between the buttons where that would run into one.
+      const w = stringWidth(label), left = b.prev.x + b.prev.w, right = (list!.groups.length ? b.groups : b.next).x;
+      let x = b.label[0] - Math.trunc(w / 2);
+      if (x + w > right - 1 || x < left + 1) x = left + Math.trunc((right - left - w) / 2);
+      drawString(gfx, label, x, b.label[1], 0xffffffff, true);
     }
 
     // The grid.
     if (!list) {
-      const t = 'Loading Item List...';
+      const t = word('nei.itempanel.loading');
       drawString(gfx, t, this.grid.x + Math.trunc(this.grid.w / 2) - Math.trunc(stringWidth(t) / 2), this.grid.y + Math.trunc(this.grid.h / 2), 0xffffffff, true);
     } else if (this.perPage > 0) {
       const slots = this.slots();
@@ -491,12 +565,7 @@ export class ItemPanelOverlay {
         if (sl.group >= 0) gfx.fill(sl.rect.x, sl.rect.y, SLOT, SLOT, GROUP_BG);
       }
       for (const sl of slots) if (sl.group >= 0) drawBorders(gfx, sl);
-      for (const sl of slots) {
-        if (sl.group >= 0 && !sl.extended && sl.bgItem >= 0) {
-          drawNeiItem(gfx, sl.bgItem, sl.rect.x + 2, sl.rect.y);
-          drawNeiItem(gfx, sl.item, sl.rect.x, sl.rect.y + 2);
-        } else drawNeiItem(gfx, sl.item, sl.rect.x + 1, sl.rect.y + 1);
-      }
+      this.icons.draw(gfx, slots, list);
     }
 
     // History: a dashed line (dash.png in the history colour) and the items.
@@ -517,14 +586,20 @@ export class ItemPanelOverlay {
     const q = this.quantityArea();
     neiButton(gfx, q.less, inside(q.less, mx, my) ? Btn.HOVER : Btn.NORMAL, '-');
     neiButton(gfx, q.more, inside(q.more, mx, my) ? Btn.HOVER : Btn.NORMAL, '+');
-    textBox(gfx, q.field, state.quantity > 0 ? String(state.quantity) : '', 'One stack', 0xff909090, false, 0, 0);
+    textBox(gfx, q.field, state.quantity > 0 ? String(state.quantity) : '', word('nei.itempanel.quantity.default'), 0xff909090, false, 0, 0);
 
     // Search field.
     const sa = this.searchArea();
     const empty = !!list && s.items.length === 0;
     const color = empty ? (state.focused ? 0xffcc3300 : 0xff993300) : state.focused ? 0xffe0e0e0 : 0xff909090;
     if (state.focused) animating();
-    textBox(gfx, sa, state.search, 'Search...', color, state.focused, state.cursor, state.selEnd, true);
+    textBox(gfx, sa, state.search, word('nei.inventory.search.placeholder'), color, state.focused, state.cursor, state.selEnd, true);
+  }
+
+  /** What the mode button switches to. */
+  private modeLabel() {
+    if (this.toggleFull) return this.full ? 'Bookmarks' : 'Fullscreen';
+    return bookmarksHidden() ? 'Show Bookmarks' : 'Hide Bookmarks';
   }
 
   private iconButton(gfx: Gfx, r: Rect, u: number, mx: number, my: number) {
@@ -543,7 +618,7 @@ export class ItemPanelOverlay {
     return (
       inside(this.panel, mx, my) || inside(this.searchArea(), mx, my) || inside(this.options(), mx, my) ||
       inside(this.bookmarks(), mx, my) || (!!this.subsets() && inside(this.subsets()!, mx, my)) ||
-      this.bookmarkPanel.contains(mx, my)
+      this.bookmarkPanel.contains(mx, my) || (!!this.full && inside(this.full.quantity, mx, my))
     );
   }
 
@@ -558,8 +633,10 @@ export class ItemPanelOverlay {
       syncKeyboard();
       return true;
     }
-    if (b === 0 && inside(this.bookmarks(), mx, my)) {
-      toggleBookmarks();
+    const sub = this.subsets();
+    if (b === 0 && (inside(this.bookmarks(), mx, my) || (sub && inside(sub, mx, my)))) {
+      if (this.toggleFull) this.toggleFull();
+      else toggleBookmarks();
       return true;
     }
     if (this.bookmarkPanel.mouseDown(mx, my, b)) return true;
@@ -652,7 +729,8 @@ export class ItemPanelOverlay {
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     if (k === 'b') {
-      toggleBookmarks();
+      // The bookmarks are away while the list is fullscreen: B would change what can't be seen.
+      if (!this.full) toggleBookmarks();
       return true;
     }
     if (e.key.toLowerCase() === 'f') {
@@ -783,7 +861,7 @@ export class ItemPanelOverlay {
       const lines: (string | TipLine)[] = !s.forceExpand && sl.group >= 0 && !sl.extended && name ? [name] : itemTooltipLines(sl.item);
       // ItemPanel.handleHotkeys: Alt + left click opens or closes the group.
       const extra: [string, string][] = !s.forceExpand && sl.group >= 0 && sl.groupSize > 1
-        ? [['ALT + LMB', `${sl.extended ? 'Collapse' : 'Expand'} Group (${sl.groupSize} items)`]]
+        ? [['ALT + LMB', word(sl.extended ? 'nei.itempanel.collapsed.hint.collapse' : 'nei.itempanel.collapsed.hint.expand', sl.groupSize)]]
         : [];
       extra.push(...bookmarkHotkeys());
       lines.splice(1, 0, ...hotkeyLines(false, extra));
@@ -791,11 +869,13 @@ export class ItemPanelOverlay {
       return lines;
     }
     const b = this.pageButtons();
-    if (itemList()?.groups.length && shownItems().items.length && inside(b.groups, mx, my)) return ['Collapse/Expand All Collapsible Items'];
-    if (inside(this.options(), mx, my)) return ['NEI Options', '§7Only in game'];
-    if (inside(this.bookmarks(), mx, my)) return ['Toggle visibility of the Bookmark Panel'];
+    if (itemList()?.groups.length && shownItems().items.length && inside(b.groups, mx, my)) return [word('nei.itempanel.collapsed.button.tip')];
+    if (inside(this.options(), mx, my)) return [word('nei.options'), '§7Only in game'];
     const sub = this.subsets();
-    if (sub && inside(sub, mx, my)) return ['Item Subsets', '§7Only in game'];
+    if (inside(this.bookmarks(), mx, my) || (sub && inside(sub, mx, my))) {
+      if (!this.toggleFull) return [word('nei.bookmark.toggle.tip')];
+      return this.full ? ['Show the inventory and bookmarks'] : ['Fullscreen item list', '§7B hides the bookmarks'];
+    }
     return null;
   }
 }
@@ -804,8 +884,8 @@ export class ItemPanelOverlay {
 
 /** The bookmark hotkeys NEI lists for a stack outside the bookmark panel. */
 export function bookmarkHotkeys(recipe = false): [string, string][] {
-  const out: [string, string][] = [['A', 'Add Bookmark'], ['CTRL + A', 'Add Bookmark with Count']];
-  if (recipe) out.push(['SHIFT + A', 'Add Bookmark with Recipe'], ['CTRL + SHIFT + A', 'Add Bookmark with Recipe & Count']);
+  const out: [string, string][] = [['A', word('nei.bookmark.add_item')], ['CTRL + A', word('nei.bookmark.add_item_with_count')]];
+  if (recipe) out.push(['SHIFT + A', word('nei.bookmark.add_item_with_recipe')], ['CTRL + SHIFT + A', word('nei.bookmark.add_item_with_recipe_and_count')]);
   return out;
 }
 

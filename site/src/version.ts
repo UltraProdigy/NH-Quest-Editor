@@ -3,6 +3,9 @@
 // Snapshots are view-only: editing and pull request review work on the latest data.
 // A saved version with a manifest is read from R2 (data.gtnh.app) through it (lib/versionData.ts).
 
+import { isDevHost } from './devHost.ts';
+import { pathFor } from './address.ts';
+import type { BookId } from './routes.ts';
 import { isManifest, remoteUrl, type VersionManifest } from './lib/versionData.ts';
 
 export interface VersionInfo {
@@ -12,6 +15,12 @@ export interface VersionInfo {
   assets?: string[];
   /** NEI's recipe window: 2 for the one NEI 2.9.19 redrew, absent for the older one. */
   neiGui?: number;
+  /** It ships GregTech's font (assets/gregtech/font/). */
+  gtFont?: boolean;
+  /** Books whose data it ships (data/<dir>/books/<id>/), listed by scripts/move-versions.ts. */
+  books?: BookId[];
+  /** Languages it has translations in (data/<dir>/lang/index.json), listed by scripts/move-versions.ts. */
+  lang?: string[];
   /** Address of the version's manifest when its files are in R2 rather than the site's. */
   manifest?: string;
 }
@@ -28,8 +37,8 @@ export const version = {
 let assetDomains = new Set<string>();
 
 export const isSnapshot = () => version.id !== 'latest';
-/** Editing and review show only on the dev site (dev.questbook.gtnh.app) and local builds. */
-export const isDevSite = import.meta.env.DEV || /^(dev\.|localhost$|127\.0\.0\.1$)/.test(location.hostname);
+/** Editing and review show only on the dev site and local builds. */
+export const isDevSite = import.meta.env.DEV || isDevHost(location.hostname);
 export const canChange = () => isDevSite && !isSnapshot();
 export const dataDirOf = (id: string) => (id === 'latest' ? 'data/latest/' : `data/v/${id}/`);
 
@@ -66,9 +75,12 @@ export function dataUrlOf(id: string, path: string): string {
 }
 
 export const versionAssets = (domain: string) => assetDomains.has(domain);
+export const hasGtFont = () => !!version.list.find((v) => v.id === version.id)?.gtFont;
 export const neiGui = () => version.list.find((v) => v.id === version.id)?.neiGui ?? 1;
 export const labelOf = (id: string) => version.list.find((v) => v.id === id)?.label ?? id;
 export const versionLabel = () => labelOf(version.id);
+/** Under the name of a book's item that the version shown doesn't have. */
+export const notHere = (): string[] => (isSnapshot() ? [`§7Not in ${versionLabel()}`] : []);
 /** "?v=<id>" for a snapshot, "" for latest: for links that should open the same version. */
 export const versionQuery = () => (isSnapshot() ? `?v=${encodeURIComponent(version.id)}` : '');
 
@@ -86,9 +98,13 @@ export async function loadVersions(base: string) {
   await loadManifest(version.id);
 }
 
-/** Reopen the site at another version. A fresh load, so nothing of the old one is kept. */
-export function switchVersion(id: string) {
+/** Reopen the site at another version, at `route` if given. A fresh load, so nothing of the old one is kept. */
+export function switchVersion(id: string, route?: string) {
   const url = new URL(location.href);
+  if (route) {
+    url.pathname = pathFor(route);
+    url.hash = '';
+  }
   url.searchParams.delete('pr');
   url.searchParams.delete('vs');
   if (id === 'latest') url.searchParams.delete('v');

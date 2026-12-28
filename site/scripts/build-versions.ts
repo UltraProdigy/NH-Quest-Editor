@@ -19,6 +19,7 @@ const info = (id: string, label: string, d: string): VersionInfo => ({
   label,
   assets: assets(d),
   ...(existsSync(join(d, 'assets/nei/textures/gui/recipe/tab.png')) ? { neiGui: 2 } : {}),
+  ...(existsSync(join(d, 'assets/gregtech/font/glyph_sizes.bin')) ? { gtFont: true } : {}),
 });
 
 const tag = process.env.DAILY_TAG ?? '';

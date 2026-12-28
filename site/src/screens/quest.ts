@@ -1,11 +1,10 @@
 // A single quest: description, tasks and rewards (betterquesting.client.gui2.GuiQuest).
 
 import { Screen } from '../gui/screen.ts';
-import { openNeiInventory } from '../nei/inventoryScreen.ts';
 import { CanvasEmpty, Rect, Transform, Align, quickAnchor, type GuiRect, type Panel } from '../gui/core.ts';
 import { tex, col, icon, line as themeLine, ImageTexture } from '../gui/theme.ts';
 import {
-  PanelButton, PanelTextBox, PanelGeneric, PanelLine, CanvasTextured, CanvasScrolling, PanelVScrollBar,
+  PanelButton, PanelTextBox, PanelGeneric, PanelLine, CanvasTextured, CanvasScrolling, PanelVScrollBar, itemTexture,
 } from '../gui/widgets.ts';
 import { PopContextMenu } from '../gui/popup.ts';
 import { tr } from '../gui/lang.ts';
@@ -13,7 +12,7 @@ import { texture as loadTexture, whenLoaded, resourceUrl } from '../gui/assets.t
 import { plainText, forceMonochrome } from '../gui/text.ts';
 import { stringWidth, stripFormatting } from '../gui/font.ts';
 import { staticColor } from '../gui/color.ts';
-import { quest as getQuest, prop, dependantsOf, isInAnyLine, shortId, questTrades } from '../store.ts';
+import { quest as getQuest, prop, dependantsOf, isInAnyLine, homeLine, shortId, questTrades } from '../store.ts';
 import type { Quest } from '../lib/model.ts';
 import { taskPanel, rewardPanel, tradePanel, typeName } from './taskPanels.ts';
 import { PropertiesScreen } from './properties.ts';
@@ -22,6 +21,7 @@ import { QuestEditorScreen } from './editor/questEditor.ts';
 import { PanelFill } from './questCanvas.ts';
 import { reviewHooks, STATUS_COLOR, type QuestArea } from '../review/hooks.ts';
 import { addSideSwitch } from './sideSwitch.ts';
+import { questGuide } from '../books.ts';
 
 const mono = (s: string) => (forceMonochrome ? stripFormatting(s) : s);
 const IMG = /\[img height=([1-9]\d*)\] *(.*?:.*?) *\[\/img\]/g;
@@ -50,12 +50,7 @@ export class QuestScreen extends Screen {
   title() {
     return this.q ? stripFormatting(this.q.name) : '';
   }
-  /** The inventory key (E) opens the inventory with NEI's item panel, as it would in game. */
   key(e: KeyboardEvent) {
-    if (!this.popup && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'e') {
-      openNeiInventory(this);
-      return true;
-    }
     if (!this.popup && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'b' && reviewHooks.active()) {
       reviewHooks.toggleBefore();
       return true;
@@ -84,6 +79,7 @@ export class QuestScreen extends Screen {
     const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
     bg.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 16, 0, -32]), mono(q.name)).setAlignment(1).setColor(col('text_header')));
     const review = reviewHooks.active();
+    let noLineAt = -16;
     const mark = (area: QuestArea, index?: number) => (review ? reviewHooks.areaMark(q.id, area, index) : null);
     if (review) {
       // Changes are marked beside the content, never over it: a line under the name and the
@@ -107,7 +103,14 @@ export class QuestScreen extends Screen {
         const sw = addSideSwitch(bg, Align.TOP_RIGHT, -36, 10);
         const what = whole === STATUS_COLOR.added ? '§2New quest' : whole === STATUS_COLOR.removed ? '§4Removed quest' : '';
         if (what) bg.add(new PanelTextBox(Transform.at(Align.TOP_RIGHT, -40 - sw - 120, 14, 120, 10), what).setAlignment(2).setColor(col('text_main')));
+        noLineAt = -44 - sw - (what ? 120 : 0);
       }
+    }
+    if (!isInAnyLine(q.id)) {
+      // Beside the name when there is room, else under it.
+      const beside = stringWidth(q.name) / 2 + 108 - noLineAt <= this.width / 2;
+      bg.add(new PanelTextBox(beside ? Transform.at(Align.TOP_RIGHT, noLineAt - 100, 14, 100, 10) : new Transform(Align.TOP_EDGE, [0, 25, 0, -33]), '§oNo quest line')
+        .setAlignment(beside ? 2 : 1).setColor(col('text_main')));
     }
 
     // The site acts like an editor's view: Back plus a (read-only) properties button, or in edit
@@ -150,6 +153,24 @@ export class QuestScreen extends Screen {
           icon: icon('right'),
           tooltip: [tr('betterquesting.btn.view_dependants')],
           onClick: () => this.depPopup(b.transform, dependants),
+        }),
+      );
+      btnOffset += 18;
+    }
+    for (const [pages, book, says] of [
+      [questGuide.pages(q.id), 'minecraft:book', 'Read about it in the guide'],
+      [questGuide.research(q.id), 'Thaumcraft:ItemThaumonomicon', 'Open in the Thaumonomicon'],
+      [questGuide.lexica(q.id), 'Botania:lexicon', 'Open in the Lexica Botania'],
+    ] as const) {
+      if (!pages.length) continue;
+      const b: PanelButton = bg.add(
+        new PanelButton(Transform.at(Align.TOP_LEFT, btnOffset, 10, 16, 16), {
+          icon: itemTexture({ id: book, dmg: 0, n: 1 }),
+          iconPadding: 1,
+          tooltip: [says, ...pages.map((p) => `§7${p.title}`)],
+          onClick: () => (pages.length > 1
+            ? this.listPopup(b.transform, pages.map((p) => ({ text: p.title, open: () => p.open(this) })))
+            : pages[0].open(this)),
         }),
       );
       btnOffset += 18;
@@ -233,22 +254,26 @@ export class QuestScreen extends Screen {
   private dependencies() {
     return (this.q?.pre ?? [])
       .map(([id]) => getQuest(id))
-      .filter((x): x is Quest => !!x && isInAnyLine(x.id));
+      .filter((x): x is Quest => !!x && !!homeLine(x.id));
   }
   private dependants() {
     return dependantsOf(this.questId)
       .map((id) => getQuest(id))
-      .filter((x): x is Quest => !!x && isInAnyLine(x.id));
+      .filter((x): x is Quest => !!x && !!homeLine(x.id));
   }
 
   private depPopup(btn: GuiRect, list: Quest[]) {
-    const maxW = Math.max(...list.map((x) => stringWidth(x.name)));
+    this.listPopup(btn, list.map((x) => ({ text: x.name, open: () => this.navigateTo(x.id) })));
+  }
+
+  private listPopup(btn: GuiRect, list: { text: string; open: () => void }[]) {
+    const maxW = Math.max(...list.map((x) => stringWidth(x.text)));
     const popup = new PopContextMenu(
       new Rect(btn.x(), btn.y() + btn.h(), maxW + 12, Math.min(list.length * 16, 160)),
       true,
       () => this.closePopup(),
     );
-    for (const x of list) popup.addButton(mono(x.name), null, () => this.navigateTo(x.id));
+    for (const x of list) popup.addButton(mono(x.text), null, x.open);
     this.openPopup(popup);
   }
 

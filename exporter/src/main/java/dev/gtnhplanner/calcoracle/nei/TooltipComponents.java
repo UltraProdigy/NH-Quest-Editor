@@ -49,6 +49,22 @@ public final class TooltipComponents {
         return out;
     }
 
+    /** Like {@link #expand}, with the formatting codes taken out of changing text so it reads the same each time. */
+    public static List<String> expandPlain(List<String> lines) {
+        List<String> out = new ArrayList<String>();
+        for (String line : lines) {
+            Object source = source(line);
+            if (source instanceof Supplier) {
+                Collections.addAll(out, text((Supplier<?>) source).replaceAll("§.", "").split("\n", -1));
+            } else if (source instanceof List) {
+                for (Object l : (List<?>) source) out.add(String.valueOf(l));
+            } else if (!isPlaceholder(line)) {
+                out.add(line);
+            }
+        }
+        return out;
+    }
+
     /**
      * Like {@link #expand}, and notes each changing line in {@code changing} (with its place in the
      * returned lines) for {@link #sample} to record.

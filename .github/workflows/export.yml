@@ -6,11 +6,39 @@ name: Export game data
 # assets of this repository's "game-data" release, which the site build reads.
 # The site workflow (site.yml) calls this when a new daily build appears.
 #
+# Only a run on master publishes to those releases. On any other branch it's "dev-game-data" (or
+# "dev-game-data-<version>"), which only builds off master read (site/scripts/game-data.ts).
+#
 # With "version" (e.g. 2.9.1) it exports that stable release instead: the client from GTNH's
 # downloads, the quests from the modpack's tag, published to the "game-data-<version>" release.
+#
+# "stages" picks what the exporter does: data (recipes and NEI), items (item and fluid icons; needs
+# data), quests (animated quest icons), books (GuideNH pages from the guide pack the client ships, and the
+# Thaumonomicon without its pictures or Thaumcraft's own text and the Lexica Botania; dropped for a saved
+# version) and structures (StructureLib multiblocks built per tier and channel, with block meshes; latest only, so
+# dropped for a saved version too). "lang" runs only when named (weekly, by lang.yml): the game's own names, tooltips, NEI tab names and
+# quest texts per language in "lang_locales", one cold boot each after an en_US one, published as lang.<locale>.json.gz
+# (only what differs from en_US) and lang.<locale>.books.tar.gz (guide pages unlike en_US's, Thaumonomicon and Lexica texts
+# where the English book shows them) with lang.stages.json; a locale that fails is left out and the others go.
+# The run writes stages.json to the results saying what it holds. A partial
+# run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
+# export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
+# a marker each: books.stages.json for the guide, books.thaum.stages.json for the Thaumonomicon and
+# books.lexica.stages.json for the Lexica Botania. Structures publish "structures.tar.gz" with structures.stages.json
+# the same way, from full and partial runs.
+#
+# A stage that fails doesn't stop the others: they are published, the failed one isn't (so its last
+# publish stays in use), and the run fails at the end. A full run with a failed data, items or quests
+# stage publishes its other stages as a partial run would. Failures are listed in stages.json "failed",
+# as error annotations and in the job summary; pieces that failed without failing their stage (single
+# icons, guide pages, single structures) are warnings. The three books count as failures by themselves: the others are published.
 
 on:
   workflow_call:
+    outputs:
+      published:
+        description: "true when anything was published, even if the run failed afterwards"
+        value: ${{ jobs.export.outputs.published }}
     inputs:
       daily_tag:
         type: string
@@ -21,9 +49,9 @@ on:
       publish:
         type: boolean
         default: true
-      render_icons:
-        type: boolean
-        default: true
+      stages:
+        type: string
+        default: all
       icon_size:
         type: string
         default: "256"
@@ -39,6 +67,9 @@ on:
       enter_world:
         type: boolean
         default: true
+      lang_locales:
+        type: string
+        default: zh_CN pt_BR ko_KR tr_TR ru_RU ja_JP
   workflow_dispatch:
     inputs:
       daily_tag:
@@ -50,13 +81,13 @@ on:
         required: false
         default: ""
       publish:
-        description: "Publish the export (game-data, or game-data-<version> with a version)"
+        description: "Publish the export: game-data[-<version>] on master, dev-game-data[-<version>] on other branches"
         type: boolean
         default: false
-      render_icons:
-        description: "Render item and fluid icons"
-        type: boolean
-        default: true
+      stages:
+        description: "Stages to run: all, or a list of data, items, quests, books, structures (lang: only when named)"
+        required: false
+        default: all
       icon_size:
         description: "Icon size in pixels (the image is a 32-unit canvas, so 256 = 8 px per GUI unit)"
         required: false
@@ -78,6 +109,10 @@ on:
         description: "Load into a singleplayer world before exporting"
         type: boolean
         default: true
+      lang_locales:
+        description: "Languages for the lang stage, besides en_US"
+        required: false
+        default: zh_CN pt_BR ko_KR tr_TR ru_RU ja_JP
 
 permissions:
   contents: write # publishing the game-data release
@@ -90,11 +125,21 @@ env:
   PRISM_BOOTSTRAP_SHA256: 0240c93ec6e7b666b39bdf61032fa795223cdbe5b3c4349cd1fa76ca6346d144
   # Outside the checkout, which actions/checkout cleans.
   WORK: ${{ github.workspace }}/../export-work
+  # Per language boot of the lang stage: about 5 minutes when it works, so a stuck start fails fast.
+  LANG_BOOT_MINUTES: 12
 
 jobs:
   export:
+    # One publishing run per release at a time, so two can't mix their files in it. The others wait in
+    # line; by default GitHub would cancel the one waiting when a third arrives.
+    concurrency:
+      group: ${{ inputs.publish && format('publish-{0}game-data-{1}', github.ref != 'refs/heads/master' && 'dev-' || '', inputs.version || 'daily') || format('export-only-{0}', github.run_id) }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    outputs:
+      published: ${{ steps.publish-full.outputs.published || steps.publish-stages.outputs.published || 'false' }}
     steps:
       - name: Record start time
         run: |
@@ -117,6 +162,23 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Resolve stages
+        id: stages
+        env:
+          STAGES: ${{ inputs.stages }}
+          VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -o pipefail
+          bash exporter/scripts/resolve-stages.sh "$STAGES" "$VERSION" | tee -a "$GITHUB_OUTPUT"
+          if grep -q '^data_added=true' "$GITHUB_OUTPUT"; then
+            echo "::notice title=Data stage added::Item icons are found by walking the recipes, so the data stage runs too."
+          fi
+          dropped=$(sed -n 's/^dropped=//p' "$GITHUB_OUTPUT" | tail -n1)
+          if [ -n "$dropped" ]; then
+            echo "::notice title=Stages skipped::Saved version $VERSION runs no ${dropped//,/ or } stage (no guide pack; structures are latest only)."
+          fi
 
       - name: Set up JDKs
         uses: actions/setup-java@v5
@@ -192,6 +254,31 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "$tag" > "$WORK/out/daily-tag.txt"
 
+      - name: Set up Node
+        if: inputs.publish
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Name the release to publish to
+        # By branch. Fails if a leftover draft release could swallow the upload.
+        id: release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --publish-name --output
+
+      - name: Check the stages can be published
+        # Again before publishing; here so a build the site would skip fails before the export.
+        if: inputs.publish && steps.stages.outputs.complete != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          TAG: ${{ steps.daily.outputs.tag }}
+          RUN: ${{ steps.stages.outputs.run }}
+        run: node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --can-publish "$TAG" --stages "$RUN"
+
       - name: Download and unpack client
         env:
           GH_TOKEN: ${{ github.token }}
@@ -222,6 +309,20 @@ jobs:
           mv "$pack" "$WORK/client"
           echo "client_unpacked $(date +%s)" >> "$WORK/out/timings.txt"
 
+      - name: Check the guide pack
+        # The modpack's config release puts the newest GTNH-Guide-Pack here; it's never downloaded separately.
+        # Without it the guide fails and everything else goes on.
+        if: steps.stages.outputs.books == 'true'
+        run: |
+          zip="$WORK/client/.minecraft/config/guidenh/DefaultGuide.zip"
+          if [ ! -f "$zip" ]; then
+            echo "::error title=No guide pack::The client has no config/guidenh/DefaultGuide.zip, so there will be no guide."
+            exit 0
+          fi
+          version=$(unzip -p "$zip" pack.mcmeta | jq -r '.gtnh_resource_pack_updater.pack_version // "unknown"' || echo unknown)
+          guidenh=$(ls "$WORK/client/.minecraft/mods" | grep -i '^guidenh' || echo "not found")
+          echo "Guide pack: $version ($(du -h "$zip" | cut -f1)), GuideNH: $guidenh" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Install headless dependencies
         run: |
           sudo apt-get update
@@ -232,28 +333,41 @@ jobs:
           sudo mv prism-bootstrap /usr/local/bin/
 
       - name: Set up Node
-        if: inputs.render_icons
+        if: steps.stages.outputs.quests == 'true'
         uses: actions/setup-node@v5
         with:
           node-version: 24
 
       - name: List the item stacks the questbook shows
-        if: inputs.render_icons
+        if: steps.stages.outputs.quests == 'true'
         env:
           VERSION: ${{ inputs.version }}
+          RUN: ${{ steps.stages.outputs.run }}
         run: |
           # The exporter renders each of these exactly (NBT included) for the site's quest icons,
           # with the items of the vending machine trades the quests unlock.
-          git -c advice.detachedHead=false clone -q --depth 1 --branch "${VERSION:-master}" --filter=blob:none --sparse \
-            https://github.com/GTNewHorizons/GT-New-Horizons-Modpack "$WORK/modpack"
-          git -C "$WORK/modpack" sparse-checkout set config/betterquesting config/vendingmachine
-          node site/scripts/build-quests.ts "$WORK/modpack/config/betterquesting/DefaultQuests" \
-            "$WORK/questbook.json" --stacks "$WORK/quest-stacks.jsonl"
+          # Without the list only a quests-only run stops here; otherwise the exporter fails the quests stage.
+          if ! { git -c advice.detachedHead=false clone -q --depth 1 --branch "${VERSION:-master}" --filter=blob:none --sparse \
+              https://github.com/GTNewHorizons/GT-New-Horizons-Modpack "$WORK/modpack" &&
+            git -C "$WORK/modpack" sparse-checkout set config/betterquesting config/vendingmachine &&
+            node site/scripts/build-quests.ts "$WORK/modpack/config/betterquesting/DefaultQuests" \
+              "$WORK/questbook.json" --stacks "$WORK/quest-stacks.jsonl"; }; then
+            rm -f "$WORK/quest-stacks.jsonl"
+            echo "::error title=No quest stack list::Could not list the questbook's item stacks, so the quests stage can't run."
+            if [ "$RUN" = quests ]; then exit 1; fi
+          fi
 
       - name: Install client
         working-directory: ${{ env.WORK }}/client
         env:
-          RENDER_ICONS: ${{ inputs.render_icons }}
+          STAGES: ${{ steps.stages.outputs.requested }}
+          DATA: ${{ steps.stages.outputs.data }}
+          ITEMS: ${{ steps.stages.outputs.items }}
+          QUESTS: ${{ steps.stages.outputs.quests }}
+          BOOKS: ${{ steps.stages.outputs.books }}
+          STRUCTURES: ${{ steps.stages.outputs.structures }}
+          LANG_STAGE: ${{ steps.stages.outputs.lang }}
+          VERSION: ${{ inputs.version }}
           ICON_SIZE: ${{ inputs.icon_size }}
           ICON_RENDERER: ${{ inputs.icon_renderer }}
           ENTER_WORLD: ${{ inputs.enter_world }}
@@ -261,10 +375,19 @@ jobs:
           mkdir -p "$WORK/oracle/records" "$WORK/oracle/icons" "$WORK/oracle/nei-layouts"
           args=(
             --jvm-arg "-Dgtnh.oracle.autorun=true"
+            --jvm-arg "-Dgtnh.oracle.stages=$STAGES"
+            --jvm-arg "-Dgtnh.oracle.stageManifest=$WORK/out/stages.json"
             --jvm-arg "-Dgtnh.oracle.outputDir=$WORK/oracle/records"
             --jvm-arg "-Dgtnh.oracle.datasetVersionId=$(cat "$WORK/out/daily-tag.txt")"
             --jvm-arg "-Dgtnh.oracle.iconRenderer=$ICON_RENDERER"
+            --jvm-arg "-Djava.awt.headless=false"
           )
+          if [ -n "$VERSION" ]; then
+            args+=(--jvm-arg "-Dgtnh.oracle.packVersion=$VERSION")
+          fi
+          if [ "$DATA" = "true" ]; then
+            args+=(--jvm-arg "-Dgtnh.oracle.neiLayoutDir=$WORK/oracle/nei-layouts")
+          fi
           if [ "$ENTER_WORLD" = "true" ]; then
             mkdir -p "$WORK/markers"
             args+=(
@@ -277,15 +400,27 @@ jobs:
               --jvm-arg "-Dheadlessnh.delay.singleplayer=86400000"
             )
           fi
-          if [ "$RENDER_ICONS" = "true" ]; then
+          if [ "$ITEMS" = "true" ] || [ "$QUESTS" = "true" ]; then
             args+=(
-              --jvm-arg "-Dgtnh.oracle.renderIcons=true"
               --jvm-arg "-Dgtnh.oracle.iconDir=$WORK/oracle/icons"
               --jvm-arg "-Dgtnh.oracle.iconCache=false"
               --jvm-arg "-Dgtnh.oracle.iconSize=$ICON_SIZE"
-              --jvm-arg "-Dgtnh.oracle.neiLayoutDir=$WORK/oracle/nei-layouts"
-              --jvm-arg "-Dgtnh.oracle.questStacks=$WORK/quest-stacks.jsonl"
-              --jvm-arg "-Djava.awt.headless=false"
+            )
+          fi
+          if [ "$QUESTS" = "true" ]; then
+            args+=(--jvm-arg "-Dgtnh.oracle.questStacks=$WORK/quest-stacks.jsonl")
+          fi
+          if [ "$BOOKS" = "true" ]; then
+            args+=(--jvm-arg "-Dgtnh.oracle.booksDir=$WORK/oracle/books")
+          fi
+          if [ "$STRUCTURES" = "true" ]; then
+            args+=(--jvm-arg "-Dgtnh.oracle.structuresDir=$WORK/oracle/structures")
+          fi
+          if [ "$LANG_STAGE" = "true" ]; then
+            args+=(
+              --jvm-arg "-Dgtnh.oracle.langDir=$WORK/oracle/lang"
+              --jvm-arg "-Dgtnh.oracle.langStacks=$WORK/oracle/lang/stacks.json"
+              --jvm-arg "-Dgtnh.oracle.langExpect=en_US"
             )
           fi
           prism-bootstrap . \
@@ -304,7 +439,14 @@ jobs:
         env:
           ENTER_WORLD: ${{ inputs.enter_world }}
           MIPMAP_LEVELS: ${{ inputs.mipmap_levels }}
+          LANG_STAGE: ${{ steps.stages.outputs.lang }}
         run: |
+          if [ "$LANG_STAGE" = "true" ]; then
+            opts="$WORK/client/.minecraft/options.txt"
+            touch "$opts"
+            sed -i '/^lang:/d' "$opts"
+            echo "lang:en_US" >> "$opts"
+          fi
           cp "$WORK/gtnh-calc-oracle.jar" "$WORK/client/.minecraft/mods/"
           if [ "$ENTER_WORLD" = "true" ]; then
             curl -sSL -o "$WORK/client/.minecraft/mods/headlessnh-1.1.1.jar" "$HEADLESSNH_URL"
@@ -349,6 +491,221 @@ jobs:
           echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
           tail -n 60 "$WORK/out/client.log"
 
+      - name: Run the lang stage per language
+        # One cold boot each: a language switched in game keeps GregTech's boot-time strings (phase 10b).
+        id: lang
+        if: always() && steps.stages.outputs.lang == 'true' && steps.run.outcome == 'success'
+        working-directory: ${{ env.WORK }}/client/.minecraft
+        env:
+          LOCALES: ${{ inputs.lang_locales }}
+        run: |
+          export XDG_DATA_HOME="$HOME/.local/share"
+          status="$WORK/out/lang-status.tsv"
+          argv="$WORK/client/launch.argv"
+          cp "$argv" "$WORK/launch.argv.orig"
+          t0=$(awk '$1=="game_launch"{print $2}' "$WORK/out/timings.txt")
+          t1=$(awk '$1=="game_exit"{print $2}' "$WORK/out/timings.txt")
+          if jq -e '.stages | index("lang")' "$WORK/out/stages.json" >/dev/null 2>&1; then
+            en_ok=true
+            printf 'en_US\tok\t%s\t\n' "$((t1 - t0))" > "$status"
+          else
+            en_ok=false
+            reason=$(jq -r '.failed.lang // "the game stopped before the lang stage finished"' "$WORK/out/stages.json" 2>/dev/null || echo "no stages.json")
+            printf 'en_US\tfailed\t%s\t%s\n' "$((t1 - t0))" "$(printf '%s' "$reason" | tr '\t\r\n' '   ' | cut -c1-300)" > "$status"
+          fi
+          for code in ${LOCALES//,/ }; do
+            [ "$code" = en_US ] && continue
+            if ! [[ "$code" =~ ^[a-z]{2}_[A-Z]{2}$ ]]; then
+              printf '%s\tfailed\t0\tnot a language code\n' "$code" >> "$status"
+              continue
+            fi
+            if [ "$en_ok" != true ]; then
+              printf '%s\tfailed\t0\tthe en_US boot failed\n' "$code" >> "$status"
+              continue
+            fi
+            manifest="$WORK/out/stages-lang-$code.json"
+            sed -e "s#^-Dgtnh.oracle.stageManifest=.*#-Dgtnh.oracle.stageManifest=$manifest#" \
+              -e 's#^-Dgtnh.oracle.stages=.*#-Dgtnh.oracle.stages=lang#' \
+              -e "s#^-Dgtnh.oracle.langExpect=.*#-Dgtnh.oracle.langExpect=$code#" "$WORK/launch.argv.orig" > "$argv"
+            test "$(grep -c -e "^-Dgtnh.oracle.langExpect=$code\$" -e '^-Dgtnh.oracle.stages=lang$' -e "stageManifest=$manifest\$" "$argv")" = 3
+            sed -i "s/^lang:.*/lang:$code/" options.txt
+            # HeadlessNH stops at the main menu if the markers of the start before are still there.
+            rm -f "$WORK"/markers/.*.headlessnh
+            start=$(date +%s)
+            set +e
+            timeout --signal=TERM --kill-after=60 "${LANG_BOOT_MINUTES}m" \
+              xvfb-run -a -s "-screen 0 1280x720x24" \
+              bash -c 'mapfile -t argv < "$2"; env $(grep -v "^\s*#" "$1" | xargs) "${argv[0]}" "${argv[@]:1}"' \
+              _ "$WORK/client/launch.env" "$argv" 2>&1 \
+              | ts '%s' > "$WORK/out/client-lang-$code.log"
+            rc=${PIPESTATUS[0]}
+            set -e
+            secs=$(($(date +%s) - start))
+            if jq -e '.stages | index("lang")' "$manifest" >/dev/null 2>&1; then
+              printf '%s\tok\t%s\t\n' "$code" "$secs" >> "$status"
+            else
+              reason=$(jq -r '.failed.lang // empty' "$manifest" 2>/dev/null || true)
+              if [ -z "$reason" ]; then
+                if [ "$rc" = 124 ]; then reason="stopped after $LANG_BOOT_MINUTES minutes"; else reason="the game stopped first (exit code $rc)"; fi
+              fi
+              printf '%s\tfailed\t%s\t%s\n' "$code" "$secs" "$(printf '%s' "$reason" | tr '\t\r\n' '   ' | cut -c1-300)" >> "$status"
+            fi
+            echo "$code: exit $rc after $secs s"
+            tail -n 5 "$WORK/out/client-lang-$code.log"
+          done
+          cp "$WORK/launch.argv.orig" "$argv"
+          cat "$status"
+
+      - name: Set up Node
+        if: always() && steps.lang.outcome == 'success'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Build the lang files
+        id: langfiles
+        if: always() && steps.lang.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # en_US names must equal the data export's: this run's, or the published one.
+          names="$WORK/data-names.json"
+          filter='[.. | objects | select(has("kind") and has("displayName") and has("id"))
+            | select((.kind == "item" and has("registryId")) or .kind == "fluid")
+            | if .kind == "item" then [.id + (if .nbt then "#" + .nbt else "" end), .displayName] else ["f:" + .id, .displayName] end]
+            | map({(.[0]): .[1]}) | add'
+          json=$(ls "$WORK"/oracle/records/*.json 2>/dev/null | head -n1 || true)
+          if [ -n "$json" ] && jq -e '.stages | index("data")' "$WORK/out/stages.json" >/dev/null 2>&1; then
+            jq -c "$filter" "$json" > "$names" || rm -f "$names"
+            echo "en_US check against this run's data export."
+          else
+            # The data the site build uses: off master, dev's own data stage first (only dev's exporter names the aspects).
+            d="$WORK/site-export"
+            mkdir -p "$d"
+            from=
+            if [ "$GITHUB_REF" != refs/heads/master ] &&
+              gh release download dev-game-data -R "$GITHUB_REPOSITORY" -p data.export.json.gz -p data.stages.json -D "$d" 2>/dev/null; then
+              from="dev-game-data data stage of $(jq -r '.build // "?"' "$d/data.stages.json")"
+              mv "$d/data.export.json.gz" "$d/export.json.gz"
+            elif gh release download game-data -R "$GITHUB_REPOSITORY" -p export.json.gz -p daily-tag.txt -D "$d"; then
+              from="game-data export of $(cat "$d/daily-tag.txt")"
+            fi
+            if [ -n "$from" ]; then
+              echo "en_US names checked against the $from; this run: $(cat "$WORK/out/daily-tag.txt")" | tee -a "$GITHUB_STEP_SUMMARY"
+              gzip -dc "$d/export.json.gz" | jq -c "$filter" > "$names" || rm -f "$names"
+            fi
+            rm -rf "$d"
+          fi
+          set -o pipefail
+          node exporter/scripts/lang-build.mjs "$WORK/oracle/lang" "$WORK/out/lang-status.tsv" "$WORK/lang-assets" \
+            "$(cat "$WORK/out/daily-tag.txt")" "$names" | tee "$WORK/lang-build.out"
+          grep '^ok=' "$WORK/lang-build.out" >> "$GITHUB_OUTPUT"
+          cat "$WORK/lang-assets/lang-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          cp "$WORK/lang-assets/lang-report.json" "$WORK/out/"
+
+      - name: Check which stages finished
+        # From stages.json, which the exporter rewrites as each stage ends: a stage it doesn't list as
+        # done failed, with the reason it gave or because the game stopped first. Only done stages publish.
+        id: outcome
+        if: always() && steps.stages.outcome == 'success'
+        env:
+          RUN: ${{ steps.stages.outputs.run }}
+          COMPLETE: ${{ steps.stages.outputs.complete }}
+          EXIT_CODE: ${{ steps.run.outputs.exit_code }}
+          LANG_OK: ${{ steps.langfiles.outputs.ok }}
+        run: |
+          manifest="$WORK/out/stages.json"
+          mkdir -p "$WORK/out"
+          rows=() ok=() failures=0 parts=0
+          # The lang stage is done when any language is; each one that failed is listed and counted.
+          if [[ ",$RUN," == *",lang,"* ]]; then
+            while IFS=$'\t' read -r code reason; do
+              [ -n "$code" ] || continue
+              echo "::error title=Lang stage: $code failed::${reason//%/%25}"
+              rows+=("| lang/$code | **failed**, not published | ${reason//|/\\|} |")
+              failures=$((failures + 1))
+            done < <(jq -r '.failed // {} | to_entries[] | "\(.key)\t\(.value)"' "$WORK/out/lang-report.json" 2>/dev/null || true)
+          fi
+          for s in ${RUN//,/ }; do
+            if [ "$s" = lang ]; then
+              if [ -n "$LANG_OK" ]; then
+                ok+=(lang)
+                rows+=("| lang | done: ${LANG_OK//,/, } | |")
+                echo "lang=true" >> "$GITHUB_OUTPUT"
+              else
+                rows+=("| lang | **failed**, not published | no language was exported |")
+                failures=$((failures + 1))
+                echo "lang=false" >> "$GITHUB_OUTPUT"
+              fi
+              continue
+            fi
+            if jq -e --arg s "$s" '.stages | index($s)' "$manifest" >/dev/null 2>&1; then
+              ok+=("$s")
+              rows+=("| $s | done | |")
+              echo "$s=true" >> "$GITHUB_OUTPUT"
+              continue
+            fi
+            reason=$(jq -r --arg s "$s" '.failed[$s] // empty' "$manifest" 2>/dev/null || true)
+            if [ -z "$reason" ]; then
+              if [ -f "$manifest" ]; then
+                reason="the game stopped before the $s stage finished (exit code ${EXIT_CODE:-none})"
+              else
+                reason="the game stopped without writing stages.json (exit code ${EXIT_CODE:-none})"
+              fi
+            fi
+            reason=$(printf '%s' "$reason" | tr '\r\n' '  ' | cut -c1-300)
+            echo "::error title=Export stage $s failed::${reason//%/%25}"
+            rows+=("| $s | **failed**, not published | ${reason//|/\\|} |")
+            failures=$((failures + 1))
+            echo "$s=false" >> "$GITHUB_OUTPUT"
+          done
+          while IFS=$'\t' read -r part reason; do
+            [ -n "$part" ] || continue
+            reason=$(printf '%s' "$reason" | tr '\r\n' '  ' | cut -c1-300)
+            if [ "$part" = books/guide ] || [ "$part" = books/thaum ] || [ "$part" = books/lexica ]; then
+              echo "::error title=Export of a book failed (${part//\//: })::${reason//%/%25}"
+              rows+=("| $part | **failed**, not published | ${reason//|/\\|} |")
+              failures=$((failures + 1))
+              continue
+            fi
+            echo "::warning title=Export part failed (${part//\//: })::${reason//%/%25}"
+            rows+=("| $part | part failed, stage still published | ${reason//|/\\|} |")
+            parts=$((parts + 1))
+          done < <(jq -r '.failed // {} | to_entries[] | select(.key | contains("/")) | "\(.key)\t\(.value)"' "$manifest" 2>/dev/null || true)
+          for b in guide thaum lexica; do
+            if jq -e --arg b "books/$b/" '(.stages | index("books")) and (.outputs.books | index($b))' "$manifest" >/dev/null 2>&1; then
+              echo "$b=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$b=false" >> "$GITHUB_OUTPUT"
+            fi
+          done
+          # The full export's own assets hold data, items and quests together: all three or a partial publish.
+          full=false
+          if [ "$COMPLETE" = true ] && [[ " ${ok[*]-} " == *" data "* && " ${ok[*]-} " == *" items "* && " ${ok[*]-} " == *" quests "* ]]; then
+            full=true
+          fi
+          {
+            echo "full=$full"
+            echo "any=$([ ${#ok[@]} -gt 0 ] && echo true || echo false)"
+            echo "done=$(IFS=,; echo "${ok[*]-}")"
+            echo "failures=$failures"
+            echo "parts=$parts"
+          } | tee -a "$GITHUB_OUTPUT"
+          {
+            echo "## Stage results"
+            echo
+            echo "| Stage | Result | Reason |"
+            echo "|---|---|---|"
+            printf '%s\n' "${rows[@]}"
+            echo
+            if [ "$failures" -gt 0 ] && [ ${#ok[@]} -gt 0 ]; then
+              echo "Done stages are published (when publishing is on); failed ones keep their last publish. The run fails at the end."
+            fi
+            if [ "$COMPLETE" = true ] && [ "$full" != true ] && [ ${#ok[@]} -gt 0 ]; then
+              echo "Not a full publish: ${ok[*]} go out as partial stages."
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Summarize
         if: always()
         run: |
@@ -366,12 +723,16 @@ jobs:
             milestone export_written 'GTNH calculation oracle export wrote'
             milestone quest_icons_started 'GTNH quest stack icons started'
             milestone icons_finished 'GTNH calculation oracle icon export finished'
+            milestone books_written 'GTNH books stage wrote'
+            milestone structures_written 'GTNH structures stage wrote'
+            milestone lang_written 'GTNH lang stage wrote'
           fi
           start=$(awk '$1=="game_launch"{print $2}' "$out/timings.txt")
           {
             echo "## Game data export"
             echo
             echo "Build: \`$(cat "$out/daily-tag.txt" 2>/dev/null)\`  "
+            echo "Stages: \`${{ steps.stages.outputs.run }}\`$( [ "${{ steps.stages.outputs.complete }}" = true ] || echo ' (partial)')  "
             echo "Game exit code: \`${{ steps.run.outputs.exit_code }}\`"
             echo
             echo "| Milestone | Seconds since game launch |"
@@ -393,9 +754,84 @@ jobs:
             echo "| Icon dir size | $(du -sh "$WORK/oracle/icons" 2>/dev/null | cut -f1) |"
             echo "| NEI layout files | $(find "$WORK/oracle/nei-layouts" -type f 2>/dev/null | wc -l) |"
             echo "| Export JSON size | $(du -ch "$WORK"/oracle/records/*.json 2>/dev/null | tail -n1 | cut -f1) |"
+            echo "| Guide files | $(find "$WORK/oracle/books/guide" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/guide" 2>/dev/null | cut -f1)) |"
+            echo "| Thaumonomicon files | $(find "$WORK/oracle/books/thaum" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/thaum" 2>/dev/null | cut -f1)) |"
+            echo "| Lexica Botania files | $(find "$WORK/oracle/books/lexica" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/lexica" 2>/dev/null | cut -f1)) |"
+            echo "| Structure files | $(find "$WORK/oracle/structures" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/structures" 2>/dev/null | cut -f1)) |"
             echo "| Crash reports | $(ls "$WORK/client/.minecraft/crash-reports" 2>/dev/null | wc -l) |"
             echo "| Peak disk used | $(df -h / | awk 'NR==2{print $3}') |"
+            if [ -f "$out/stages.json" ]; then
+              echo
+              echo "**stages.json:**"
+              echo '```json'
+              cat "$out/stages.json"
+              echo '```'
+            fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize the Thaumonomicon
+        if: always() && steps.outcome.outputs.thaum == 'true'
+        run: |
+          jq -r '.books.thaum
+            | def table($title; $head; $col): [ "", "**\($title)**", "", "| \($head) | \($col) |", "|---|---|" ] + (to_entries | map("| \(.key) | \(.value) |")) | .[];
+              def table($title; $head): table($title; $head; "Count");
+            "## Thaumonomicon",
+            (to_entries | map(select(.value | type != "object")) | from_entries | table("Totals"; "What")),
+            (.entriesPerTab | table("Entries per tab"; "Tab")),
+            (.pagesPerType | table("Pages per type"; "Type")),
+            (.recipesPerType | table("Recipes per type"; "Type")),
+            (.textCodes | table("Pages and subtitles with a code"; "Code")),
+            (.textsPerMod // {} | table("Texts written per mod"; "Mod")),
+            (.withheldPerMod // {} | table("Texts withheld per mod"; "Mod")),
+            (.withheldReasons // {} | table("Why texts were withheld"; "Reason")),
+            (.likeUnlistedMods // {} | table("Texts like one of a mod that isn'"'"'t listed"; "Mod")),
+            (.editablePerMod // {} | table("Texts in a lang file, by the file'"'"'s mod"; "Mod")),
+            (.inCodePerMod // {} | table("Texts made in code"; "Mod")),
+            (.editableNamesPerMod // {} | table("Names in a lang file"; "Mod")),
+            (.entryClasses + .pageClasses + .unknownRecipes | table("Classes that aren'"'"'t Thaumcraft'"'"'s own"; "Class"))' \
+            "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize the Lexica Botania
+        if: always() && steps.outcome.outputs.lexica == 'true'
+        run: |
+          jq -r '.books.lexica
+            | def table($title; $head): [ "", "**\($title)**", "", "| \($head) | Count |", "|---|---|" ] + (to_entries | map("| \(.key) | \(.value) |")) | .[];
+            "## Lexica Botania",
+            (to_entries | map(select(.value | type != "object")) | from_entries | table("Totals"; "What")),
+            (.entriesPerCategory | table("Entries per category"; "Category")),
+            (.entriesPerType | table("Entries per type"; "Type")),
+            (.addonEntries | table("Entries from addons"; "Addon")),
+            (.pagesPerType | table("Pages per type"; "Type")),
+            (.recipesPerType | table("Recipes per type"; "Type")),
+            (.deadPerType | table("Recipes the game no longer has"; "Type")),
+            (.textCodes | table("Pages and taglines with a code"; "Code")),
+            (.textsPerMod // {} | table("Texts written per mod"; "Mod")),
+            (.editablePerMod // {} | table("Texts in a lang file"; "Mod")),
+            (.editableNamesPerMod // {} | table("Names in a lang file"; "Mod")),
+            (.picturesLeftOut // {} | table("Pictures named but not exported"; "Picture")),
+            (.entryClasses + .pageClasses + .unknownRecipes | table("Classes of entries, and of pages and recipes that aren'"'"'t Botania'"'"'s own"; "Class"))' \
+            "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize the structures
+        if: always() && steps.outcome.outputs.structures == 'true'
+        run: |
+          jq -r '.structures
+            | def table($title; $head; $col): [ "", "**\($title)**", "", "| \($head) | \($col) |", "|---|---|" ] + (to_entries | map("| \(.key) | \(.value) |")) | .[];
+              def table($title; $head): table($title; $head; "Count");
+            "## Structures",
+            (to_entries | map(select(.value | type != "object")) | from_entries | table("Totals"; "What")),
+            (.versions | table("Versions"; "Mod"; "Version")),
+            (.skipped | table("Controllers skipped"; "Why")),
+            (.skippedIds | table("Controllers skipped, first ten"; "Why"; "Controllers")),
+            (.failed | table("Controllers that failed"; "Where")),
+            (.channels | table("Structures per channel"; "Channel")),
+            (.shapeChannels | table("Structures whose shape a channel changes"; "Channel")),
+            (.slowestSeconds | table("Slowest controllers (seconds)"; "Controller")),
+            (.missing // {} | table("Blocks that captured nothing (a box in their colour)"; "Block")),
+            (.withheld // {} | table("Sprites kept to their mean colour"; "Whose")),
+            (.rendererShapesByTile // {} | table("Tile entity renderers caught by GL feedback (shape only)"; "Tile entity")),
+            (.captureFailures // {} | table("Capture failures"; "Where"))' \
+            "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report diagnostics as annotations
         if: always()
@@ -479,7 +915,7 @@ jobs:
           fi
 
       - name: Collect GUI textures for the recipe views
-        if: always()
+        if: always() && steps.stages.outputs.data == 'true'
         run: |
           # NEI's window, GregTech's NEI templates and ModularUI's slots are drawn on the site with
           # the textures the pack ships. They are LGPL, so they are taken from the mod jars here and
@@ -490,6 +926,17 @@ jobs:
             unzip -o -q "$jar" 'assets/nei/textures/*' 'assets/gregtech/textures/gui/*' \
               'assets/modularui/textures/gui/*' -d "$dir" 2>/dev/null || true
           done
+          # GregTech's font pages and glyph widths, which the game draws over the vanilla ones (glyphs some translations
+          # write in private-use characters, and 鿫). Under gregtech/, so the site's vanilla textures stay its own.
+          find "$WORK/client/.minecraft/mods" -name '*.jar' -print0 | while IFS= read -r -d '' jar; do
+            unzip -l "$jar" 'assets/gregtech/lang/en_US.lang' 'assets/minecraft/font/glyph_sizes.bin' 2>/dev/null | grep -q ' 2 files' || continue
+            font="$dir/assets/gregtech/font"
+            mkdir -p "$font"
+            unzip -o -q -j "$jar" 'assets/minecraft/textures/font/unicode_page_*.png' 'assets/minecraft/font/glyph_sizes.bin' -d "$font" || true
+            (cd "$font" && ls unicode_page_*.png 2>/dev/null | sed 's/^unicode_page_\(..\)\.png$/\1/' | jq -Rn '[inputs]') > "$font/pages.json"
+            echo "GregTech font pages: $(jq -c . "$font/pages.json")" >> "$GITHUB_STEP_SUMMARY"
+            break
+          done
           if [ -d "$dir/assets" ]; then
             tar -C "$dir" -czf "$WORK/gui-textures.tar.gz" assets
             echo "GUI textures: $(find "$dir/assets" -type f | wc -l) files" >> "$GITHUB_STEP_SUMMARY"
@@ -497,12 +944,19 @@ jobs:
 
       - name: Package results
         if: always()
+        env:
+          ICONS: ${{ steps.stages.outputs.items == 'true' || steps.stages.outputs.quests == 'true' }}
+          GUIDE_DONE: ${{ steps.outcome.outputs.guide }}
+          THAUM_DONE: ${{ steps.outcome.outputs.thaum }}
+          LEXICA_DONE: ${{ steps.outcome.outputs.lexica }}
+          STRUCTURES_DONE: ${{ steps.outcome.outputs.structures }}
         run: |
           out="$WORK/out"
           mkdir -p "$out"
           cp -r "$WORK/client/.minecraft/crash-reports" "$out/" 2>/dev/null || true
           cp "$WORK/client/.minecraft/logs/fml-client-latest.log" "$out/" 2>/dev/null || true
           gzip -9 -k "$out/client.log" 2>/dev/null || true
+          for f in "$out"/client-lang-*.log; do [ -f "$f" ] && gzip -9 "$f"; done
           if ls "$WORK"/oracle/records/*.json >/dev/null 2>&1; then
             tar -C "$WORK/oracle" -czf "$out/oracle-records.tar.gz" records
           fi
@@ -511,6 +965,35 @@ jobs:
           if [ -s "$WORK/icon-sample.txt" ]; then
             tar -czf "$out/icon-sample.tar.gz" -T "$WORK/icon-sample.txt"
             tar -C "$WORK/oracle" -czf "$WORK/icons-full.tar.gz" icons nei-layouts
+          elif [ "$ICONS" != "true" ] && [ -n "$(find "$WORK/oracle/nei-layouts" -type f -print -quit 2>/dev/null)" ]; then
+            # A data-only run: NEI layouts and no icons, as its stages.json says.
+            tar -C "$WORK/oracle" -czf "$WORK/icons-full.tar.gz" icons nei-layouts
+          fi
+          # A failed book may leave part of its files; it isn't packed, so it can't be published.
+          if [ "$GUIDE_DONE" = true ] && [ -f "$WORK/oracle/books/guide/guide.json" ]; then
+            tar -C "$WORK/oracle" -czf "$WORK/books.guide.tar.gz" books/guide
+          fi
+          # Those two files only, so nothing else of the book can leave the runner; without texts there is no notice.
+          if [ "$THAUM_DONE" = true ] && [ -f "$WORK/oracle/books/thaum/thaum.json" ]; then
+            files=(books/thaum/thaum.json)
+            if [ -e "$WORK/oracle/books/thaum/NOTICE.txt" ]; then files+=(books/thaum/NOTICE.txt); fi
+            tar -C "$WORK/oracle" -czf "$WORK/books.thaum.tar.gz" "${files[@]}"
+          fi
+          if [ "$LEXICA_DONE" = true ] && [ -f "$WORK/oracle/books/lexica/lexica.json" ]; then
+            # What the exporter checked and nothing else; without texts there is only the first.
+            files=(books/lexica/lexica.json)
+            for f in NOTICE.txt pictures; do
+              if [ -e "$WORK/oracle/books/lexica/$f" ]; then files+=("books/lexica/$f"); fi
+            done
+            tar -C "$WORK/oracle" -czf "$WORK/books.lexica.tar.gz" "${files[@]}"
+          fi
+          if [ "$STRUCTURES_DONE" = true ] && [ -f "$WORK/oracle/structures/index.json" ]; then
+            files=(structures/index.json structures/s)
+            # Geometry: bundles, sheets and their lists, only when the stage wrote them.
+            for f in meshes sprites items.json sprites.json; do
+              if [ -e "$WORK/oracle/structures/$f" ]; then files+=("structures/$f"); fi
+            done
+            tar -C "$WORK/oracle" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "${files[@]}" | gzip -n > "$WORK/structures.tar.gz"
           fi
           rm -f "$out/client.log"
           ls -la "$out"
@@ -532,39 +1015,302 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Fail if no export was produced
+      - name: Upload books
         if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: export-books
+          path: |
+            ${{ env.WORK }}/books.guide.tar.gz
+            ${{ env.WORK }}/books.thaum.tar.gz
+            ${{ env.WORK }}/books.lexica.tar.gz
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload structures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: export-structures
+          path: ${{ env.WORK }}/structures.tar.gz
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload lang files
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: export-lang
+          path: ${{ env.WORK }}/lang-assets
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Fail if no export was produced
+        # Only when no stage is done (so a single-stage run of a failing stage fails here); otherwise the
+        # done stages publish and "Report failed stages" fails the run afterwards.
+        if: always()
+        env:
+          ANY: ${{ steps.outcome.outputs.any }}
+          DONE: ${{ steps.outcome.outputs.done }}
         run: |
-          if ! ls "$WORK"/oracle/records/*.json >/dev/null 2>&1; then
-            echo "::error title=No export::The game exited without writing an export (exit code ${{ steps.run.outputs.exit_code }})."
+          if [ "$ANY" != true ]; then
+            echo "::error title=No export::No stage finished (exit code ${{ steps.run.outputs.exit_code }}); see Stage results in the job summary."
             exit 1
           fi
+          echo "Stages done: $DONE"
 
       - name: Publish to the game-data release
-        if: inputs.publish
+        id: publish-full
+        if: inputs.publish && steps.outcome.outputs.full == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
+          RELEASE: ${{ steps.release.outputs.name }}
+          LANG_DONE: ${{ steps.outcome.outputs.lang }}
         run: |
           json=$(ls "$WORK"/oracle/records/*.json | head -n1)
           gzip -6 -c "$json" > "$WORK/export.json.gz"
           cp "$WORK/out/daily-tag.txt" "$WORK/daily-tag.txt"
           tag=$(cat "$WORK/daily-tag.txt")
           if [ -n "$VERSION" ]; then
-            release="game-data-$VERSION"
             title="Game data $VERSION"
             notes="Exported from GTNH $VERSION."
           else
-            release=game-data
             title="Game data"
             notes="Exported from GTNH daily build $tag."
           fi
-          if ! gh release view "$release" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$release" -R "$GITHUB_REPOSITORY" --latest=false --title "$title" --notes "$notes"
-          fi
-          extra=()
-          if [ -f "$WORK/gui-textures.tar.gz" ]; then extra+=("$WORK/gui-textures.tar.gz"); fi
-          gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber \
-            "$WORK/export.json.gz" "$WORK/icons-full.tar.gz" "$WORK/daily-tag.txt" "${extra[@]}"
-          gh release edit "$release" -R "$GITHUB_REPOSITORY" --notes "$notes"
+          release=${RELEASE:?}
+          if [[ "$release" == dev-* ]]; then title="Dev: $title"; fi
+          files=("$WORK/export.json.gz" "$WORK/icons-full.tar.gz" "$WORK/daily-tag.txt")
+          if [ -f "$WORK/gui-textures.tar.gz" ]; then files+=("$WORK/gui-textures.tar.gz"); fi
+          if [ -f "$WORK/out/stages.json" ]; then files+=("$WORK/out/stages.json"); fi
+          publish() {
+            local found
+            # Not "gh release view": that also finds a draft left by a run that died while creating it.
+            if found=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release" --jq .id 2>&1); then
+              node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --publish-name &&
+                gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}" &&
+                gh release edit "$release" -R "$GITHUB_REPOSITORY" --notes "$notes"
+            elif [[ "$found" == *"HTTP 404"* ]]; then
+              # With its files, gh keeps the new release a draft until they are all up.
+              gh release create "$release" -R "$GITHUB_REPOSITORY" --latest=false --title "$title" --notes "$notes" "${files[@]}"
+            else
+              echo "$found" >&2
+              return 1
+            fi
+          }
+          for wait in 30 60 120 0; do
+            if publish; then break; fi
+            if [ "$wait" = 0 ]; then
+              echo "::error title=Publish failed::Could not publish to $release."
+              exit 1
+            fi
+            sleep "$wait"
+          done
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+          for s in books books.thaum books.lexica structures lang; do
+            dir="$WORK/stage-assets"
+            mkdir -p "$dir"
+            if [ "$s" = lang ]; then
+              # Only the languages that were exported; the marker says which.
+              [ "$LANG_DONE" = true ] || continue
+              cp "$WORK"/lang-assets/lang.*.gz "$dir/"
+              packs=($(cd "$dir" && ls lang.*.gz))
+            else
+              pack=books.guide.tar.gz
+              if [ "$s" != books ]; then pack=$s.tar.gz; fi
+              # Packed only when that book or the structures are done.
+              [ -f "$WORK/$pack" ] || continue
+              cp "$WORK/$pack" "$dir/"
+              packs=("$pack")
+            fi
+            # Books, structures and lang aren't in the full export's own assets: as a partial run publishes them, marker last.
+            digests=$(cd "$dir" && sha256sum "${packs[@]}" | jq -Rn '[inputs | split("  ") | {(.[1]): "sha256:\(.[0])"}] | add')
+            extra='{}'
+            if [ "$s" = lang ]; then extra=$(jq -c '{lang: .}' "$WORK/lang-assets/lang-report.json"); fi
+            jq --argjson files "$digests" --argjson extra "$extra" '. + $extra + {files: $files}' "$WORK/out/stages.json" > "$dir/$s.stages.json"
+            for wait in 30 60 0; do
+              if (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${packs[@]}" &&
+                gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$s.stages.json"); then
+                echo "Published ${packs[*]} and $s.stages.json to $release" >> "$GITHUB_STEP_SUMMARY"
+                break
+              fi
+              if [ "$wait" = 0 ]; then
+                case "$s" in
+                  structures) title="Structures publish failed" ;;
+                  lang) title="Lang publish failed" ;;
+                  *) title="Books publish failed" ;;
+                esac
+                echo "::error title=$title::Could not publish ${packs[*]} to $release."
+                echo "$s: could not upload to $release" >> "$WORK/out/publish-failures.txt"
+                break
+              fi
+              sleep "$wait"
+            done
+          done
+
+      - name: Publish stages to the game-data release
+        # Replaces only this run's stages' assets ("<stage>.*"), each stage's stages.json last with
+        # their digests: the site build skips a stage that doesn't match, so a stopped upload isn't used.
+        # Also a full run's done stages when one of data, items or quests failed. A stage that can't be
+        # published is reported and skipped; the others still go.
+        id: publish-stages
+        if: inputs.publish && steps.outcome.outputs.full != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          RELEASE: ${{ steps.release.outputs.name }}
+          DATA: ${{ steps.outcome.outputs.data }}
+          ITEMS: ${{ steps.outcome.outputs.items }}
+          QUESTS: ${{ steps.outcome.outputs.quests }}
+          BOOKS: ${{ steps.outcome.outputs.guide }}
+          THAUM: ${{ steps.outcome.outputs.thaum }}
+          LEXICA: ${{ steps.outcome.outputs.lexica }}
+          STRUCTURES: ${{ steps.outcome.outputs.structures }}
+          LANG_DONE: ${{ steps.outcome.outputs.lang }}
+          RUN: ${{ steps.stages.outputs.run }}
+        run: |
+          tag=$(cat "$WORK/out/daily-tag.txt")
+          release=${RELEASE:?}
+          node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --can-publish "$tag" --stages "$RUN"
+          node site/scripts/game-data.ts "game-data${VERSION:+-$VERSION}" --publish-name
+          dir="$WORK/stage-assets"
+          mkdir -p "$dir"
+          stages=()
+          skip() { # stage, reason
+            echo "::error title=Stage $1 not published::$2"
+            echo "$1: $2" >> "$WORK/out/publish-failures.txt"
+          }
+          if [ "$DATA" = true ]; then
+            json=$(ls "$WORK"/oracle/records/*.json 2>/dev/null | head -n1 || true)
+            if [ -z "$json" ]; then
+              skip data "there is no export JSON."
+            elif [ ! -f "$WORK/gui-textures.tar.gz" ]; then
+              skip data "the data stage needs gui-textures.tar.gz."
+            else
+              gzip -6 -c "$json" > "$dir/data.export.json.gz"
+              tar -C "$WORK/oracle" -czf "$dir/data.nei-layouts.tar.gz" nei-layouts
+              cp "$WORK/gui-textures.tar.gz" "$dir/data.gui-textures.tar.gz"
+              stages+=(data)
+            fi
+          fi
+          for s in items quests; do
+            on=$ITEMS
+            if [ "$s" = quests ]; then on=$QUESTS; fi
+            [ "$on" = true ] || continue
+            if [ -z "$(find "$WORK/oracle/icons" -type f -print -quit 2>/dev/null)" ]; then
+              skip "$s" "the $s stage wrote no icons."
+              continue
+            fi
+            tar -C "$WORK/oracle" -czf "$dir/$s.icons.tar.gz" icons
+            stages+=("$s")
+          done
+          if [ "$BOOKS" = true ]; then
+            if [ -f "$WORK/books.guide.tar.gz" ]; then
+              cp "$WORK/books.guide.tar.gz" "$dir/books.guide.tar.gz"
+              stages+=(books)
+            else
+              skip books "the books stage wrote no guide."
+            fi
+          fi
+          if [ "${THAUM:-}" = true ]; then
+            if [ -f "$WORK/books.thaum.tar.gz" ]; then
+              cp "$WORK/books.thaum.tar.gz" "$dir/books.thaum.tar.gz"
+              stages+=(books.thaum)
+            else
+              skip books.thaum "the books stage wrote no Thaumonomicon."
+            fi
+          fi
+          if [ "${LEXICA:-}" = true ]; then
+            if [ -f "$WORK/books.lexica.tar.gz" ]; then
+              cp "$WORK/books.lexica.tar.gz" "$dir/books.lexica.tar.gz"
+              stages+=(books.lexica)
+            else
+              skip books.lexica "the books stage wrote no Lexica Botania."
+            fi
+          fi
+          if [ "${STRUCTURES:-}" = true ]; then
+            if [ -f "$WORK/structures.tar.gz" ]; then
+              cp "$WORK/structures.tar.gz" "$dir/structures.tar.gz"
+              stages+=(structures)
+            else
+              skip structures "the structures stage wrote nothing."
+            fi
+          fi
+          if [ "${LANG_DONE:-}" = true ]; then
+            if ls "$WORK"/lang-assets/lang.*.gz >/dev/null 2>&1; then
+              cp "$WORK"/lang-assets/lang.*.gz "$dir/"
+              stages+=(lang)
+            else
+              skip lang "the lang stage wrote no files."
+            fi
+          fi
+          if [ ${#stages[@]} -eq 0 ]; then
+            echo "::error title=Nothing to publish::No done stage has its files."
+            exit 1
+          fi
+          if [[ "$release" == dev-* ]] && ! found=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release" --jq .id 2>&1); then
+            # A dev release can hold stages alone; the rest comes from production's.
+            [[ "$found" == *"HTTP 404"* ]] || { echo "$found" >&2; exit 1; }
+            gh release create "$release" -R "$GITHUB_REPOSITORY" --latest=false --title "Dev: game data $VERSION" --notes "Partial exports for the dev site."
+          fi
+          replaced=() published=()
+          for s in "${stages[@]}"; do
+            if [ "$s" = data ]; then
+              files=(data.export.json.gz data.nei-layouts.tar.gz data.gui-textures.tar.gz)
+            elif [ "$s" = books ]; then
+              files=(books.guide.tar.gz)
+            elif [[ "$s" == books.* ]] || [ "$s" = structures ]; then
+              files=("$s.tar.gz")
+            elif [ "$s" = lang ]; then
+              files=($(cd "$dir" && ls lang.*.gz))
+            else
+              files=("$s.icons.tar.gz")
+            fi
+            digests=$(cd "$dir" && sha256sum "${files[@]}" | jq -Rn '[inputs | split("  ") | {(.[1]): "sha256:\(.[0])"}] | add')
+            extra='{}'
+            if [ "$s" = lang ]; then extra=$(jq -c '{lang: .}' "$WORK/lang-assets/lang-report.json"); fi
+            jq --argjson files "$digests" --argjson extra "$extra" '. + $extra + {files: $files}' "$WORK/out/stages.json" > "$dir/$s.stages.json"
+            # Marker last: a stage whose upload stops halfway isn't used by the build.
+            if (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}" &&
+              gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$s.stages.json"); then
+              replaced+=("${files[@]}" "$s.stages.json")
+              published+=("$s")
+            else
+              skip "$s" "could not upload to $release."
+            fi
+          done
+          if [ ${#published[@]} -eq 0 ]; then
+            exit 1
+          fi
+          echo "published=true" >> "$GITHUB_OUTPUT"
+          (cd "$dir" && ls -la "${replaced[@]}") | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Published stages ${published[*]} of $tag to $release, replacing only: ${replaced[*]}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report failed stages
+        # Last, after publishing: a failed stage fails the run (red, with GitHub's failure email) while the
+        # stages that worked are already out; site.yml rebuilds from the "published" output either way.
+        # Pieces that failed without failing their stage only warn, so the usual few bad icons don't redden every run.
+        if: always() && steps.outcome.outcome == 'success'
+        env:
+          FAILURES: ${{ steps.outcome.outputs.failures }}
+          PARTS: ${{ steps.outcome.outputs.parts }}
+          DONE: ${{ steps.outcome.outputs.done }}
+        run: |
+          bad=${FAILURES:-0}
+          if [ -s "$WORK/out/publish-failures.txt" ]; then
+            bad=$((bad + $(wc -l < "$WORK/out/publish-failures.txt")))
+            {
+              echo
+              echo "**Not published:**"
+              sed 's/^/- /' "$WORK/out/publish-failures.txt"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$bad" -gt 0 ]; then
+            echo "::error title=Export partly failed::$bad failure(s); done stages: ${DONE:-none}. See Stage results in the job summary."
+            exit 1
+          fi
+          if [ "${PARTS:-0}" -gt 0 ]; then
+            echo "::warning title=Export finished with failed pieces::${PARTS} piece(s) failed; see Stage results in the job summary."
+          fi

@@ -3,13 +3,23 @@
 import { fetchJson, dataUrl } from './gui/assets.ts';
 import type { Quest, QuestLine, QuestbookData, VendingData, VendingGroup } from './lib/model.ts';
 import { groupsByQuest } from './lib/vending.ts';
+import { isUnassigned, unassignedLine } from './lib/unassigned.ts';
 
 export let book: QuestbookData;
 const dependants = new Map<string, string[]>();
 const linesOf = new Map<string, QuestLine[]>();
+let unassigned: QuestLine | null = null;
 
 export async function loadQuestbook() {
   setQuestbook(await fetchJson<QuestbookData>(dataUrl('questbook.json')));
+}
+
+/** The questbook in English, when a translation is shown over it. */
+let english: QuestbookData | null = null;
+export const englishBook = () => english ?? book;
+export function showTranslated(b: QuestbookData) {
+  english ??= book;
+  setQuestbook(b);
 }
 
 /** Show another questbook (the editor's, after a change) and rebuild the lookups. */
@@ -33,6 +43,7 @@ export function setQuestbook(b: QuestbookData) {
       linesOf.set(id, list);
     }
   }
+  unassigned = unassignedLine(book);
 }
 
 // ---------------------------------------------------------------- vending machine
@@ -54,7 +65,11 @@ export async function loadVending() {
 export const questTrades = (id: string): VendingGroup[] => tradesOf.get(id) ?? [];
 
 export const quest = (id: string): Quest | undefined => book.quests[id];
-export const line = (id: string): QuestLine | undefined => book.lines.find((l) => l.id === id);
+export const line = (id: string): QuestLine | undefined => (isUnassigned(id) ? unassigned ?? undefined : book.lines.find((l) => l.id === id));
+/** The quest lines with the quests in none of them as a last one. */
+export const shownLines = (): QuestLine[] => (unassigned ? [...book.lines, unassigned] : book.lines);
+/** A quest's first line, or the unassigned quests' for a quest in none. */
+export const homeLine = (id: string): QuestLine | undefined => linesOf.get(id)?.[0] ?? (unassigned?.quests.some((p) => p[0] === id) ? unassigned : undefined);
 export const dependantsOf = (id: string) => dependants.get(id) ?? [];
 export const linesContaining = (id: string) => linesOf.get(id) ?? [];
 export const isInAnyLine = (id: string) => (linesOf.get(id)?.length ?? 0) > 0;

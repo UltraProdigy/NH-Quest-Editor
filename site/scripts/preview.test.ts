@@ -1,10 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { previewParams, neiRedirect, pagePath, withPreviewTags, shardPath, questIndex, siteName } from '../worker/meta.ts';
+import {
+  keepNoMiss, lexicaPageOf, lexicaTags, previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName, thaumTags, type LexicaPreviews, type ThaumPreviews,
+} from '../worker/meta.ts';
+import { hostRedirect } from '../src/routes.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 import { shardOf } from '../src/nei/model.ts';
 
 const params = (u: string) => previewParams(new URL(u, 'https://questbook.gtnh.app'))?.toString() ?? null;
+
+test('a missing file is never kept, a found one as its headers say', async () => {
+  const kept = { 'cache-control': 'public, max-age=31536000, immutable' };
+  const miss = keepNoMiss(new Response('gone', { status: 404, headers: kept }));
+  assert.equal(miss.status, 404);
+  assert.equal(miss.headers.get('cache-control'), 'no-store');
+  assert.equal(await miss.text(), 'gone');
+  assert.equal(keepNoMiss(new Response('', { headers: kept })).headers.get('cache-control'), kept['cache-control']);
+});
 
 test('recipe pages get preview parameters, other addresses none', () => {
   assert.equal(params('/recipe/gregtech:gt.metaitem.01@32702/gt.recipe.assembler/3?v=2.9.2&pr=5'),
@@ -49,6 +61,32 @@ test('the line above the title names the version and what the page is', () => {
   assert.equal(siteName('quest', ''), 'GTNH Questbook');
 });
 
+test('the Thaumonomicon\'s tags: an entry, a tab, the book, and nothing from a file that makes no sense', () => {
+  const all = { tabs: { ONE: 'First' }, research: { A: ['Entry A', 'Our words.', 'ONE'], B: ['Entry B', '', 'ONE'], C: ['Entry C', '', 'GONE'] } } as ThaumPreviews;
+  assert.deepEqual(thaumTags(all, ['ONE', 'A', '2']), { title: 'Entry A', description: 'Our words.' });
+  // An entry that moved to another tab is still found.
+  assert.match(thaumTags(all, ['OLD', 'B'])!.description, /^Research in the Thaumonomicon, First tab: /);
+  assert.match(thaumTags(all, ['ONE', 'C'])!.description, /^Research in the Thaumonomicon: /);
+  assert.equal(thaumTags(all, ['ONE', 'constructor'])!.title, 'First · Thaumonomicon');
+  for (const args of [[], ['toString'], ['NOPE', 'NOPE']]) assert.equal(thaumTags(all, args)!.title, 'Thaumonomicon');
+  for (const bad of [null, 'text', 5, [], {}, { tabs: {} }, { tabs: 'x', research: {} }]) assert.equal(thaumTags(bad as never, ['ONE', 'A']), null);
+  assert.equal(thaumTags({ tabs: { ONE: 3 }, research: { A: 'x', B: [null] } } as never, ['ONE', 'A'])!.title, 'Thaumonomicon');
+  assert.equal(siteName('thaumonomicon', '2.10'), 'GTNH 2.10 Thaumonomicon');
+});
+
+test('the Lexica Botania\'s tags: an entry with its tagline and whose that is, a category, the book', () => {
+  const all = { categories: { wet: 'Wet' }, entries: { pond: ['The Pond', 'Made up', 'wet', 'Nobody'], reeds: ['Reeds', '', 'wet'], lost: ['Lost', 'Made up', 'gone'] } } as LexicaPreviews;
+  assert.deepEqual(lexicaTags(all, ['wet', 'pond', '2']), { title: 'The Pond', description: 'Made up (Nobody) · Wet' });
+  assert.equal(lexicaTags(all, ['old', 'reeds'])!.description, 'Wet');
+  assert.equal(lexicaTags(all, ['wet', 'lost'])!.description, 'Made up · Lexica Botania');
+  assert.equal(lexicaTags(all, ['wet', 'constructor'])!.title, 'Wet · Lexica Botania');
+  for (const args of [[], ['toString'], ['nope', 'nope']]) assert.equal(lexicaTags(all, args)!.title, 'Lexica Botania');
+  for (const bad of [null, 'text', 5, [], {}, { categories: {} }, { categories: 'x', entries: {} }]) assert.equal(lexicaTags(bad as never, ['wet', 'pond']), null);
+  assert.equal(siteName('lexica', '2.10'), 'GTNH 2.10 Lexica Botania');
+  const at = (path: string) => lexicaPageOf(new URL(path, 'https://questbook.gtnh.app'));
+  assert.deepEqual([at('/lexica'), at('/lexica/wet/a%3Ab.name/2'), at('/lexica/wet?v=2.9.3'), at('/thaumonomicon/wet')], [[], ['wet', 'a:b.name', '2'], null, null]);
+});
+
 test('quests are found by short id, with the lines they are in', () => {
   const book = {
     quests: { 'AAA=': { id: 'AAA=', name: '§aFirst' }, BBB: { id: 'BBB', name: 'Second' } },
@@ -62,11 +100,29 @@ test('quests are found by short id, with the lines they are in', () => {
   assert.deepEqual(index.get('BBB'), { name: 'Second', lines: ['Tips'] });
 });
 
-test('nei.gtnh.app opens the questbook at NEI', () => {
-  const to = (u: string) => neiRedirect(new URL(u));
+test('nei.gtnh.app and the books\' hosts open the questbook at their page', () => {
+  const to = (u: string) => hostRedirect(new URL(u));
   assert.equal(to('https://nei.gtnh.app/'), 'https://questbook.gtnh.app/nei');
   assert.equal(to('https://nei.gtnh.app/?v=2.9.3'), 'https://questbook.gtnh.app/nei?v=2.9.3');
   assert.equal(to('https://dev.nei.gtnh.app/recipe/minecraft:stick@0'), 'https://dev.questbook.gtnh.app/recipe/minecraft:stick@0');
-  assert.equal(to('https://questbook.gtnh.app/'), null);
-  assert.equal(to('https://dev.questbook.gtnh.app/nei'), null);
+  assert.equal(to('https://nei.gtnh.app/old/page'), 'https://questbook.gtnh.app/nei/old/page');
+  assert.equal(to('https://lexica.gtnh.app/basics'), 'https://questbook.gtnh.app/lexica/basics');
+  for (const u of ['https://questbook.gtnh.app/', 'https://dev.questbook.gtnh.app/nei', 'https://data.gtnh.app/x', 'https://nh-quest-editor-dev.x.workers.dev/', 'http://localhost:5173/']) {
+    assert.equal(to(u), null, u);
+  }
+});
+
+test('multiblock tabs: pages from the structures, book pages lead to their controller\'s tab', async () => {
+  const { lexicaBlocks, structurePages, structurePreview, STRUCTURE_TABS } = await import('../worker/meta.ts');
+  const list = { structures: [{ id: 'gt:1000', item: 'gregtech:gt.blockmachines@1000' }, { id: 'sl:Terra', item: 'botania:terraplate' }, { id: 'sl:Other', item: 'botania:terraplate' }] };
+  const q = (s: string) => new URLSearchParams(s);
+  assert.equal(structurePages(q(`recipe=botania:terraplate@0&handler=${STRUCTURE_TABS[1]}`), list, null), 2);
+  assert.equal(structurePages(q(`recipe=botania:terraplate@0&handler=${STRUCTURE_TABS[0]}`), list, null), 0);
+  assert.equal(structurePages(q(`recipe=botania:terraplate@0&handler=${STRUCTURE_TABS[1]}&v=2.8`), list, null), 0);
+  assert.equal(structurePages(q(`usage=minecraft:lapis_block@0&handler=${STRUCTURE_TABS[1]}`), list, { 'minecraft:lapis_block': [1, 0] }), 1);
+  assert.equal(structurePreview(list, ['botania:livingrock@0', 'botania:terraplate@0'])?.toString(), q(`recipe=botania:terraplate@0&handler=${STRUCTURE_TABS[1]}`).toString());
+  assert.equal(structurePreview(list, ['minecraft:beacon@0']), null);
+  const all = { structures: { terrasteel: { 4: ['botania:terraplate@0'] } } };
+  assert.deepEqual(lexicaBlocks(all, ['basics', 'terrasteel', '4']), ['botania:terraplate@0']);
+  for (const args of [['basics', 'terrasteel'], ['basics', 'terrasteel', '3'], ['x', 'constructor', '4'], []]) assert.equal(lexicaBlocks(all, args), null);
 });

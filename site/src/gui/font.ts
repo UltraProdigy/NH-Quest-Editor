@@ -4,9 +4,11 @@
 // measures text with GTNHLib's FontRendering helpers. Both use the vanilla glyph data (ascii.png,
 // glyph_sizes.bin, unicode_page_XX.png) with the vanilla metrics, plus extra formatting:
 // "&" codes converted to "§" codes, §x RGB colours, §g gradients, §q rainbow, §z wave,
-// §v upside-down and §u shadow toggles.
+// §v upside-down and §u shadow toggles. GregTech's glyph widths and unicode pages go over the vanilla ones, as in game,
+// when the version ships them (gregtech:font/, from the export).
 
 import { resourceUrl, loadImage, tinted, image } from './assets.ts';
+import { hasGtFont } from '../version.ts';
 import type { Gfx } from './core.ts';
 import { animating } from './frame.ts';
 
@@ -41,10 +43,28 @@ let glyphWidth = new Uint8Array(65536);
 let asciiImg: HTMLImageElement | null = null;
 let ready = false;
 
+/** The unicode pages GregTech ships, as two hex digits. */
+let gtPages = new Set<string>();
+
+async function gtFont(): Promise<ArrayBuffer | null> {
+  if (!hasGtFont()) return null;
+  try {
+    const [pages, sizes] = await Promise.all([
+      fetch(resourceUrl('gregtech:font/pages.json')).then((r) => (r.ok ? (r.json() as Promise<string[]>) : null)),
+      fetch(resourceUrl('gregtech:font/glyph_sizes.bin')).then((r) => (r.ok ? r.arrayBuffer() : null)),
+    ]);
+    if (!pages || !sizes || sizes.byteLength < 65536) return null;
+    gtPages = new Set(pages);
+    return sizes;
+  } catch {
+    return null;
+  }
+}
+
 export async function loadFont() {
   const [img, sizes] = await Promise.all([
     loadImage(resourceUrl('minecraft:textures/font/ascii.png')),
-    fetch(resourceUrl('minecraft:font/glyph_sizes.bin')).then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(65536))),
+    gtFont().then((gt) => gt ?? fetch(resourceUrl('minecraft:font/glyph_sizes.bin')).then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(65536)))),
   ]);
   asciiImg = img;
   glyphWidth = new Uint8Array(sizes.byteLength >= 65536 ? sizes : new ArrayBuffer(65536));
@@ -75,6 +95,49 @@ export async function loadFont() {
 
 export const fontReady = () => ready;
 
+/**
+ * A character the bitmap font has no glyph for (newer than its pages: 鿫), from the browser's fonts in
+ * one colour, as tall as the unicode pages draw; null for private-use and other characters no font shows.
+ */
+const fallbacks = new Map<number, { canvas: HTMLCanvasElement; w: number } | null>();
+/** How a character no font has comes out (a box, or nothing), to tell one from a glyph. */
+let noGlyph: string | null = null;
+function render(code: number): { canvas: HTMLCanvasElement; pixels: Uint8ClampedArray } | null {
+  const canvas = document.createElement('canvas');
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  if (!g) return null;
+  const ch = String.fromCharCode(code);
+  g.font = '15px sans-serif';
+  canvas.width = Math.max(1, Math.min(16, Math.ceil(g.measureText(ch).width)));
+  canvas.height = 16;
+  g.font = '15px sans-serif';
+  g.fillStyle = '#fff';
+  g.fillText(ch, 0, 14);
+  // Hard edges, like the pages' pixels.
+  const img = g.getImageData(0, 0, canvas.width, 16);
+  for (let i = 3; i < img.data.length; i += 4) img.data[i] = img.data[i] >= 96 ? 255 : 0;
+  g.putImageData(img, 0, 0);
+  return { canvas, pixels: img.data };
+}
+const signature = (r: { canvas: HTMLCanvasElement; pixels: Uint8ClampedArray }) => `${r.canvas.width}:${r.pixels.filter((_, i) => i % 4 === 3).join('')}`;
+function fallbackGlyph(code: number) {
+  let f = fallbacks.get(code);
+  if (f !== undefined) return f;
+  f = null;
+  const shown = code > 0x20 && !(code >= 0x7f && code < 0xa0) && !(code >= 0xd800 && code < 0xf900) && !(code >= 0xfe00 && code < 0xfe10) && code < 0xfff0;
+  if (shown && typeof document !== 'undefined') {
+    // U+0378 is unassigned.
+    if (noGlyph === null) {
+      const none = render(0x378);
+      noGlyph = none ? signature(none) : '';
+    }
+    const r = render(code);
+    if (r && r.pixels.some((v, i) => i % 4 === 3 && v > 0) && signature(r) !== noGlyph) f = { canvas: r.canvas, w: r.canvas.width / 2 };
+  }
+  fallbacks.set(code, f);
+  return f;
+}
+
 /** Advance of a single character (Angelica getCharWidthFine). § returns -1. */
 export function charWidthFine(code: number): number {
   if (code === 0xa7) return -1;
@@ -82,7 +145,10 @@ export function charWidthFine(code: number): number {
   const i = asciiIndex.get(code);
   if (i !== undefined) return charWidth[i];
   const gw = glyphWidth[code] ?? 0;
-  if (!gw) return 0;
+  if (!gw) {
+    const f = ready ? fallbackGlyph(code) : null;
+    return f ? f.w + 1 : 0;
+  }
   const start = (gw >>> 4) & 15;
   const end = (gw & 15) + 1;
   return (end - start) / 2 + 1;
@@ -222,8 +288,10 @@ export function sizeStringToWidth(str: string, wrapWidth: number): number {
 
 // ---------------------------------------------------------------- drawing
 
-const unicodePage = (page: number) =>
-  image(resourceUrl(`minecraft:textures/font/unicode_page_${page.toString(16).padStart(2, '0')}.png`));
+function unicodePage(page: number) {
+  const hex = page.toString(16).padStart(2, '0');
+  return image(resourceUrl(gtPages.has(hex) ? `gregtech:font/unicode_page_${hex}.png` : `minecraft:textures/font/unicode_page_${hex}.png`));
+}
 
 const RAINBOW: number[] = [];
 for (let i = 0; i < 24; i++) {
@@ -280,9 +348,15 @@ function drawGlyph(
     dw = charWidth[i] - 1;
     sw = dw * k;
     sh = 8 * k;
+  } else if (!glyphWidth[code]) {
+    const f = fallbackGlyph(code);
+    if (!f) return;
+    img = f.canvas;
+    sw = f.canvas.width;
+    sh = 16;
+    dw = f.w;
   } else {
     const gw = glyphWidth[code];
-    if (!gw) return;
     img = unicodePage(code >> 8);
     if (!img) return;
     const k = (img as HTMLImageElement).naturalWidth / 256;
@@ -294,7 +368,7 @@ function drawGlyph(
     dw = (end - start) / 2;
   }
   if (dw <= 0) return;
-  const t = tinted(img, 0, 0, (img as HTMLImageElement).naturalWidth, (img as HTMLImageElement).naturalHeight, rgb);
+  const t = img instanceof HTMLCanvasElement ? tinted(img, 0, 0, img.width, img.height, rgb) : tinted(img, 0, 0, (img as HTMLImageElement).naturalWidth, (img as HTMLImageElement).naturalHeight, rgb);
   const g = gfx.g;
   const s = gfx.s;
   const x0 = Math.round(gfx.ox + x * s);

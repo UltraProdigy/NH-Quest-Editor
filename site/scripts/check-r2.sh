@@ -48,6 +48,7 @@ object=${2:-$(curl -sSf "$manifest" | node -e '
   });')}
 case $object in
   *.png) type=image/png ;;
+  *.webp) type=image/webp ;;
   *.json|*.mcmeta) type=application/json ;;
   *.txt|*.lang) type='text/plain; charset=utf-8' ;;
   *) type=application/octet-stream ;;

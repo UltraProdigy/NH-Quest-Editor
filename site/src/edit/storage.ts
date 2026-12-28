@@ -39,6 +39,13 @@ async function run(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBReques
   }
 }
 
+/** The same store under other keys (the books' work). */
+export const idbStore = {
+  get: (key: string) => run('readonly', (s) => s.get(key)),
+  put: async (key: string, value: unknown) => void (await run('readwrite', (s) => s.put(value, key))),
+  delete: async (key: string) => void (await run('readwrite', (s) => s.delete(key))),
+};
+
 export async function loadWork(): Promise<SavedWork | null> {
   try {
     return ((await run('readonly', (s) => s.get(KEY))) as SavedWork | undefined) ?? null;

@@ -150,6 +150,61 @@ test('packed icons are pixel for pixel the same, wherever they are written', asy
   }
 });
 
+test('icon files with the same bytes are packed once, and each item still draws its own picture', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pack-'));
+  try {
+    const still = await png(32, 32, 1), moving = await png(32, 96, 2), other = await png(32, 64, 3), big = await png(256, 256, 4, true);
+    const short = await png(32, 64, 5);
+    const write = (from: string, files: Record<string, Buffer>) => {
+      mkdirSync(from);
+      for (const [n, b] of Object.entries(files)) writeFileSync(join(from, n), b);
+    };
+    const from = join(dir, 'in');
+    write(from, {
+      'still-b.png': still, 'still-a.PNG': still, 'moving.png': moving, 'lit.png': moving, 'other.png': other,
+      'big-1.png': big, 'big-2.png': big, 'short-1.png': short, 'short-2.png': short,
+    });
+    type Info = { i?: string; x?: number; y?: number; s?: number; f?: number; l?: number; t?: number[]; g?: number };
+    const items: Record<string, Info> = {
+      'a@0': { i: 'still-b.png' }, 'b@0': { i: 'still-a.PNG', g: 1 },
+      'c@0': { i: 'moving.png', f: 3, t: [2, 2, 2] }, 'd@0': { i: 'lit.png', f: 2, l: 1, t: [5, 1] }, // the same three layers, used differently
+      'e@0': { i: 'other.png', f: 2, t: [1, 1] },
+      'f@0': { i: 'big-1.png' }, 'g@0': { i: 'big-2.png', g: 1 },
+      'h@0': { i: 'short-1.png' }, 'i@0': { i: 'short-2.png', f: 3, t: [1, 1, 1] }, // only the second asks for more than is drawn
+      'j@0': { i: 'gone.png' },
+    };
+    const was = structuredClone(items);
+    const p = await packIcons({ items }, null, from, join(dir, 'out'));
+    assert.equal(p.icons, 5);
+    assert.equal(p.sheets, 1);
+    assert.equal(p.alone, 2);
+    assert.deepEqual(p.warnings, ["short-1.png: 32x64 can't hold its 3 layers, kept on its own"]);
+    assert.equal(readdirSync(join(dir, 'out')).length, 3);
+    const place = ({ i, x, y, s }: Info) => ({ i, x, y, s });
+    for (const [a, b] of ['ab', 'cd', 'fg', 'hi']) assert.deepEqual(place(items[`${a}@0`]), place(items[`${b}@0`]), a + b);
+    assert.notDeepEqual(place(items['a@0']), place(items['c@0']));
+    assert.equal(items['j@0'].i, undefined);
+    for (const [k, info] of Object.entries(items)) {
+      for (const m of ['f', 'l', 't', 'g'] as const) assert.deepEqual(info[m], was[k][m], k);
+      if (!info.i) continue;
+      const src = await sharp(join(from, was[k].i!)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      const { width: w, height: h } = src.info;
+      assert.equal(info.s ?? w, w, k);
+      assert.ok((await region(join(dir, 'out', info.i), info.x ?? 0, info.y ?? 0, w, h)).equals(src.data), k);
+    }
+    // Other names for the same pictures give the same files and places.
+    const from2 = join(dir, 'in2');
+    write(from2, { 'z.png': still, 'y.png': moving, 'x.png': other, 'w.png': big, 'v.png': short });
+    const names: Record<string, string> = { a: 'z', b: 'z', c: 'y', d: 'y', e: 'x', f: 'w', g: 'w', h: 'v', i: 'v' };
+    const renamed = Object.fromEntries(Object.entries(was).map(([k, info]) => [k, { ...info, i: `${names[k[0]] ?? 'gone'}.png` }]));
+    await packIcons({ items: renamed }, null, from2, join(dir, 'out2'));
+    assert.deepEqual(renamed, items);
+    assert.deepEqual(readdirSync(join(dir, 'out2')).sort(), readdirSync(join(dir, 'out')).sort());
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('odd icons stay their own file with a warning instead of failing or drawing a neighbour', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pack-'));
   try {

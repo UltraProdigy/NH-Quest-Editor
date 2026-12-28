@@ -162,6 +162,8 @@ export class PanelTextField extends BasePanel {
   wrap = false;
   /** Draw the box behind the text. */
   background = true;
+  /** Colours of the text and the watermark other than the theme's. */
+  colors: { text: number; watermark: number } | null = null;
   displayFormatter: (s: string) => DisplayText = identityDisplay;
   /** Moves with the vertical scroll position in wrapped mode (0..1). */
   scrollDriver: { value: number; write(v: number): void; read(): number } | null = null;
@@ -449,9 +451,9 @@ export class PanelTextField extends BasePanel {
     const hl = col('text_highlight').argb();
     const a = displayIndex(d, this.selectionStart), b = displayIndex(d, this.selectionEnd);
     if (!d.text) {
-      if (!this.focused) drawString(gfx, this.watermark, r.x() + 4, r.y() + 4, col('text_watermark').argb(), false);
+      if (!this.focused) drawString(gfx, this.watermark, r.x() + 4, r.y() + 4, this.colors?.watermark ?? col('text_watermark').argb(), false);
     } else if (!this.wrap) {
-      drawString(gfx, d.text, ox, oy, col('text_aux_0').argb(), false);
+      drawString(gfx, d.text, ox, oy, this.colors?.text ?? col('text_aux_0').argb(), false);
       if (a !== b && this.focused) {
         const x1 = stringWidth(d.text.slice(0, a)), x2 = stringWidth(d.text.slice(0, b));
         highlight(gfx, ox + x1, oy, x2 - x1, FONT_HEIGHT, hl);
@@ -465,7 +467,7 @@ export class PanelTextField extends BasePanel {
       for (let i = 0; i < Math.min(shownLines.length, plain.length); i++) {
         const line = plain[i];
         if (i >= first && i <= last) {
-          drawString(gfx, shownLines[i], ox, oy + i * FONT_HEIGHT, col('text_aux_0').argb(), false);
+          drawString(gfx, shownLines[i], ox, oy + i * FONT_HEIGHT, this.colors?.text ?? col('text_aux_0').argb(), false);
           const i1 = Math.max(idx, a) - idx, i2 = Math.min(idx + line.length, b) - idx;
           if (this.focused && i1 < i2 && i1 >= 0 && i2 <= line.length) {
             const x1 = stringWidth(fmt + line.slice(0, i1)), x2 = stringWidth(fmt + line.slice(0, i2));

@@ -142,7 +142,8 @@ export interface ItemInfo {
 export interface ItemIndex {
   format: 1;
   generatedAt: string;
-  source: { dailyTag: string };
+  /** stages: which game-data publish each export stage came from, when not all from the full export. */
+  source: { dailyTag: string; stages?: Record<string, { release: string; from: 'full' | 'partial'; build: string; published: string }> };
   /** Keyed by "registryId@meta" for items and "fluid:name" for fluids. */
   items: Record<string, ItemInfo>;
 }

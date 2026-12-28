@@ -1,8 +1,10 @@
 // The site's Worker. Files (dist/) are served by Cloudflare without running this; it gets the rest:
-// - nei.gtnh.app, which sends people to the questbook's NEI item list (or the same page there);
-// - the site's pages (/quest/<id>, /compare, ...), which are all index.html;
+// - nei.gtnh.app and the books' hosts (src/routes.ts HOSTS), which send people to the same page under the questbook's;
+// - the site's pages (/quest/<id>, /compare, ...; src/routes.ts), which are all index.html;
 // - recipe and quest pages (/recipe/<item>/<handler>/<page>, /usage/..., /quest/<id>) get it with
 //   Open Graph tags: the name, the NEI tab or quest line, and a picture of the window;
+// - guide pages (/guide/...) get tags too, but only for link-preview apps, with a picture of the page's own;
+//   the Thaumonomicon's (/thaumonomicon/...) and the Lexica Botania's (/lexica/...) likewise, without a picture;
 // - /preview.png?<same query> opens that page in a headless browser (Browser Rendering), takes a
 //   screenshot of the window once it has drawn (src/preview.ts) and keeps it in R2 (previews.ts).
 //   Only link-preview apps start a render, and only while the month's render budget lasts.
@@ -10,13 +12,16 @@
 
 import puppeteer from '@cloudflare/puppeteer';
 import {
-  previewParams, neiRedirect, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, SITE_PAGES,
-  tabIndex, tabAllows, type QuestIndex, type TabIndex,
+  keepNoMiss, previewParams, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, tabIndex, tabAllows, guidePageOf, GUIDE_DIR,
+  thaumPageOf, thaumTags, THAUM_DIR, lexicaPageOf, lexicaTags, LEXICA_DIR, lexicaBlocks, STRUCTURE_TABS, structurePages, structurePreview,
+  type QuestIndex, type TabIndex, type GuidePreviews, type ThaumPreviews, type LexicaPreviews, type StructureList,
 } from './meta.ts';
 import {
-  isLinkPreviewer, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
+  isLinkPreviewer, previewsIn, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
   type Bucket, type Picture,
 } from './previews.ts';
+import { hostRedirect, matchPath, recipeOfPage, ROUTES, type RouteTable } from '../src/routes.ts';
+import { isDevHost } from '../src/devHost.ts';
 import { isManifest, remoteUrl, savedPath, type VersionManifest } from '../src/lib/versionData.ts';
 import type { NeiIndexShard, NeiHandlers } from '../src/nei/model.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
@@ -27,13 +32,18 @@ interface Env {
   DATA: R2Bucket;
   PREVIEW_CAP_RENDERS?: string;
   PREVIEW_CAP_HOURS?: string;
+  /** The bucket folder for the pictures and render count; the dev site has its own. */
+  PREVIEW_ROOT?: string;
+  /** Set on the dev site, to keep search engines off it. */
+  NOINDEX?: string;
 }
 
-const bucket = (env: Env) => env.DATA as unknown as Bucket;
+const bucket = (env: Env) => previewsIn(env.DATA as unknown as Bucket, env.PREVIEW_ROOT);
 
 /**
- * The size the site is opened at, at GUI scale 2: 480x440 GUI pixels for recipes (the tallest
- * recipe window); a 16:9 screen for quests, whose window fills it.
+ * The size the site is opened at, at GUI scale 2: 480x440 GUI pixels for recipes, room for the
+ * tallest recipe window (the picture is cut to the window, sized to its page: src/previewSize.ts);
+ * a 16:9 screen for quests, whose window fills it.
  */
 const VIEWPORT = { recipe: { width: 960, height: 880 }, quest: { width: 1280, height: 720 } };
 /** How long a link-preview app's page request waits for a new picture. */
@@ -41,18 +51,44 @@ const CRAWLER_WAIT_MS = 8000;
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const url = new URL(request.url);
-    const nei = neiRedirect(url);
-    if (nei) return Response.redirect(nei, 302);
-    if (request.method === 'GET' || request.method === 'HEAD') {
-      if (url.pathname === '/preview.png') return previewImage(request, url, env, ctx);
-      const p = previewParams(url);
-      if (p) return previewPage(request, url, p, env, ctx);
-      if (SITE_PAGES.has(url.pathname.split('/')[1])) return env.ASSETS.fetch(new URL('/', url.origin));
-    }
-    return env.ASSETS.fetch(request);
+    const res = keepNoMiss(await respond(request, env, ctx));
+    if (!env.NOINDEX) return res;
+    const out = new Response(res.body, res);
+    out.headers.set('x-robots-tag', 'noindex');
+    return out;
   },
 } satisfies ExportedHandler<Env>;
+
+async function respond(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url);
+  // Pictures already posted keep loading where they were made.
+  const moved = url.pathname === '/preview.png' ? null : hostRedirect(url);
+  if (moved) {
+    // Browsers keep a 301 for a day only, so it can still be changed; dev's are never kept.
+    const dev = isDevHost(url.hostname);
+    return new Response(null, { status: dev ? 302 : 301, headers: { location: moved, ...(dev ? {} : { 'cache-control': 'max-age=86400' }) } });
+  }
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    if (url.pathname === '/preview.png') return previewImage(request, url, env, ctx);
+    const p = previewParams(url);
+    if (p) return previewPage(request, url, p, env, ctx);
+    const previewer = isLinkPreviewer(request.headers.get('user-agent'));
+    const guide = previewer ? guidePageOf(url) : null;
+    if (guide) return guidePreview(request, url, guide, env);
+    const thaum = previewer ? thaumPageOf(url) : null;
+    if (thaum) return bookPreview(request, url, env, 'thaumonomicon', thaums, THAUM_DIR, (all) => thaumTags(all, thaum));
+    const lexica = previewer ? lexicaPageOf(url) : null;
+    if (lexica) {
+      return bookPreview(request, url, env, 'lexica', lexicas, LEXICA_DIR, (all) => lexicaTags(all, lexica), ctx, async (all) => {
+        const blocks = lexicaBlocks(all, lexica);
+        return blocks && structurePreview(await structuresOf(env, url, new URLSearchParams()), blocks);
+      });
+    }
+    const at = matchPath(url.pathname);
+    if (at?.page && (!(ROUTES as RouteTable)[at.page].dev || isDevHost(url.hostname))) return env.ASSETS.fetch(new URL('/', url.origin));
+  }
+  return env.ASSETS.fetch(request);
+}
 
 type VersionList = { versions: { id: string; label: string; manifest?: string }[] };
 
@@ -136,6 +172,75 @@ const tabsOf = (env: Env, url: URL, p: URLSearchParams) =>
     return h ? tabIndex(h) : null;
   });
 
+const guides: VersionCache<GuidePreviews> = new Map();
+
+/** A guide page with tags, from the site's own files alone: no render, nothing from R2. */
+async function guidePreview(request: Request, url: URL, id: string, env: Env): Promise<Response> {
+  const page = await env.ASSETS.fetch(new URL('/', url.origin));
+  const none = new URLSearchParams();
+  const all = await perVersion(guides, none, () => assetJson<GuidePreviews>(env, url, `${GUIDE_DIR}previews.json`));
+  if (!page.ok || !all || !Object.hasOwn(all, id)) return page;
+  const [title, description, picture, width = 0] = all[id];
+  return tagged(request, page, {
+    site: siteName('guide', await versionLabel(env, url, none)),
+    title: title || 'GuideNH',
+    description,
+    image: picture && new URL(`/${GUIDE_DIR}${picture}`, url.origin).href,
+    small: width < 300,
+    url: url.href,
+  });
+}
+
+const thaums: VersionCache<ThaumPreviews> = new Map();
+const lexicas: VersionCache<LexicaPreviews> = new Map();
+
+/**
+ * A Thaumonomicon or Lexica Botania page with tags; the page as it is when the book's file is missing or broken. A page
+ * with a structure in NEI gets the picture of its multiblock tab.
+ */
+async function bookPreview<T>(
+  request: Request, url: URL, env: Env, book: 'thaumonomicon' | 'lexica', cache: VersionCache<T>, dir: string, tagsOf: (all: T | null) => { title: string; description: string } | null,
+  ctx?: ExecutionContext, pictureOf?: (all: T | null) => Promise<URLSearchParams | null>,
+): Promise<Response> {
+  const page = await env.ASSETS.fetch(new URL('/', url.origin));
+  const none = new URLSearchParams();
+  const all = page.ok ? await perVersion(cache, none, () => assetJson<T>(env, url, `${dir}previews.json`)) : null;
+  const tags = page.ok ? tagsOf(all) : null;
+  if (!tags) return page;
+  const q = ctx && pictureOf ? await pictureOf(all).catch(() => null) : null;
+  const image = q && (await pictureFor(q, env, url, ctx!)) ? `${url.origin}/preview.png?${q}` : undefined;
+  return tagged(request, page, { site: siteName(book, await versionLabel(env, url, none)), ...tags, image, url: url.href });
+}
+
+/** Whether a link-preview app gets a picture for these parameters: stored, or taken now (waiting a little for it). */
+async function pictureFor(p: URLSearchParams, env: Env, url: URL, ctx: ExecutionContext): Promise<boolean> {
+  if (!(await exists(env, url, p))) return false;
+  if (await storedPicture(bucket(env), p, new Date()).catch(() => null)) return true;
+  const rendering = storedOrRender(p, env, url.origin);
+  ctx.waitUntil(rendering);
+  const result = await Promise.race([rendering, new Promise<'wait'>((r) => setTimeout(() => r('wait'), CRAWLER_WAIT_MS))]);
+  return result !== null;
+}
+
+const structureLists: VersionCache<StructureList> = new Map();
+const structuresOf = (env: Env, url: URL, p: URLSearchParams) =>
+  p.has('v') ? Promise.resolve(null) : perVersion(structureLists, p, (dir) => assetJson<StructureList>(env, url, `${dir}structures/index.json`));
+const structureUses: VersionCache<Record<string, number[]>> = new Map();
+const structureUsesOf = (env: Env, url: URL, p: URLSearchParams) =>
+  perVersion(structureUses, p, async (dir) => {
+    const uses = (await structuresOf(env, url, p))?.uses;
+    return uses ? assetJson<Record<string, number[]>>(env, url, `${dir}structures/${uses}`) : null;
+  });
+
+async function tagged(request: Request, page: Response, tags: Parameters<typeof withPreviewTags>[1]): Promise<Response> {
+  const html = withPreviewTags(await page.text(), tags);
+  const headers = new Headers(page.headers);
+  headers.delete('content-length');
+  headers.delete('etag');
+  headers.set('cache-control', 'public, max-age=600');
+  return new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
+}
+
 /**
  * Whether the data knows the quest, or the item and its tab and page, so made-up addresses never
  * start a browser or read R2. Reads only the site's own files (free).
@@ -143,6 +248,10 @@ const tabsOf = (env: Env, url: URL, p: URLSearchParams) =>
 async function exists(env: Env, url: URL, p: URLSearchParams): Promise<boolean> {
   const mode = modeOf(p);
   if (mode === 'quest') return !!(await questsOf(env, url, p))?.has(p.get('quest')!);
+  if (STRUCTURE_TABS.includes(p.get('handler') ?? '')) {
+    const n = structurePages(p, await structuresOf(env, url, p), mode === 'usage' ? await structureUsesOf(env, url, p) : null);
+    return Number(p.get('page') ?? '1') <= n;
+  }
   const shard = await assetJson<NeiIndexShard>(env, url, shardPath(p));
   if (!shard?.[p.get(mode)!]) return false;
   return tabAllows(p, p.has('handler') ? await tabsOf(env, url, p) : null, async () => (await questsOf(env, url, p))?.size ?? 0);
@@ -186,22 +295,18 @@ async function previewPage(request: Request, url: URL, p: URLSearchParams, env: 
     // The item's name, and under it the tab shown. The address names the tab only when it isn't
     // the first one, so the picture's page says which it drew.
     let tab = header('label');
-    if (!tab && p.has('handler')) tab = (await tabsOf(env, url, p))?.get(p.get('handler')!)?.name ?? '';
+    if (!tab && p.has('handler')) tab = STRUCTURE_TABS.includes(p.get('handler')!) ? 'Multiblock Structure' : (await tabsOf(env, url, p))?.get(p.get('handler')!)?.name ?? '';
     title = header('title') || (mode === 'recipe' ? 'Recipes' : 'Uses');
-    description = [tab, p.get('page') && `Page ${p.get('page')}`].filter(Boolean).join(', ');
+    const pg = p.get('page');
+    description = [tab, pg && recipeOfPage(pg) === undefined && `Page ${pg}`].filter(Boolean).join(', ');
   }
-  const html = withPreviewTags(await page.text(), {
+  return tagged(request, page, {
     site: siteName(mode, await versionLabel(env, url, p)),
     title,
     description,
     image: hasImage ? image.href : undefined,
     url: url.href,
   });
-  const headers = new Headers(page.headers);
-  headers.delete('content-length');
-  headers.delete('etag');
-  headers.set('cache-control', 'public, max-age=600');
-  return new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
 }
 
 async function previewImage(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
