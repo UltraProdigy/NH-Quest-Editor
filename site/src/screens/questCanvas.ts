@@ -9,7 +9,7 @@ import { currentVariant } from '../gui/items.ts';
 import { tr } from '../gui/lang.ts';
 import { quest as getQuest, prop, questState, type QuestState } from '../store.ts';
 import type { Quest, QuestLine } from '../lib/model.ts';
-import { isUnassigned, fitGrid } from '../lib/unassigned.ts';
+import { isUnlisted, fitGrid } from '../lib/unlisted.ts';
 import { forceMonochrome } from '../gui/text.ts';
 import { stripFormatting } from '../gui/font.ts';
 import { reviewHooks, type Mark, type Ghost } from '../review/hooks.ts';
@@ -185,7 +185,7 @@ export class CanvasQuestLine extends CanvasScrolling {
   setQuestLine(l: QuestLine | null) {
     // Upright, the quests in no line are gridded to the view, which their usual grid leaves small.
     const w = this.transform.w(), h = this.transform.h();
-    if (l && isUnassigned(l.id) && h > w) l = fitGrid(l, w, h, this.zoomToFitMargin);
+    if (l && isUnlisted(l.id) && h > w) l = fitGrid(l, w, h, this.zoomToFitMargin);
     this.reset();
     this.userMoved = false;
     this.buttons = [];
