@@ -21,15 +21,15 @@ export const STAGE_ASSETS: Record<string, string[]> = {
   // The books stage's other books, with a marker each: any can be missing, or from another run.
   'books.thaum': ['books.thaum.tar.gz'],
   'books.lexica': ['books.lexica.tar.gz'],
-  // StructureLib shapes, latest only; laid out for the build, nothing reads them yet.
+  // StructureLib shapes, latest only.
   structures: ['structures.tar.gz'],
   // Names per language: the files are those its marker lists (LANG_FILE), each language on its own.
   lang: [],
 };
 /** lang.<locale>.json.gz and lang.<locale>.books.tar.gz. */
 export const LANG_FILE = /^lang\.([a-z]{2}_[A-Z]{2})\.(json|books\.tar)\.gz$/;
-/** Stages dev takes from dev-game-data even when production's are newer, as only dev's exporter names the aspects. Empty this at the port to master. */
-const DEV_KEEPS = ['data', 'items'];
+/** Stages dev takes from dev-game-data even when production's are newer. */
+const DEV_KEEPS: string[] = [];
 /** The release with a saved version's export, or with the newest daily's. */
 export const releaseName = (version = '') => (version ? `game-data-${version}` : 'game-data');
 /** Where a run publishes: production's own release only from master. */

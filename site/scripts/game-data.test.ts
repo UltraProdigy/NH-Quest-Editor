@@ -228,7 +228,7 @@ test('quest manifests: the newer run wins for a key both have', () => {
 const NEWER = 'daily-2026-12-19+901';
 const prodOf = (assets: Asset[], fullTag = DAILY, markers = {}): Published => ({ release: 'game-data', assets, fullTag, markers });
 const devOf = (assets: Asset[], markers = {}, fullTag = ''): Published => ({ release: 'dev-game-data', assets, fullTag, markers });
-/** A saved version's, which doesn't keep dev's data and items. */
+/** A saved version's. */
 const savedOf = (p: Published): Published => ({ ...p, release: 'dev-game-data-2.9.3' });
 const where = (sel: ReturnType<typeof selectWithDev>) =>
   Object.fromEntries(Object.entries(sel!.stages).map(([k, v]) => [k, `${v.release ?? 'prod'} ${v.from}`]));
@@ -262,18 +262,16 @@ test('dev: a newer stage alone in the dev release is used, the rest stays produc
   assert.equal(where(selectWithDev(prodOf(full(0)), devOf(partial('data', 30), { data: bare }))).data, 'prod full');
 });
 
-test('dev: the newest daily\'s data and items stay dev\'s when production\'s are newer, while they are whole', () => {
+test('dev: no stage stays dev\'s when production\'s is newer', () => {
   const assets = [...partial('data', 0), ...partial('items', 5), ...partial('quests', 5)];
   const old = 'daily-2026-12-17+890';
   const m = { data: marker(['data'], old), items: marker(['items'], old), quests: marker(['quests'], old) };
   const prod = prodOf(full(60));
+  const all = { data: 'prod full', items: 'prod full', quests: 'prod full' };
   const sel = selectWithDev(prod, devOf(assets, m))!;
-  assert.deepEqual(where(sel), { data: 'dev-game-data partial', items: 'dev-game-data partial', quests: 'prod full' });
-  assert.equal(sel.tag, old);
-  assert.deepEqual(where(selectWithDev(prod, savedOf(devOf(assets, m)))), { data: 'prod full', items: 'prod full', quests: 'prod full' });
-  // Missing a file, or with a marker that can't be read.
-  assert.equal(where(selectWithDev(prod, devOf(assets.filter((a) => a.name !== STAGE_ASSETS.data[0]), m))).data, 'prod full');
-  assert.equal(where(selectWithDev(prod, devOf(assets, { ...m, items: null }))).items, 'prod full');
+  assert.deepEqual(where(sel), all);
+  assert.equal(sel.mixed, false);
+  assert.deepEqual(where(selectWithDev(prod, devOf(assets, { data: marker(['data']), items: marker(['items']), quests: marker(['quests']) }))), all);
 });
 
 test('dev: the newest of both releases\' full and partial publishes wins, stage by stage', () => {
