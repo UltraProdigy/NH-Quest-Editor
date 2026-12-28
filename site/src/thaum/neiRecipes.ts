@@ -67,6 +67,7 @@ export function retryRecipes() {
 
 const ASPECT = 'aspectrecipeindex:aspect@0#';
 const tagOf = new Map<string, string>();
+const keyOf = new Map<string, string>();
 let aspectsReady = false;
 
 /** NEI's tabs hold aspects as items that only have a hash of {Aspect:"tag"}: works out which is which. */
@@ -75,7 +76,9 @@ export async function loadAspects(book: Book) {
   try {
     await Promise.all([...book.aspects.keys()].map(async (tag) => {
       const hash = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(`{Aspect:"${tag}"}`));
-      tagOf.set([...new Uint8Array(hash).slice(0, 4)].map((b) => b.toString(16).padStart(2, '0')).join(''), tag);
+      const short = [...new Uint8Array(hash).slice(0, 4)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      tagOf.set(short, tag);
+      keyOf.set(tag, ASPECT + short);
     }));
   } catch (e) {
     // Only https has crypto.subtle.
@@ -90,3 +93,6 @@ export function aspectTag(key: string): string | undefined {
   const hash = key.slice(ASPECT.length);
   return tagOf.get(hash) ?? `Unknown aspect ${hash}`;
 }
+
+/** NEI's item for an aspect, once loadAspects has worked them out. */
+export const aspectItem = (tag: string): string | undefined => keyOf.get(tag);

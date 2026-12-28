@@ -4,9 +4,9 @@
 // The addons' texts are there when the export has them, with the notice of whose they are (NOTICE.txt); a text that is
 // Thaumcraft's or can't be shown is only marked with whose it is, and the texts' keys never are there. Nor is the book's
 // art: an icon that is a book picture becomes a mark the reader draws. Our own descriptions go in thaum-words.json
-// (research key -> text).
+// (research key -> text), our own summaries of the pages that can't be shown in thaum-summaries.json (thaum-summaries.ts).
 // With --edit (dev builds), edit.json says where each shown text and name is written upstream.
-// Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--quests <questbook.json>] [--edit] [--summary]
+// Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--summaries <file>] [--quests <questbook.json>] [--edit] [--summary]
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -20,6 +20,7 @@ import type { LangTexts, ThaumEdit } from '../src/edit/editData.ts';
 import { KEPT_OUT, stepsOf } from '../src/thaum/editing.ts';
 import { NeiRecipes, wanted, type BookRecipe } from './thaum-match.ts';
 import { questResearch } from './thaum-quests.ts';
+import { readSummaries, type Summaries } from './thaum-summaries.ts';
 
 export const FORMAT = 'nh-quest-editor.thaumonomicon.v1';
 
@@ -77,6 +78,9 @@ export interface Stats {
   /** Text pages and subtitles that are there, and those that are withheld. */
   told: number;
   untold: number;
+  /** Pages shown as our summary, and as the pack's own text. */
+  summed: number;
+  packed: string[];
   chunks: number;
   /** Per recipe type: how many there are, how many are NEI recipes, and why the others aren't. */
   recipes: Record<string, { all: number; matched: number; why: Record<string, string[]> }>;
@@ -99,7 +103,10 @@ function neiRecipes(dir: string, book: ThaumJson): NeiRecipes {
   return new NeiRecipes(items, tabs, book.ores, book.aspects.map((a) => a.tag));
 }
 
-export function buildThaum(src: string, out: string, neiDir: string, words: Record<string, string> = {}, questbook?: string, edit = false): Stats {
+/** The core mod's id: the pack's own texts are credited to it. */
+export const PACK = 'dreamcraft';
+
+export function buildThaum(src: string, out: string, neiDir: string, words: Record<string, string> = {}, questbook?: string, edit = false, summaries: Summaries = { pages: {}, pack: {} }): Stats {
   const book = JSON.parse(readFileSync(join(src, 'thaum.json'), 'utf8')) as ThaumJson;
   if (book.format !== 'nh-quest-editor.books.thaum.v1') throw new Error(`unknown Thaumonomicon format ${book.format}`);
   if (typeof book.pageText !== 'boolean') throw new Error('the export doesn\'t say whether it has page text');
@@ -113,7 +120,7 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'pages'), { recursive: true });
   const stats: Stats = {
-    tabs: book.tabs.length, research: book.research.length, pages: 0, told: 0, untold: 0, chunks: 0, recipes: {}, neiRecipes: 0, unregistered: { inNei: [], replaced: [], hidden: [] }, quests: null, warnings: [], files: {},
+    tabs: book.tabs.length, research: book.research.length, pages: 0, told: 0, untold: 0, summed: 0, packed: [], chunks: 0, recipes: {}, neiRecipes: 0, unregistered: { inNei: [], replaced: [], hidden: [] }, quests: null, warnings: [], files: {},
     edit: { texts: {}, code: {}, names: {} },
   };
   const write = (name: string, data: unknown) => {
@@ -170,14 +177,19 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   };
   /** A page's recipes without the hidden ones, each once. */
   const real = (list: unknown[]) => [...new Map(list.filter((r) => r !== null).map((r) => [JSON.stringify(r), r])).values()];
+  const packOf = (key: string, page: number) => (Object.hasOwn(book.sources ?? {}, PACK) ? summaries.pack[key]?.[page] : undefined);
   const pageOf = (p: Page, key: string, page: number): Out => {
     switch (p.t) {
       case 'text': {
         const text = textOf(p);
         // An empty page in the game.
         if (hasText && !p.text && !p.withheld) return { t: 'blank' };
-        stats[text ? 'told' : 'untold']++;
-        return filled({ t: 'text', needs: p.needs, text, out: text ? undefined : p.withheld });
+        const pack = p.withheld ? packOf(key, page) : undefined;
+        if (pack) stats.packed.push(`${key}#${page}`);
+        stats[text || pack ? 'told' : 'untold']++;
+        const sum = p.withheld && !pack ? summaries.pages[key]?.[page] : undefined;
+        if (sum) stats.summed++;
+        return filled({ t: 'text', needs: p.needs, text: text ?? pack, out: text || pack ? undefined : p.withheld, sum });
       }
       case 'arcane': case 'crucible': case 'infusion': case 'crafting':
         return { t: p.t, recipes: real((p.recipes ?? []).map((r) => recipeOf(r, key, page))) };
@@ -202,6 +214,15 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
     if (Object.keys(body).length) bodies.push({ key: r.key, guide: book.tabs[r.tab].key, body, bytes: JSON.stringify(body).length });
   }
   for (const key of Object.keys(words)) if (!byKey.has(key)) stats.warnings.push(`our own words name an unknown research: ${key}`);
+  // A summary is only for a page whose text is withheld: the game's pages may have moved.
+  for (const [what, list] of [['summary', summaries.pages], ['pack text', summaries.pack]] as const) {
+    for (const [key, pages] of Object.entries(list)) {
+      for (const n of Object.keys(pages)) {
+        const p = byKey.get(key)?.pages?.[Number(n) - 1];
+        if (!p || p.t !== 'text' || !p.withheld) stats.warnings.push(`a ${what} for ${key}#${n}, which isn't a page left out`);
+      }
+    }
+  }
 
   const chunks: string[] = [];
   const chunkOf = new Map<string, number>();
@@ -231,7 +252,10 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
     return at;
   };
   /** The mods whose texts an entry shows. */
-  const told = (r: Research) => [...new Set([r.about, ...(r.pages ?? []).filter((p) => p.t === 'text')].flatMap((t) => (textOf(t) ? [t!.by!] : [])))].sort();
+  const told = (r: Research) => [...new Set([
+    ...[r.about, ...(r.pages ?? []).filter((p) => p.t === 'text')].flatMap((t) => (textOf(t) ? [t!.by!] : [])),
+    ...(r.pages ?? []).flatMap((p, i) => (p.t === 'text' && p.withheld && packOf(r.key, i + 1) ? [PACK] : [])),
+  ])].sort();
   const by = new Map(sorted.map((r) => [r.key, told(originOf(r))]));
   const sources = Object.fromEntries([...new Set([...by.values()].flat())].sort().map((id) => {
     const { name, author, license, licenseUrl, url } = book.sources![id];
@@ -317,7 +341,7 @@ export function report(s: Stats): string {
   return [
     `**Thaumonomicon**: ${s.tabs} tabs, ${s.research} entries, ${s.pages} pages in ${s.chunks} chunks; ${sizes.length} files, ${kb(total)} ` +
       `(${sizes.filter(([n]) => !n.startsWith('pages/')).map(([n, b]) => `${n} ${kb(b)}`).join(', ')}, largest chunk ${kb(Math.max(0, ...sizes.filter(([n]) => n.startsWith('pages/')).map(([, b]) => b)))}).`,
-    `- ${s.told} text pages and subtitles, ${s.untold} more only marked`,
+    `- ${s.told} text pages and subtitles, ${s.untold} more only marked: ${s.summed} of those with our own summary; ${s.packed.length} shown as the pack's own text`,
     ...(s.files['edit.json'] ? [`- edit.json ${kb(s.files['edit.json'])}: ${sum(s.edit.texts)} texts and ${sum(s.edit.names)} names in lang files, ${sum(s.edit.code)} texts made in code`] : []),
     `Its recipes among NEI's ${s.neiRecipes}:`,
     ...Object.entries(s.recipes).map(([type, r]) => `- ${type}: ${r.matched} of ${r.all} matched` +
@@ -333,11 +357,12 @@ function main(argv: string[]) {
   const summary = argv.includes('--summary');
   const option = (name: string) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const wordsFile = option('--words') ?? fileURLToPath(new URL('../thaum-words.json', import.meta.url));
+  const sumsFile = option('--summaries') ?? fileURLToPath(new URL('../thaum-summaries.json', import.meta.url));
   const questbook = option('--quests');
   const edit = argv.includes('--edit');
-  const [src, out, nei] = argv.filter((a, i) => !a.startsWith('--') && !/^--(words|quests)$/.test(argv[i - 1] ?? ''));
+  const [src, out, nei] = argv.filter((a, i) => !a.startsWith('--') && !/^--(words|summaries|quests)$/.test(argv[i - 1] ?? ''));
   if (!src || !out || !nei) {
-    console.error('Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--quests <questbook.json>] [--edit] [--summary]');
+    console.error('Usage: node scripts/build-thaum.ts <books/thaum dir> <out dir> <nei dir> [--words <file>] [--summaries <file>] [--quests <questbook.json>] [--edit] [--summary]');
     process.exit(2);
   }
   const say = (text: string) => {
@@ -345,7 +370,8 @@ function main(argv: string[]) {
   };
   let s: Stats;
   try {
-    s = buildThaum(resolve(src), resolve(out), resolve(nei), existsSync(wordsFile) ? JSON.parse(readFileSync(wordsFile, 'utf8')) : {}, questbook && resolve(questbook), edit);
+    const sums = existsSync(sumsFile) ? readSummaries(JSON.parse(readFileSync(sumsFile, 'utf8'))) : undefined;
+    s = buildThaum(resolve(src), resolve(out), resolve(nei), existsSync(wordsFile) ? JSON.parse(readFileSync(wordsFile, 'utf8')) : {}, questbook && resolve(questbook), edit, sums);
   } catch (e) {
     // Nothing half-written stays, so the site has no Thaumonomicon rather than a broken one.
     rmSync(resolve(out), { recursive: true, force: true });
@@ -359,6 +385,7 @@ function main(argv: string[]) {
   console.log(text);
   for (const [type, r] of Object.entries(s.recipes)) for (const [why, list] of Object.entries(r.why)) console.log(`  ${type}, ${why}: ${[...new Set(list)].join(', ')}`);
   for (const [what, list] of Object.entries(s.unregistered)) if (list.length) console.log(`  not registered, ${what}: ${list.join(', ')}`);
+  if (s.packed.length) console.log(`  the pack's own text: ${s.packed.join(', ')}`);
   for (const w of s.warnings) console.log(`::warning title=Thaumonomicon::${w}`);
   const counts = Object.values(s.recipes);
   const all = counts.reduce((a, r) => a + r.all, 0), matched = counts.reduce((a, r) => a + r.matched, 0);

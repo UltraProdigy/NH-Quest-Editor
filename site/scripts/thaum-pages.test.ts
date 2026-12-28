@@ -49,6 +49,8 @@ test('only texts that are there show, never a message standing for one', () => {
   assert.deepEqual([1, 3, 4, 5, 6].map((n) => leafAt(leaves, n)), [0, 1, 0, 2, 0]);
   // An entry with only withheld texts keeps its opening page alone.
   assert.deepEqual(leavesOf({ pages: [out('Shut'), out()] }).map((l) => l.number), [0]);
+  // Our summary of a withheld text shows in its place.
+  assert.deepEqual(leavesOf({ pages: [out('Shut'), { t: 'text', out: 'Shut', sum: 'Ours.' }] }).map((l) => l.number), [0, 2]);
 });
 
 test('recipes the game hasn\'t registered don\'t show, nor a page left without one', () => {
@@ -251,6 +253,10 @@ test('a page of text: the text, after the research it waits for', async () => {
   const env = { width: 150, book, entry: get('ROOT') } as never;
   assert.equal(textPage({ t: 'text', text: 'One<LINE>Two' }, 1, env).length, 5);
   assert.equal(textPage({ t: 'text', text: 'One', needs: 'CHILD' }, 1, env).length, 4);
+  // A summary is marked as ours, with a box saying why.
+  const [mark, words] = textPage({ t: 'text', out: 'Shut', sum: 'Our words.' }, 1, env);
+  assert.match(String(mark.at?.(0, 2)?.tip), /Summary.*Our own words/);
+  assert.ok(words.h >= 10 && !words.at);
 });
 
 test('opened from NEI or a quest: Back and Escape return there, the cross leads to the map', async () => {

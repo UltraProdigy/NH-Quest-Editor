@@ -32,6 +32,8 @@ export interface Page {
   /** A text page's, with the game's codes; without it `out` says whose it is (a mod's id, or "unknown"). */
   text?: string;
   out?: string;
+  /** Our own summary of a text that can't be shown. */
+  sum?: string;
   /** The research after which the game shows it. */
   needs?: string;
   recipes?: PageRecipe[];
@@ -70,9 +72,9 @@ const unregistered = (r: PageRecipe) => !!(Array.isArray(r) ? r[2] : r.unregiste
 /** A page's recipes that the game has registered. */
 export const recipesOf = (page: Page): PageRecipe[] => (page.recipes ?? []).filter((r) => !unregistered(r));
 
-/** Whether a page shows: texts that are there, and recipe pages with a recipe the game has. */
+/** Whether a page shows: texts that are there or summed up, and recipe pages with a recipe the game has. */
 function shows(page: Page | null | undefined): page is Page {
-  if (page?.t === 'text') return !!page.text;
+  if (page?.t === 'text') return !!(page.text || page.sum);
   if (!page || !Object.hasOwn(KINDS, page.t)) return false;
   return !page.recipes || recipesOf(page).length > 0;
 }

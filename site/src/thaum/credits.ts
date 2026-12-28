@@ -11,7 +11,7 @@ export function creditsOf(book: Book | null, entry: Entry | null, notice: string
     ...(own.length ? [{ title: 'This entry\'s text', lines: own.map(sourceLine) }] : []),
     {
       title: 'Thaumonomicon',
-      lines: [[{ text: 'Thaumcraft by Azanor; addon research by their authors. Thaumcraft\'s own texts are left out. Book, map and symbols are our own art.' }]],
+      lines: [[{ text: 'Thaumcraft by Azanor; addon research by their authors. Thaumcraft\'s own texts are left out; pages marked Summary are our own words. Aspect icons are Thaumcraft\'s, as in NEI; book, map and symbols are our own art.' }]],
     },
     ...(all.length ? [{
       title: 'Texts of addons',
