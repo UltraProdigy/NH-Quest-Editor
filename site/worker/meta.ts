@@ -196,7 +196,9 @@ export function tabAllows(p: URLSearchParams, tabs: TabIndex | null, quests: () 
   if (!p.has('handler')) return true;
   const tab = tabs?.get(p.get('handler')!);
   if (!tab) return false;
-  const page = Number(p.get('page') ?? '1');
+  // A recipe's own address (r<n>, n counted from 0) is within the tab like page n + 1.
+  const r = recipeOfPage(p.get('page') ?? undefined);
+  const page = r === undefined ? Number(p.get('page') ?? '1') : r + 1;
   if (page <= tab.recipes) return true;
   return tab.quest ? quests().then((n) => page <= n) : false;
 }

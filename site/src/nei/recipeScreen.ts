@@ -19,6 +19,7 @@
 import { Screen } from '../gui/screen.ts';
 import { type Gfx, type Tooltip, type TipLine, type TouchView, keys as heldKeys, pointer, SwipePager } from '../gui/core.ts';
 import { texture } from '../gui/assets.ts';
+import { animating } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { word, hotkey } from '../lib/gameWords.ts';
 import {
@@ -98,6 +99,8 @@ export class RecipeScreen extends Screen {
   private overlay = new ItemPanelOverlay((key, mode, rid) => this.open(this, key, mode, rid));
   /** A recipe to show first (a bookmark's saved recipe): its page is found once paginated. */
   private pendingRecipe: number | undefined;
+  /** That recipe, which link previews show alone and which a visit lights up briefly once drawn (at = when). */
+  private target: { recipe: number; at: number } | null = null;
 
   constructor(
     parent: Screen | null,
@@ -113,6 +116,7 @@ export class RecipeScreen extends Screen {
       if (i >= 0) {
         this.type = i;
         this.pendingRecipe = start.recipe;
+        if (start.recipe !== undefined) this.target = { recipe: start.recipe, at: 0 };
       }
     }
     if (start?.page) this.page = Math.max(0, start.page - 1);
@@ -175,8 +179,15 @@ export class RecipeScreen extends Screen {
       this.gt = Math.max(22 - 3 + TAB, Math.floor((H - this.ySize) / 2));
     }
     this.paginate();
-    // Link preview pictures: a window just tall enough for the page shown.
-    if (previewMode) this.fitToPage();
+    // Link preview pictures: a window just tall enough for the page shown, or for the recipe a link names.
+    if (previewMode) {
+      const page = this.pages[this.page];
+      if (this.target && page?.includes(this.target.recipe)) {
+        this.pages[this.page] = [this.target.recipe];
+        this.gaps[this.page] = { top: 0, gap: 0 };
+      }
+      this.fitToPage();
+    }
     this.layoutOverlay();
   }
 
@@ -188,6 +199,7 @@ export class RecipeScreen extends Screen {
     const y = previewHeight(used, this.ySize, this.ySize - this.container().h);
     this.gt += Math.trunc((this.ySize - y) / 2);
     this.ySize = y;
+    if (page.length === 1 && this.target) return;
     if (this.pages.length === 1) return this.paginate();
     // Paginating again at this height would move recipes to other pages: only the spacing follows.
     if (this.modern && h.multiple !== false && this.gaps[this.page].gap > 0) {
@@ -271,6 +283,7 @@ export class RecipeScreen extends Screen {
     const n = this.list.length;
     this.type = ((i % n) + n) % n;
     this.page = 0;
+    this.target = null;
     this.scrollY = 0;
     this.tabPage = Math.floor(this.type / this.tabsPerPage());
     this.paginate();
@@ -281,6 +294,7 @@ export class RecipeScreen extends Screen {
     const n = this.pages.length;
     if (n <= 1) return;
     this.page = (((this.page + d) % n) + n) % n;
+    this.target = null;
     this.scrollY = 0;
     this.host.notify(this);
   }
@@ -741,6 +755,19 @@ export class RecipeScreen extends Screen {
     if (arrows) for (const [i, b] of arrows.entries()) skinButton(gfx, b, i ? recipeTex.ICON_NEXT : recipeTex.ICON_PREV, true, inside(b, mx, my));
   }
 
+  /** The recipe a link opened: lit up, then fading out over about two seconds. */
+  private drawTarget(gfx: Gfx, p: Placed, h: NeiHandler) {
+    const t = this.target!;
+    if (!t.at) t.at = gfx.now;
+    const k = Math.min(1, Math.max(0, 1 - (gfx.now - t.at - 500) / 1500));
+    if (k <= 0) return void (this.target = null);
+    animating(true);
+    const x = p.x - 2, y = p.y + h.yShift - 2, w = Math.max(166, h.width ?? 166) + 4, hh = p.h - h.yShift + 4;
+    const a = (n: number) => (Math.round(n * k) << 24) >>> 0;
+    gfx.fill(x, y, w, hh, a(0x50) | 0xffffa0);
+    outline(gfx, x, y, w, hh, a(0xff) | 0xffffa0);
+  }
+
   private drawRecipes(gfx: Gfx, mx: number, my: number, now: number) {
     const h = this.handler();
     if (!h) return;
@@ -760,6 +787,7 @@ export class RecipeScreen extends Screen {
       const ox = p.x, oy = p.y + h.yShift;
       drawRecipeWidget(gfx, h, rec, ox, oy, now, mx, my, tall ? [c.y, c.y + c.h] : undefined);
       this.drawRecipeButtons(gfx, p, mx, my);
+      if (this.target?.recipe === p.recipe && !previewMode) this.drawTarget(gfx, p, h);
       const note = extraRecipes.note(hi, p.recipe);
       if (note) this.drawNote(gfx, h, p, rec, note);
     }
@@ -1012,6 +1040,7 @@ export class RecipeScreen extends Screen {
       if (opts && inside(opts.button, mx, my)) {
         toggleFavoritesFirst();
         this.page = 0;
+        this.target = null;
         this.scrollY = 0;
         this.paginate();
         this.host.notify(this);
