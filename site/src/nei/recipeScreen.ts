@@ -108,16 +108,6 @@ export class RecipeScreen extends Screen {
     start?: { handler?: string; page?: number; recipe?: number },
   ) {
     super(parent);
-    this.overlay.topButton = {
-      label: 'Bookmark Recipe',
-      enabled: () => !!this.pageRecipe(),
-      click: () => this.bookmarkPageRecipe(),
-      tip: () => {
-        const focus = this.pageRecipe();
-        const saved = !!focus && isRecipeBookmarked(recipeIdOf(focus.h, focus.recipe));
-        return [(saved ? word('nei.bookmark.remove_recipe') : 'Bookmark Recipe') + LINESPACE, '§7CTRL + SHIFT + A'];
-      },
-    };
     if (start?.handler) {
       const i = list.findIndex((e) => handlerList()[e.handler]?.id === start.handler);
       if (i >= 0) {
@@ -545,17 +535,16 @@ export class RecipeScreen extends Screen {
     };
   }
 
-  /** The recipe "Bookmark Recipe" saves: the first one on the page, when it has a result. */
-  private pageRecipe() {
+  /** A recipe its B button saves, when it has a result. */
+  private bookmarkable(recipe: number) {
     if (this.structurePage()) return null;
-    const r = this.pages[this.page]?.[0];
-    const focus = r === undefined ? null : this.recipeStacks(r);
+    const focus = this.recipeStacks(recipe);
     return focus?.results.length ? focus : null;
   }
 
-  /** Ctrl + Shift + A on the page's recipe: saved with its amounts, or removed when it is saved. */
-  private bookmarkPageRecipe() {
-    const focus = this.pageRecipe();
+  /** Ctrl + Shift + A on a recipe: saved with its amounts, or removed when it is saved. */
+  private bookmarkRecipe(recipe: number) {
+    const focus = this.bookmarkable(recipe);
     if (!focus) return;
     const own = this.mode === 'recipe' ? focus.results.find((x) => x.stack.perms.some((i) => itemKeyAt(i) === this.itemKey)) : undefined;
     toggleRecipe(recipeIdOf(focus.h, focus.recipe), (own ?? focus.results[0]).stack, focus.ingredients.map((x) => x.stack));
@@ -771,10 +760,6 @@ export class RecipeScreen extends Screen {
       const ox = p.x, oy = p.y + h.yShift;
       drawRecipeWidget(gfx, h, rec, ox, oy, now, mx, my, tall ? [c.y, c.y + c.h] : undefined);
       this.drawRecipeButtons(gfx, p, mx, my);
-      // Which recipe "Bookmark Recipe" saves, when the page shows more than one.
-      if (placed.length > 1 && p === placed[0] && this.overlay.overTopButton(mx, my)) {
-        outline(gfx, p.x - 2, p.y + h.yShift - 2, Math.max(166, h.width ?? 166) + 4, p.h - h.yShift + 4, 0xffffffa0);
-      }
       const note = extraRecipes.note(hi, p.recipe);
       if (note) this.drawNote(gfx, h, p, rec, note);
     }
@@ -907,6 +892,19 @@ export class RecipeScreen extends Screen {
     setFavorite(st.result.key, st.favorite ? null : st.rid);
   }
 
+  /** Whether a recipe can be bookmarked by its B button, and whether it is. */
+  private bookmarkState(recipe: number) {
+    const focus = this.bookmarkable(recipe);
+    return focus && { saved: isRecipeBookmarked(recipeIdOf(focus.h, recipe)) };
+  }
+
+  /** The placed recipe whose B button is under the mouse. */
+  private bookmarkAt(mx: number, my: number): Placed | null {
+    if (!this.handler() || this.structurePage() || !this.inRecipes(mx, my)) return null;
+    for (const p of this.placed()) if (inside(this.recipeButtons(p).extra, mx, my) && this.bookmarkable(p.recipe)) return p;
+    return null;
+  }
+
   /** The placed recipe whose favourite button is under the mouse. */
   private favoriteAt(mx: number, my: number): Placed | null {
     if (!this.handler() || this.structurePage() || !this.inRecipes(mx, my)) return null;
@@ -926,6 +924,10 @@ export class RecipeScreen extends Screen {
     const copied = pointer.touch && this.copied?.recipe === p.recipe && performance.now() < this.copied.until;
     const share = !!this.recipeLink(p.recipe) && !copied;
     const overShare = share && inside(overlay, mx, my);
+    const bm = this.bookmarkState(p.recipe);
+    const overBm = !!bm && inside(extra, mx, my);
+    const bColors = bm?.saved ? FAVORITE_ICON_COLORS : ICON_COLORS;
+    const bColor = !bm ? bColors[3] : overBm ? bColors[1] : bColors[0];
     if (!overFav && this.favPick?.recipe === p.recipe) this.favPick = null;
     if (!this.modern) {
       const sprites = texture('nei:textures/nei_sprites.png');
@@ -939,13 +941,13 @@ export class RecipeScreen extends Screen {
         guiButton(gfx, favorite, '', overFav ? Btn.HOVER : Btn.NORMAL);
         icon(favorite, st.favorite ? 19 : 10);
       }
-      guiButton(gfx, extra, '', Btn.DISABLED);
-      drawString(gfx, 'P', extra.x + 6 - Math.trunc(stringWidth('P') / 2), extra.y + 2, 0xffe0e0e0, true);
+      guiButton(gfx, extra, '', !bm ? Btn.DISABLED : overBm ? Btn.HOVER : Btn.NORMAL);
+      drawString(gfx, 'B', extra.x + 6 - Math.trunc(stringWidth('B') / 2), extra.y + 2, bColor, true);
     } else {
       skinButton(gfx, overlay, recipeTex.ICON_OVERLAY, share, overShare);
       if (st) skinButton(gfx, favorite, recipeTex.ICON_FAVORITE, true, overFav, false, st.favorite ? FAVORITE_ICON_COLORS : ICON_COLORS);
-      skinButton(gfx, extra, null, false, false);
-      drawString(gfx, 'P', extra.x + 6 - Math.trunc(stringWidth('P') / 2), extra.y + 2, 0xffe0e0e0, true);
+      skinButton(gfx, extra, null, !!bm, overBm, !!bm?.saved);
+      drawString(gfx, 'B', extra.x + 6 - Math.trunc(stringWidth('B') / 2), extra.y + 2, bColor, true);
     }
     // GuiFavoriteButton.drawItemOverlay: the result it stands for, darkened, with a heart on it.
     if (st && overFav) {
@@ -1004,6 +1006,8 @@ export class RecipeScreen extends Screen {
       if (fav) return this.toggleFavorite(fav.recipe), true;
       const sh = this.shareAt(mx, my);
       if (sh) return void this.shareRecipe(sh.recipe), true;
+      const bp = this.bookmarkAt(mx, my);
+      if (bp) return this.bookmarkRecipe(bp.recipe), true;
       const opts = this.options();
       if (opts && inside(opts.button, mx, my)) {
         toggleFavoritesFirst();
@@ -1222,6 +1226,8 @@ export class RecipeScreen extends Screen {
       const done = this.copied?.recipe === sp.recipe && performance.now() < this.copied.until;
       return ['Share Recipe' + LINESPACE, done ? '§aLink copied' : '§7Copies a link that opens this recipe'];
     }
+    const bp = this.bookmarkAt(mx, my);
+    if (bp) return [(this.bookmarkState(bp.recipe)?.saved ? word('nei.bookmark.remove_recipe') : 'Bookmark Recipe') + LINESPACE, '§7CTRL + SHIFT + A'];
     const fp = this.favoriteAt(mx, my);
     const fs = fp && this.favoriteState(fp.recipe);
     if (fs) {
