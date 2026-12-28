@@ -1,12 +1,12 @@
 // NEI's overlay around a GUI (LayoutManager with LayoutStyleMinecraft and GTNH's settings in
 // config/NEI/client.cfg): the item panel on the right (ItemPanel, ItemsPanelGrid) with its page
 // buttons and collapsible groups, the search field centred at the bottom (SearchField), the item
-// quantity widget under the panel, the options and bookmarks buttons at the bottom left and the
-// subsets button at the top. One overlay is shared by every screen that shows it, so the search
+// quantity widget under the panel, the options and bookmarks buttons at the bottom left and, in the
+// subsets button's place at the top, a button that does what the bookmarks button does. One overlay is shared by every screen that shows it, so the search
 // and the page stay as they were, as in game.
 //
 // The bookmark panel on the left is in bookmarks.ts. What does nothing here: options, the subsets
-// dropdown (the "%" search does read the subsets), and the quantity (it only matters for cheating
+// (the "%" search does read them), and the quantity (it only matters for cheating
 // items in, and for Ctrl + A).
 
 import { Gfx, type TipLine, type TouchView, keys as heldKeys, pointer, softKeyboard, SwipePager } from '../gui/core.ts';
@@ -435,9 +435,10 @@ export class ItemPanelOverlay {
   private bookmarks(): Rect {
     return { x: MARGIN + BUTTON_SIZE + MARGIN, y: this.H - BUTTON_SIZE - MARGIN, w: BUTTON_SIZE, h: BUTTON_SIZE };
   }
-  /** The subsets dropdown on top (shown when the GUI leaves more than 20 px above it). */
+  /** The mode button on top, in the subsets dropdown's place (shown when the GUI leaves more than 20 px above it). */
   private subsets(): Rect | null {
-    if (this.full || this.gui.y <= 20) return null;
+    if (this.full) return this.full.top;
+    if (this.gui.y <= 20) return null;
     return { x: Math.trunc((this.W - 150) / 2), y: MARGIN, w: 150, h: 16 };
   }
 
@@ -535,7 +536,7 @@ export class ItemPanelOverlay {
     const sub = this.subsets();
     if (sub) {
       const hover = inside(sub, mx, my);
-      neiButton(gfx, sub, hover ? Btn.HOVER : Btn.NORMAL, word('nei.inventory.item_subsets'));
+      neiButton(gfx, sub, hover ? Btn.HOVER : Btn.NORMAL, this.modeLabel());
     }
 
     // Header: "<", page n/m, "G" (when there are groups), ">".
@@ -595,6 +596,12 @@ export class ItemPanelOverlay {
     textBox(gfx, sa, state.search, word('nei.inventory.search.placeholder'), color, state.focused, state.cursor, state.selEnd, true);
   }
 
+  /** What the mode button switches to. */
+  private modeLabel() {
+    if (this.toggleFull) return this.full ? 'Bookmarks' : 'Fullscreen';
+    return bookmarksHidden() ? 'Show Bookmarks' : 'Hide Bookmarks';
+  }
+
   private iconButton(gfx: Gfx, r: Rect, u: number, mx: number, my: number) {
     neiButton(gfx, r, inside(r, mx, my) ? Btn.HOVER : Btn.NORMAL);
     const img = texture('nei:textures/nei_tabbed_sprites.png');
@@ -626,7 +633,8 @@ export class ItemPanelOverlay {
       syncKeyboard();
       return true;
     }
-    if (b === 0 && inside(this.bookmarks(), mx, my)) {
+    const sub = this.subsets();
+    if (b === 0 && (inside(this.bookmarks(), mx, my) || (sub && inside(sub, mx, my)))) {
       if (this.toggleFull) this.toggleFull();
       else toggleBookmarks();
       return true;
@@ -863,12 +871,11 @@ export class ItemPanelOverlay {
     const b = this.pageButtons();
     if (itemList()?.groups.length && shownItems().items.length && inside(b.groups, mx, my)) return [word('nei.itempanel.collapsed.button.tip')];
     if (inside(this.options(), mx, my)) return [word('nei.options'), '§7Only in game'];
-    if (inside(this.bookmarks(), mx, my)) {
+    const sub = this.subsets();
+    if (inside(this.bookmarks(), mx, my) || (sub && inside(sub, mx, my))) {
       if (!this.toggleFull) return [word('nei.bookmark.toggle.tip')];
       return this.full ? ['Show the inventory and bookmarks'] : ['Fullscreen item list', '§7B hides the bookmarks'];
     }
-    const sub = this.subsets();
-    if (sub && inside(sub, mx, my)) return [word('nei.inventory.item_subsets'), '§7Only in game'];
     return null;
   }
 }

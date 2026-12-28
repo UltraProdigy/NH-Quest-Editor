@@ -45,7 +45,7 @@ test('the fullscreen layout fits every screen size without overlaps', () => {
   for (let W = 320; W <= 1300; W += 7) {
     for (const H of [200, 228, 240, 357, 480, 720]) {
       const l = fullLayout(W, H);
-      const parts = [l.panel, l.options, l.toggle, l.search, l.quantity];
+      const parts = [l.panel, l.options, l.toggle, l.search, l.quantity, l.top];
       for (const r of parts) assert.ok(within(r, W, H), `${W}x${H} ${JSON.stringify(r)}`);
       for (let i = 0; i < parts.length; i++) {
         for (let j = i + 1; j < parts.length; j++) assert.ok(!overlaps(parts[i], parts[j]), `${W}x${H} ${i}/${j}`);
@@ -68,7 +68,7 @@ test('the search is centred once the screen is wide enough', () => {
   assert.equal(l.search.w, 172);
   assert.equal(l.search.x, (854 - 172) / 2);
   assert.equal(l.quantity.x + l.quantity.w, 852);
-  // 18 px slots: 47 columns in 850 px, 24 rows under the page buttons (fewer once the history shows).
+  // 18 px slots: 47 columns in 850 px, 23 rows under the mode and page buttons (fewer once the history shows).
   assert.equal(Math.trunc(l.panel.w / 18), 47);
-  assert.equal(Math.trunc((l.panel.h - 18) / 18), 24);
+  assert.equal(Math.trunc((l.panel.h - 18) / 18), 23);
 });
