@@ -197,7 +197,8 @@ test('build: entries in Botania\'s order with the items that lead to them, and t
   assert.deepEqual(json(out, 'previews.json'), { categories: { wet: 'Wet', 'addon.category.dry': 'Dry' }, entries: {
     welcome: ['Welcome', '', 'wet'], algae: ['Algae', '', 'wet'], pond: ['The Pond', '', 'wet'], reeds: ['Reeds', '', 'wet'], 'addon.entry.zed': ['Zed', '', 'addon.category.dry'],
   }, structures: { 'addon.entry.zed': { 1: ['botania:stone@0', 'minecraft:glass@2'] } } });
-  assert.deepEqual([stats.pages, stats.texts, stats.untold, stats.empty, stats.explained, all(out).length], [12, 3, 3, 1, [3, 4], 6]);
+  assert.deepEqual([stats.pages, stats.texts, stats.untold, stats.empty, stats.explained, all(out).length], [12, 3, 3, 1, [3, 4], 7]);
+  assert.deepEqual(json(out, 'icons.json'), { pond: 'botania:lily@0' });
   assert.deepEqual([json(out, 'research.json'), stats.research], [{}, 0]);
   assert.deepEqual(stats.warnings, ['the tutorial names gone, which isn\'t there']);
   assert.match(report(stats), /- mana: 1 of 2 matched; other ingredients in NEI: 1\n/);
@@ -214,7 +215,7 @@ test('build: no text, text keys or picture names in any file while the export ha
   });
   buildLexica(src, out, neiDir);
   for (const [f, text] of raw(out)) assert.doesNotMatch(text, /[Mm]ade-up|botania\.(page|tagline)|addon\.page|"lang"|textures|\.png/, f);
-  assert.deepEqual(readdirSync(out).sort(), ['index.json', 'pages', 'previews.json', 'recipes.json', 'research.json']);
+  assert.deepEqual(readdirSync(out).sort(), ['icons.json', 'index.json', 'pages', 'previews.json', 'recipes.json', 'research.json']);
   rmSync(root, { recursive: true });
 });
 

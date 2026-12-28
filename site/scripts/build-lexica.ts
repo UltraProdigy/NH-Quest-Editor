@@ -358,6 +358,7 @@ export function buildLexica(src: string, out: string, neiDir: string, questbook?
       stats.warnings.push(`no links from quests: ${firstLine(e)}`);
     }
   }
+  write('icons.json', Object.fromEntries(sorted.flatMap((e) => (e.icon && 'item' in e.icon ? [[shortKey(e.key), keyOf(e.icon)]] : []))));
   write('previews.json', {
     categories: Object.fromEntries(book.categories.map((c) => [shortKey(c.key), plain(c.name)])),
     entries: Object.fromEntries(sorted.map((e) => {

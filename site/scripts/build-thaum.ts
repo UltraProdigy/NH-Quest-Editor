@@ -11,7 +11,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chunkName, filled, firstLine, kb, keyOf, oresIn, plain, stackOf, stacks, type Ingredient, type Ores, type Out } from './book-data.ts';
+import { chunkName, filled, firstLine, kb, keyOf, oresIn, plain, sha, stackOf, stacks, type Ingredient, type Ores, type Out } from './book-data.ts';
 import { readTabs } from './book-match.ts';
 import { readQuests, show, type ShownIn } from './book-quests.ts';
 import { chunkPages } from './build-guide.ts';
@@ -326,6 +326,12 @@ export function buildThaum(src: string, out: string, neiDir: string, words: Reco
   write('previews.json', {
     tabs: Object.fromEntries(book.tabs.map((t) => [t.key, plain(t.name)])),
     research: Object.fromEntries(sorted.map((r) => [r.key, [plain(r.name), words[originOf(r).key] ?? plain(textOf(originOf(r).about) ?? ''), book.tabs[r.tab].key]])),
+    aspects: Object.fromEntries(book.aspects.map((a) => [a.tag, plain(a.name)])),
+  });
+  // The items that picture pages in link previews (book-pictures.ts); an aspect is NEI's aspect item.
+  write('icons.json', {
+    ...Object.fromEntries(sorted.flatMap((r) => (r.icon ? [[r.key, keyOf(r.icon)]] : []))),
+    ...Object.fromEntries(book.aspects.map((a) => [`essentia/${a.tag}`, `aspectrecipeindex:aspect@0#${sha(`{Aspect:"${a.tag}"}`)}`])),
   });
   stats.warnings = [...new Set(stats.warnings)];
   // Last: a version with this file is one with a Thaumonomicon (move-versions.ts).

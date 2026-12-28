@@ -333,6 +333,7 @@ export async function buildGuide(src: string, out: string, edit = false, files?:
   for (const [id, links] of questPages([...entries.values()])) quests[id] = links.map((l) => [l.page!, titleOf(entries.get(l.page!)!)]);
   write('quests.json', JSON.stringify(quests));
   write('previews.json', JSON.stringify(previews));
+  write('icons.json', JSON.stringify(Object.fromEntries(shown.flatMap((e) => (e.navigation?.icon?.item ? [[e.id, e.navigation.icon.item]] : [])))));
   if (edit && guide.pack?.version) {
     const pages = Object.fromEntries(sorted.filter((e) => !isMadeUp(e.id)).flatMap((e) => {
       const path = packPath(e.id);
