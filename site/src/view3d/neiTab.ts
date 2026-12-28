@@ -7,7 +7,7 @@ import { drawString, stringWidth } from '../gui/font.ts';
 import { splitString } from '../gui/text.ts';
 import { trim } from '../book/parts.ts';
 import { Btn, guiButton, inside, LINESPACE, type Rect as Box } from '../nei/draw.ts';
-import { drawNeiItem, itemTooltipLines, type StructureContext, type StructurePage } from '../nei/data.ts';
+import { drawNeiItem, itemName, itemTooltipLines, type StructureContext, type StructurePage } from '../nei/data.ts';
 import { acceptsFollowing } from '../nei/recipeScreen.ts';
 import { blockName, neiItem, structureUrl, type StructureEntry } from '../neiStructures.ts';
 import { candidatesOf, controlsOf, findShape, firstShapeWith, materials, swapsFor, tierOf, NONE, type Block, type Control } from './data.ts';
@@ -58,7 +58,7 @@ export class StructureTabPage implements StructurePage {
   private step = 0;
   private shownCand = -1;
   private dragging = -1;
-  private blocks: number[] = [];
+  private blocks: { i: number; n: number }[] = [];
   private area: Box = { x: 0, y: 0, w: 0, h: 0 };
   private rect = new Rect(0, 0, 0, 0);
   private seq = 0;
@@ -136,21 +136,23 @@ export class StructureTabPage implements StructurePage {
     invalidate();
   }
 
-  /** The blocks of what's shown (channel picks, not the candidate shown in turn), most first. */
-  private materials(): number[] {
+  /** The blocks of what's shown (channel picks, not the candidate shown in turn) with their counts, in BRUtil.getIngredients' order. */
+  private materials(): { i: number; n: number }[] {
     const s = this.scene!;
-    const counts = new Map<string, number>();
+    const counts = new Map<number, { i: number; n: number; group: number }>();
     for (const b of s.blocks) {
       const p = s.file.palette[b.palette];
       const k = (b.element !== NONE ? s.swaps.get(b.element) : undefined) ?? (p ? p.item ?? `${p.block}@${p.meta}` : undefined);
-      if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
+      const i = k === undefined ? undefined : neiItem(k);
+      if (i === undefined) continue;
+      const group = !b.x && !b.y && !b.z ? 2 : k!.startsWith('gregtech:gt.blockmachines') ? 0 : 1;
+      const c = counts.get(i);
+      if (c) c.n++;
+      else counts.set(i, { i, n: 1, group });
     }
-    const out: number[] = [];
-    for (const [k] of [...counts].sort((a, b) => b[1] - a[1])) {
-      const i = neiItem(k);
-      if (i !== undefined && !out.includes(i)) out.push(i);
-    }
-    return out;
+    return [...counts.values()]
+      .sort((a, b) => a.group - b.group || a.n - b.n || (itemName(a.i) < itemName(b.i) ? -1 : itemName(a.i) > itemName(b.i) ? 1 : 0))
+      .map(({ i, n }) => ({ i, n }));
   }
 
   private pick(b: Block | null) {
