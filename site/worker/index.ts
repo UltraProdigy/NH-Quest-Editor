@@ -20,7 +20,7 @@ import {
   isLinkPreviewer, previewsIn, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
   type Bucket, type Picture,
 } from './previews.ts';
-import { hostRedirect, matchPath, ROUTES, type RouteTable } from '../src/routes.ts';
+import { hostRedirect, matchPath, recipeOfPage, ROUTES, type RouteTable } from '../src/routes.ts';
 import { isDevHost } from '../src/devHost.ts';
 import { isManifest, remoteUrl, savedPath, type VersionManifest } from '../src/lib/versionData.ts';
 import type { NeiIndexShard, NeiHandlers } from '../src/nei/model.ts';
@@ -297,7 +297,8 @@ async function previewPage(request: Request, url: URL, p: URLSearchParams, env: 
     let tab = header('label');
     if (!tab && p.has('handler')) tab = STRUCTURE_TABS.includes(p.get('handler')!) ? 'Multiblock Structure' : (await tabsOf(env, url, p))?.get(p.get('handler')!)?.name ?? '';
     title = header('title') || (mode === 'recipe' ? 'Recipes' : 'Uses');
-    description = [tab, p.get('page') && `Page ${p.get('page')}`].filter(Boolean).join(', ');
+    const pg = p.get('page');
+    description = [tab, pg && recipeOfPage(pg) === undefined && `Page ${pg}`].filter(Boolean).join(', ');
   }
   return tagged(request, page, {
     site: siteName(mode, await versionLabel(env, url, p)),
