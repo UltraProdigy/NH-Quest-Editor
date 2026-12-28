@@ -1,4 +1,4 @@
-// Draws the tablet out of the game's own pictures of it, stretched to any size by repeating its stone, and its slots.
+// Draws the tablet out of the game's own pictures of it, stretched to any size, and its slots.
 // Where a picture is missing plain colours stand in.
 
 import type { Gfx } from '../gui/core.ts';
@@ -34,22 +34,15 @@ export function drawTablet(gfx: Gfx, book: Book | null, box: { x: number; y: num
   }
   drawKept(gfx, `tablet ${k}`, box, (pen) => {
     const e = EDGE * k, mid = 256 - 2 * EDGE;
-    // Pieces of [sx, sy, sw, sh] from a picture repeated over a box.
-    const tile = (img: HTMLImageElement, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) => {
-      for (let j = 0; j < dh; j += sh * k) {
-        for (let i = 0; i < dw; i += sw * k) {
-          const pw = Math.min(sw * k, dw - i), ph = Math.min(sh * k, dh - j);
-          pen.image(img, sx, sy, pw / k, ph / k, dx + i, dy + j, pw, ph);
-        }
-      }
-    };
+    // The stone has no repeat, so it is stretched rather than tiled.
+    const piece = (img: HTMLImageElement, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) => pen.image(img, sx, sy, sw, sh, dx, dy, dw, dh);
     // The bottom's frame is the last 16 rows before its shadow.
     const BY = 69 - EDGE;
-    tile(top, EDGE, EDGE, mid, mid, e, e, w - 2 * e, h - 2 * e);
-    tile(top, EDGE, 0, mid, EDGE, e, 0, w - 2 * e, e);
-    tile(bottom, EDGE, BY, mid, EDGE, e, h - e, w - 2 * e, e);
-    tile(top, 0, EDGE, EDGE, mid, 0, e, e, h - 2 * e);
-    tile(top, 256 - EDGE, EDGE, EDGE, mid, w - e, e, e, h - 2 * e);
+    piece(top, EDGE, EDGE, mid, mid, e, e, w - 2 * e, h - 2 * e);
+    piece(top, EDGE, 0, mid, EDGE, e, 0, w - 2 * e, e);
+    piece(bottom, EDGE, BY, mid, EDGE, e, h - e, w - 2 * e, e);
+    piece(top, 0, EDGE, EDGE, mid, 0, e, e, h - 2 * e);
+    piece(top, 256 - EDGE, EDGE, EDGE, mid, w - e, e, e, h - 2 * e);
     pen.image(top, 0, 0, EDGE, EDGE, 0, 0, e, e);
     pen.image(top, 256 - EDGE, 0, EDGE, EDGE, w - e, 0, e, e);
     pen.image(bottom, 0, BY, EDGE, EDGE, 0, h - e, e, e);

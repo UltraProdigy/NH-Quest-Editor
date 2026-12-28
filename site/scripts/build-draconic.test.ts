@@ -56,6 +56,7 @@ test('the manual\'s lines are text, pictures or recipes, as the game reads them'
   assert.equal(itemOf('tile.draconicevolution:draconium', 2), 'DraconicEvolution:draconium@2');
   assert.equal(itemOf('item.enchanted_book'), 'minecraft:enchanted_book@0');
   assert.equal(itemOf('info.Comets'), null);
+  assert.equal(itemOf('item.draconicevolution:enderArrow.name'), 'DraconicEvolution:enderArrow@0');
   const pic = (u: string) => (u.endsWith('a.png') ? 'a.png' : null);
   assert.deepEqual(partOf('x/a.png[>]y/gone.png', pic), { pic: ['a.png'] });
   assert.deepEqual(partOf('[c]item.draconicevolution:wyvernCore:0', pic), { recipe: 'DraconicEvolution:wyvernCore@0' });

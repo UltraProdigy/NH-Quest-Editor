@@ -77,7 +77,8 @@ export function readLang(text: string): Map<string, string> {
 export function itemOf(name: string, meta = 0): string | null {
   const m = /^(item|tile)\.(.+)$/.exec(name);
   if (!m) return null;
-  const id = m[2].replace('draconicevolution', 'DraconicEvolution');
+  // One page names its item as its lang key does.
+  const id = m[2].replace('draconicevolution', 'DraconicEvolution').replace(/\.name$/, '');
   return `${id.includes(':') ? id : `minecraft:${id}`}@${meta}`;
 }
 
