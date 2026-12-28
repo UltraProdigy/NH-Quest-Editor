@@ -24,7 +24,8 @@ name: Export game data
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
 # a marker each: books.stages.json for the guide, books.thaum.stages.json for the Thaumonomicon and
-# books.lexica.stages.json for the Lexica Botania. Structures publish "structures.tar.gz" with structures.stages.json
+# books.lexica.stages.json for the Lexica Botania. The books stage also reads the Draconic Evolution tablet straight from
+# its jar (no boot) and fetches its pictures, published as books.draconic.tar.gz with books.draconic.stages.json. Structures publish "structures.tar.gz" with structures.stages.json
 # the same way, from full and partial runs.
 #
 # A stage that fails doesn't stop the others: they are published, the failed one isn't (so its last
@@ -322,6 +323,53 @@ jobs:
           version=$(unzip -p "$zip" pack.mcmeta | jq -r '.gtnh_resource_pack_updater.pack_version // "unknown"' || echo unknown)
           guidenh=$(ls "$WORK/client/.minecraft/mods" | grep -i '^guidenh' || echo "not found")
           echo "Guide pack: $version ($(du -h "$zip" | cut -f1)), GuideNH: $guidenh" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Read the Draconic Evolution tablet
+        # Its manual, lang files and tablet pictures straight from the jar, and the pictures its pages name from
+        # brandon3055/Random-Bits. Not a game stage: a failure is reported, not published, and the rest goes on.
+        id: draconic
+        if: steps.stages.outputs.books == 'true'
+        run: |
+          out="$WORK/draconic/books/draconic"
+          rm -rf "$WORK/draconic"
+          mkdir -p "$out/manual" "$out/lang" "$out/gui" "$out/pictures" "$WORK/out"
+          fail() {
+            echo "::error title=Export of a book failed (books: draconic)::$1"
+            echo "books.draconic: $1" >> "$WORK/out/publish-failures.txt"
+            rm -rf "$WORK/draconic"
+            exit 0
+          }
+          jar=
+          while IFS= read -r -d '' j; do
+            if unzip -l "$j" 'assets/draconicevolution/manual/manual-en_US.json' >/dev/null 2>&1; then jar=$j; break; fi
+          done < <(find "$WORK/client/.minecraft/mods" -name '*.jar' -print0 2>/dev/null)
+          [ -n "$jar" ] || fail "no jar in the client has assets/draconicevolution/manual/manual-en_US.json."
+          a=assets/draconicevolution
+          unzip -q -o -j "$jar" "$a/manual/manual-*.json" -d "$out/manual" || fail "could not read the manual from $(basename "$jar")."
+          unzip -q -o -j "$jar" "$a/lang/*.lang" -d "$out/lang" || fail "could not read the lang files from $(basename "$jar")."
+          unzip -q -o -j "$jar" "$a/textures/gui/manualTop.png" "$a/textures/gui/manualBottom.png" "$a/textures/gui/Widgets.png" "$a/textures/gui/images/debanner.png" -d "$out/gui" ||
+            fail "could not read the tablet's pictures from $(basename "$jar")."
+          # The other languages' files may have trailing commas, which the game reads anyway; the site build reads them as it does.
+          jq -e 'type == "array" and length > 0 and all(.[]; (.name | type == "string") and (.content | type == "array"))' "$out/manual/manual-en_US.json" >/dev/null 2>&1 ||
+            fail "manual-en_US.json is not a list of pages."
+          # Only the pictures of brandon3055/Random-Bits, named as the game names them; one that can't be fetched is left out.
+          got=0 missing=()
+          while IFS= read -r url; do
+            name=$(basename "${url//%20/ }")
+            if [[ ! "$name" =~ ^[A-Za-z0-9._\ -]+\.png$ ]]; then missing+=("$url"); continue; fi
+            if curl -fsSL --retry 3 --max-time 60 -o "$out/pictures/$name" "$url" && [ "$(head -c 8 "$out/pictures/$name" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ]; then
+              got=$((got + 1))
+            else
+              rm -f "$out/pictures/$name"
+              missing+=("$url")
+            fi
+          done < <(grep -ohE 'https://raw\.githubusercontent\.com/brandon3055/Random-Bits/[^"[]+\.png' "$out"/manual/*.json | sort -u)
+          for url in "${missing[@]}"; do echo "::warning title=Draconic Evolution picture left out::$url"; done
+          jq -n --arg jar "$(basename "$jar")" --argjson missing "$(printf '%s\n' "${missing[@]}" | jq -Rn '[inputs | select(. != "")]')" \
+            '{format: "nh-quest-editor.draconic-export.v1", jar: $jar, missingPictures: $missing}' > "$out/draconic.json"
+          tar -C "$WORK/draconic" -czf "$WORK/books.draconic.tar.gz" books/draconic
+          echo "done=true" >> "$GITHUB_OUTPUT"
+          echo "Draconic Evolution tablet: $(basename "$jar"), manuals $(cd "$out/manual" && ls | tr '\n' ' '), $got pictures, ${#missing[@]} left out ($(du -h "$WORK/books.draconic.tar.gz" | cut -f1))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Install headless dependencies
         run: |
@@ -1024,6 +1072,7 @@ jobs:
             ${{ env.WORK }}/books.guide.tar.gz
             ${{ env.WORK }}/books.thaum.tar.gz
             ${{ env.WORK }}/books.lexica.tar.gz
+            ${{ env.WORK }}/books.draconic.tar.gz
           if-no-files-found: ignore
           retention-days: 7
 
@@ -1109,7 +1158,7 @@ jobs:
           done
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
           echo "published=true" >> "$GITHUB_OUTPUT"
-          for s in books books.thaum books.lexica structures lang; do
+          for s in books books.thaum books.lexica books.draconic structures lang; do
             dir="$WORK/stage-assets"
             mkdir -p "$dir"
             if [ "$s" = lang ]; then
@@ -1129,7 +1178,9 @@ jobs:
             digests=$(cd "$dir" && sha256sum "${packs[@]}" | jq -Rn '[inputs | split("  ") | {(.[1]): "sha256:\(.[0])"}] | add')
             extra='{}'
             if [ "$s" = lang ]; then extra=$(jq -c '{lang: .}' "$WORK/lang-assets/lang-report.json"); fi
-            jq --argjson files "$digests" --argjson extra "$extra" '. + $extra + {files: $files}' "$WORK/out/stages.json" > "$dir/$s.stages.json"
+            # The tablet is read apart from the game's books stage, so its marker lists that stage whether the game's part was done or not.
+            jq --arg s "$s" --argjson files "$digests" --argjson extra "$extra" '. + $extra + {files: $files} | if $s == "books.draconic" then .stages = ((.stages // []) + ["books"] | unique) else . end' \
+              "$WORK/out/stages.json" > "$dir/$s.stages.json"
             for wait in 30 60 0; do
               if (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${packs[@]}" &&
                 gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$s.stages.json"); then
@@ -1167,6 +1218,7 @@ jobs:
           BOOKS: ${{ steps.outcome.outputs.guide }}
           THAUM: ${{ steps.outcome.outputs.thaum }}
           LEXICA: ${{ steps.outcome.outputs.lexica }}
+          DRACONIC: ${{ steps.draconic.outputs.done }}
           STRUCTURES: ${{ steps.outcome.outputs.structures }}
           LANG_DONE: ${{ steps.outcome.outputs.lang }}
           RUN: ${{ steps.stages.outputs.run }}
@@ -1230,6 +1282,14 @@ jobs:
               skip books.lexica "the books stage wrote no Lexica Botania."
             fi
           fi
+          if [ "${DRACONIC:-}" = true ]; then
+            if [ -f "$WORK/books.draconic.tar.gz" ]; then
+              cp "$WORK/books.draconic.tar.gz" "$dir/books.draconic.tar.gz"
+              stages+=(books.draconic)
+            else
+              skip books.draconic "the books stage wrote no Draconic Evolution tablet."
+            fi
+          fi
           if [ "${STRUCTURES:-}" = true ]; then
             if [ -f "$WORK/structures.tar.gz" ]; then
               cp "$WORK/structures.tar.gz" "$dir/structures.tar.gz"
@@ -1271,7 +1331,9 @@ jobs:
             digests=$(cd "$dir" && sha256sum "${files[@]}" | jq -Rn '[inputs | split("  ") | {(.[1]): "sha256:\(.[0])"}] | add')
             extra='{}'
             if [ "$s" = lang ]; then extra=$(jq -c '{lang: .}' "$WORK/lang-assets/lang-report.json"); fi
-            jq --argjson files "$digests" --argjson extra "$extra" '. + $extra + {files: $files}' "$WORK/out/stages.json" > "$dir/$s.stages.json"
+            # The tablet is read apart from the game's books stage, so its marker lists that stage whether the game's part was done or not.
+            jq --arg s "$s" --argjson files "$digests" --argjson extra "$extra" '. + $extra + {files: $files} | if $s == "books.draconic" then .stages = ((.stages // []) + ["books"] | unique) else . end' \
+              "$WORK/out/stages.json" > "$dir/$s.stages.json"
             # Marker last: a stage whose upload stops halfway isn't used by the build.
             if (cd "$dir" && gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}" &&
               gh release upload "$release" -R "$GITHUB_REPOSITORY" --clobber "$s.stages.json"); then

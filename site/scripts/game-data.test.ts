@@ -531,6 +531,31 @@ test('the Lexica Botania comes and goes without the other two books noticing', (
   assert.deepEqual([where(dev).books, where(dev)['books.lexica']], ['prod partial', 'dev-game-data partial']);
 });
 
+const draconic = (min: number) => [asset('books.draconic.tar.gz', min), asset('books.draconic.stages.json', min + 1)];
+
+test('the Draconic Evolution tablet is laid out beside the other books, from its own publish', () => {
+  const m = { books: marker(['books']), 'books.draconic': marker(['books'], 'daily-2026-12-19+901') };
+  const alone = selectStages([...full(0), ...draconic(30)], DAILY, { 'books.draconic': m['books.draconic'] });
+  assert.deepEqual(Object.keys(alone.stages), ['data', 'items', 'quests', 'books.draconic']);
+  assert.equal(selectStages([...full(0), ...draconic(30)], DAILY, { 'books.draconic': marker(['data']) }).stages['books.draconic'], undefined);
+  const root = mkdtempSync(join(tmpdir(), 'game-data-'));
+  try {
+    const assets = release(root);
+    tarOf(root, 'books.guide.tar.gz', { 'books/guide/guide.json': 'guide' }, ['books']);
+    tarOf(root, 'books.draconic.tar.gz', { 'books/draconic/draconic.json': 'tablet' }, ['books']);
+    const out = join(root, 'out'), dl = join(root, 'dl');
+    mkdirSync(dl);
+    const sel = selectStages([...full(0), ...guide(10), ...draconic(20)], DAILY, m);
+    layOut('game-data', sel, out, dl, (name) => {
+      cpSync(join(assets, name), join(dl, name));
+      return join(dl, name);
+    });
+    assert.deepEqual([existsSync(join(out, 'books/guide/guide.json')), readFileSync(join(out, 'books/draconic/draconic.json'), 'utf8')], [true, 'tablet']);
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
 test('layout: any mix of the three books', () => {
   for (let mix = 1; mix < 8; mix++) {
     const [withGuide, withThaum, withLexica] = [1, 2, 4].map((bit) => !!(mix & bit));
