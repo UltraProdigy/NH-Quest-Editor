@@ -2,10 +2,11 @@
 // it is made of is painted in tome.ts, medal.ts and sketch.ts.
 
 import type { Gfx, TipLine } from '../gui/core.ts';
+import { itemIndexOf } from '../nei/data.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { drawHoveringText } from '../gui/screen.ts';
 import { itemsReady } from '../itemKeys.ts';
-import { drawEntryItem, drawItem, drawPicture, hsl, mix, type drawArrow } from '../book/draw.ts';
+import { drawAsNei, drawEntryItem, drawItem, drawPicture, hsl, mix, type drawArrow } from '../book/draw.ts';
 import { iconKey, iconPixels, standsOut } from '../book/icons.ts';
 import { inked, wordsOn, type Ink } from '../book/ink.ts';
 import { tipScale } from '../book/parts.ts';
@@ -17,11 +18,10 @@ import { chart, ENAMEL, glow, medal, MEDAL, seal, VELLUM } from './medal.ts';
 import type { Aspect, Book, Entry } from './model.ts';
 import { LEATHER } from './paint.ts';
 import { hasInkCount, MARKS, QUILL, seedOf, tabHue, tabPicture } from './pictures.ts';
-import { arrow, place, SEPIA, stroke } from './sketch.ts';
+import { arrow, place, stroke } from './sketch.ts';
+import { aspectItem } from './neiRecipes.ts';
 import { itemOf, symbolOf } from './symbols.ts';
 import { clasp, dyed, frame, looseSheet, openBook, PAPER, plate, ribbon, slip, tipBox, tongue, turnedCorner, type Fit } from './tome.ts';
-
-const light = (c: number) => ((c >>> 16) & 255) * 0.3 + ((c >>> 8) & 255) * 0.59 + (c & 255) * 0.11;
 
 export const aspectColor = (a: Aspect | undefined): number => {
   const m = /^#([0-9a-f]{6})$/i.exec(a?.color ?? '');
@@ -235,25 +235,13 @@ const faded = (color: number, alpha: number) => ((alpha << 24) | (color & 0xffff
 // ---------------------------------------------------------------- aspects
 
 const circle = (r: number) => Array.from({ length: 24 }, (_, i) => [Math.cos((i / 12) * Math.PI) * r, Math.sin((i / 12) * Math.PI) * r]).flat();
-/** An aspect: a disc for the six first ones, a cut stone with its two parts' colours at the ends for the rest. */
-export function drawAspect(gfx: Gfx, book: Book, a: Aspect, x: number, y: number, size: number, ink = false) {
-  const color = aspectColor(a);
-  const rim = ink ? (0xff000000 | SEPIA) >>> 0 : light(color) < 70 ? 0xffb8a67e : 0xff0b0604;
+/** An aspect as NEI draws it; a disc of its colour until NEI's items are there. */
+export function drawAspect(gfx: Gfx, a: Aspect, x: number, y: number, size: number) {
+  const key = itemsReady ? aspectItem(a.tag) : undefined;
+  if (key && itemIndexOf(key) !== undefined) return drawAsNei(gfx, key, x, y, size);
   gfx.push();
   gfx.translate(x + size / 2, y + size / 2);
   gfx.scale(size / 8);
-  if (!a.parts?.length) {
-    gfx.poly(circle(4), rim);
-    gfx.poly(circle(3.2), color);
-    gfx.poly([-1.9, -0.6, -0.6, -1.9, 0.4, -1.9, -1.9, 0.4], 0x70ffffff);
-  } else {
-    const stone = (r: number) => [-r, 0, -r / 2, -r, r / 2, -r, r, 0, r / 2, r, -r / 2, r];
-    gfx.poly(stone(4), rim);
-    gfx.poly(stone(3.2), color);
-    const [p, q] = a.parts.map((tag) => aspectColor(book.aspects.get(tag)));
-    gfx.poly([-3.2, 0, -1.6, -3.2, -1.6, 3.2], p);
-    if (q !== undefined) gfx.poly([3.2, 0, 1.6, -3.2, 1.6, 3.2], q);
-    gfx.poly([-1.4, -3, 1.4, -3, 1, -1.7, -1, -1.7], 0x70ffffff);
-  }
+  gfx.poly(circle(3.2), aspectColor(a));
   gfx.pop();
 }

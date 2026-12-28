@@ -66,7 +66,7 @@ export function aspectRows(of: { aspects?: Record<string, number> }, env: PageEn
   const cols = Math.min(3, Math.max(1, Math.floor(env.width / cell)));
   const rows: Block[] = [heading('Aspects', env)];
   for (let i = 0; i < list.length; i += cols) {
-    const some = list.slice(i, i + cols), line = aspectLine(env.book, some, cell, true);
+    const some = list.slice(i, i + cols), line = aspectLine(some, cell, true);
     rows.push({
       h: 11, draw: (gfx) => line.draw(gfx, 0, 1),
       at(mx) {

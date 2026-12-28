@@ -7,6 +7,7 @@ import { invalidate } from '../gui/frame.ts';
 import { drawMultilineTip } from '../nei/draw.ts';
 import { aspectInfo, aspectKeyOf } from '../nei/aspects.ts';
 import { loadItemKeys } from '../itemKeys.ts';
+import { loadAspects } from './neiRecipes.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
 import { offerCredits, creditsRow } from '../book/credits.ts';
 import { hitTip, itemKey, useHit } from '../book/items.ts';
@@ -72,7 +73,7 @@ function chips(book: Book, list: Aspect[], width: number, pick: (a: Aspect) => v
         const lit = under(mx, my)?.[0];
         at.forEach(([a, ax], i) => {
           if (a === lit) gfx.fill(ax - 1, 0, w(a) + 2, 13, INK.over!);
-          drawAspect(gfx, book, a, ax, 2, 10, true);
+          drawAspect(gfx, a, ax, 2, 10);
           drawString(gfx, a.name, ax + 13, 3, a === lit ? INK.lit : INK.link);
           if (join && i < at.length - 1) drawString(gfx, join, ax + w(a) + 3, 3, INK.dim);
         });
@@ -105,7 +106,7 @@ function grid(book: Book, width: number, picked: string | null, pick: (a: Aspect
             gfx.fill(x, 0, 1, CELL, INK.dim);
             gfx.fill(x + CELL - 1, 0, 1, CELL, INK.dim);
           }
-          drawAspect(gfx, book, a, x + 2, 2, CELL - 4, true);
+          drawAspect(gfx, a, x + 2, 2, CELL - 4);
         });
       },
       at(mx, my) {
@@ -164,6 +165,7 @@ export class EssentiaScreen extends Screen {
     this.tag = known ? tag : ([...book.aspects.keys()][0] ?? '');
     this.side = known ? 'one' : 'all';
     this.load(this.tag);
+    void Promise.all([loadItemKeys(), loadAspects(book)]).then(invalidate);
   }
 
   route() {
@@ -224,7 +226,7 @@ export class EssentiaScreen extends Screen {
     const out: Block[] = [{
       h: 30,
       draw: (gfx) => {
-        drawAspect(gfx, this.book, a, 0, 2, 24, true);
+        drawAspect(gfx, a, 0, 2, 24);
         drawString(gfx, a.name, 32, parts.length ? 11 : 5, INK.text);
         if (!parts.length) drawString(gfx, 'Primal aspect', 32, 17, INK.dim);
       },
@@ -265,7 +267,7 @@ export class EssentiaScreen extends Screen {
     });
     const { plate, clasp } = at, shut = rect(clasp), name = 'Essentia Sources';
     const a = this.book.aspects.get(this.tag);
-    this.root.add(new Paint(rect(plate), (gfx) => drawPlate(gfx, name, plate.x, plate.y, plate.w, plate.h, (x, y) => a && drawAspect(gfx, this.book, a, x, y, 12))));
+    this.root.add(new Paint(rect(plate), (gfx) => drawPlate(gfx, name, plate.x, plate.y, plate.w, plate.h, (x, y) => a && drawAspect(gfx, a, x, y, 12))));
     this.root.add(new Press(shut, (gfx, mx, my) => drawClasp(gfx, shut.rx, shut.ry, clasp.w, contains(shut, mx, my)), () => this.close(), 'Back to the map'));
     if (at.split === 0) {
       const d = this.side === 'all' ? 1 : -1;

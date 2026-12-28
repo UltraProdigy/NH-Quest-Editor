@@ -10,6 +10,7 @@ import { drawString, stringWidth } from '../gui/font.ts';
 import { splitString } from '../gui/text.ts';
 import { invalidate } from '../gui/frame.ts';
 import { loadItemKeys } from '../itemKeys.ts';
+import { loadAspects } from './neiRecipes.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
 import { offerCredits, creditsRow } from '../book/credits.ts';
 import { addMessage, Paint, Press, tipScale, trim } from '../book/parts.ts';
@@ -269,7 +270,7 @@ export class ThaumScreen extends Screen {
     this.wanted = place.entry?.pages ? place.page : null;
     this.essentia = this.args[0] === 'essentia' ? (this.args[1] ?? '') : null;
     this.find = !!this.entry;
-    void loadItemKeys().then(invalidate);
+    void Promise.all([loadItemKeys(), loadAspects(book)]).then(invalidate);
   }
 
   /** The book over this map, once, when the address names an entry with pages; Back goes to `parent`. */
