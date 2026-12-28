@@ -3,8 +3,8 @@
 // - the site's pages (/quest/<id>, /compare, ...; src/routes.ts), which are all index.html;
 // - recipe and quest pages (/recipe/<item>/<handler>/<page>, /usage/..., /quest/<id>) get it with
 //   Open Graph tags: the name, the NEI tab or quest line, and a picture of the window;
-// - guide pages (/guide/...) get tags too, but only for link-preview apps, with a picture of the page's own;
-//   the Thaumonomicon's (/thaumonomicon/...) and the Lexica Botania's (/lexica/...) likewise, without a picture;
+// - book pages (/guide/..., /thaumonomicon/..., /lexica/...; meta.ts BOOK_PREVIEWS) get tags too, but only for link-preview
+//   apps, with a picture made when the site was built (the page's own, its icon, or the book's);
 // - /preview.png?<same query> opens that page in a headless browser (Browser Rendering), takes a
 //   screenshot of the window once it has drawn (src/preview.ts) and keeps it in R2 (previews.ts).
 //   Only link-preview apps start a render, and only while the month's render budget lasts.
@@ -12,9 +12,8 @@
 
 import puppeteer from '@cloudflare/puppeteer';
 import {
-  keepNoMiss, previewParams, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, tabIndex, tabAllows, guidePageOf, GUIDE_DIR,
-  thaumPageOf, thaumTags, THAUM_DIR, lexicaPageOf, lexicaTags, LEXICA_DIR, lexicaBlocks, STRUCTURE_TABS, structurePages, structurePreview,
-  type QuestIndex, type TabIndex, type GuidePreviews, type ThaumPreviews, type LexicaPreviews, type StructureList,
+  keepNoMiss, previewParams, pagePath, modeOf, dataDirOf, shardPath, withPreviewTags, questIndex, siteName, tabIndex, tabAllows, bookPageOf, pictureOf,
+  STRUCTURE_TABS, structurePages, structurePreview, type BookPreview, type QuestIndex, type TabIndex, type StructureList,
 } from './meta.ts';
 import {
   isLinkPreviewer, previewsIn, storedPicture, storedPictureBody, storePicture, cacheSeconds, previewKey, capOf, overCap, readCount, addRender,
@@ -73,24 +72,15 @@ async function respond(request: Request, env: Env, ctx: ExecutionContext): Promi
     const p = previewParams(url);
     if (p) return previewPage(request, url, p, env, ctx);
     const previewer = isLinkPreviewer(request.headers.get('user-agent'));
-    const guide = previewer ? guidePageOf(url) : null;
-    if (guide) return guidePreview(request, url, guide, env);
-    const thaum = previewer ? thaumPageOf(url) : null;
-    if (thaum) return bookPreview(request, url, env, 'thaumonomicon', thaums, THAUM_DIR, (all) => thaumTags(all, thaum));
-    const lexica = previewer ? lexicaPageOf(url) : null;
-    if (lexica) {
-      return bookPreview(request, url, env, 'lexica', lexicas, LEXICA_DIR, (all) => lexicaTags(all, lexica), ctx, async (all) => {
-        const blocks = lexicaBlocks(all, lexica);
-        return blocks && structurePreview(await structuresOf(env, url, new URLSearchParams()), blocks);
-      });
-    }
+    const book = previewer ? bookPageOf(url) : null;
+    if (book) return bookPreview(request, url, env, ctx, book.book, book.args);
     const at = matchPath(url.pathname);
     if (at?.page && (!(ROUTES as RouteTable)[at.page].dev || isDevHost(url.hostname))) return env.ASSETS.fetch(new URL('/', url.origin));
   }
   return env.ASSETS.fetch(request);
 }
 
-type VersionList = { versions: { id: string; label: string; manifest?: string }[] };
+type VersionList = { versions: { id: string; label: string; manifest?: string; books?: string[] }[] };
 
 // Manifests and objects never change once uploaded; a miss or error is kept only briefly. Browsers
 // get CORS headers from a zone rule on data.gtnh.app, so the cached copy doesn't need them.
@@ -172,44 +162,38 @@ const tabsOf = (env: Env, url: URL, p: URLSearchParams) =>
     return h ? tabIndex(h) : null;
   });
 
-const guides: VersionCache<GuidePreviews> = new Map();
-
-/** A guide page with tags, from the site's own files alone: no render, nothing from R2. */
-async function guidePreview(request: Request, url: URL, id: string, env: Env): Promise<Response> {
-  const page = await env.ASSETS.fetch(new URL('/', url.origin));
-  const none = new URLSearchParams();
-  const all = await perVersion(guides, none, () => assetJson<GuidePreviews>(env, url, `${GUIDE_DIR}previews.json`));
-  if (!page.ok || !all || !Object.hasOwn(all, id)) return page;
-  const [title, description, picture, width = 0] = all[id];
-  return tagged(request, page, {
-    site: siteName('guide', await versionLabel(env, url, none)),
-    title: title || 'GuideNH',
-    description,
-    image: picture && new URL(`/${GUIDE_DIR}${picture}`, url.origin).href,
-    small: width < 300,
-    url: url.href,
-  });
+const bookFiles = new Map<string, VersionCache<unknown>>();
+/** A file of a book of the latest version, read once per instance and version. */
+function bookFile(env: Env, url: URL, id: string, name: string): Promise<unknown> {
+  const k = `${id}/${name}`;
+  if (!bookFiles.has(k)) bookFiles.set(k, new Map());
+  return perVersion(bookFiles.get(k)!, new URLSearchParams(), (dir) => assetJson(env, url, `${dir}books/${k}`));
 }
 
-const thaums: VersionCache<ThaumPreviews> = new Map();
-const lexicas: VersionCache<LexicaPreviews> = new Map();
-
 /**
- * A Thaumonomicon or Lexica Botania page with tags; the page as it is when the book's file is missing or broken. A page
- * with a structure in NEI gets the picture of its multiblock tab.
+ * A book page with tags, from the site's own files; the page as it is when the book's file is missing or broken. Every
+ * version shows the latest's books. A multiblock page's picture is its structure's NEI tab (a render), when there is one.
  */
-async function bookPreview<T>(
-  request: Request, url: URL, env: Env, book: 'thaumonomicon' | 'lexica', cache: VersionCache<T>, dir: string, tagsOf: (all: T | null) => { title: string; description: string } | null,
-  ctx?: ExecutionContext, pictureOf?: (all: T | null) => Promise<URLSearchParams | null>,
-): Promise<Response> {
+async function bookPreview(request: Request, url: URL, env: Env, ctx: ExecutionContext, book: BookPreview, args: string[]): Promise<Response> {
   const page = await env.ASSETS.fetch(new URL('/', url.origin));
-  const none = new URLSearchParams();
-  const all = page.ok ? await perVersion(cache, none, () => assetJson<T>(env, url, `${dir}previews.json`)) : null;
-  const tags = page.ok ? tagsOf(all) : null;
+  const latest = page.ok ? (await versionsOf(env, url))?.versions.find((v) => v.id === 'latest') : undefined;
+  if (!latest?.books?.includes(book.id)) return page;
+  const [all, pictures] = await Promise.all([bookFile(env, url, book.id, 'previews.json'), bookFile(env, url, book.id, 'pictures.json')]);
+  const tags = book.tags(all, args);
   if (!tags) return page;
-  const q = ctx && pictureOf ? await pictureOf(all).catch(() => null) : null;
-  const image = q && (await pictureFor(q, env, url, ctx!)) ? `${url.origin}/preview.png?${q}` : undefined;
-  return tagged(request, page, { site: siteName(book, await versionLabel(env, url, none)), ...tags, image, url: url.href });
+  const dir = `${url.origin}/data/latest/books/`;
+  let image: string | undefined, small = true;
+  if (tags.image) [image, small] = [`${dir}${book.id}/${tags.image}`, (tags.width ?? 0) < 300];
+  const blocks = !image && book.blocks?.(all, args);
+  if (blocks) {
+    const q = await structuresOf(env, url, new URLSearchParams()).then((list) => structurePreview(list, blocks)).catch(() => null);
+    if (q && (await pictureFor(q, env, url, ctx))) [image, small] = [`${url.origin}/preview.png?${q}`, false];
+  }
+  if (!image) {
+    const file = pictureOf(pictures, tags.key);
+    image = file ? `${dir}pictures/${file}` : `${url.origin}/icon-512.png`;
+  }
+  return tagged(request, page, { site: siteName(book.id, latest.label), title: tags.title, description: tags.description, image, small, url: url.href });
 }
 
 /** Whether a link-preview app gets a picture for these parameters: stored, or taken now (waiting a little for it). */

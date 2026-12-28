@@ -217,6 +217,12 @@ jobs:
             echo "::warning title=No 3D structures::The game data has no structures."
           fi
 
+      - name: Make the books' link-preview pictures
+        # From NEI's icon sheets; failing, previews show the site's icon.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        run: node scripts/book-pictures.ts public/data/latest --summary
+
       - name: Count the guide's recipes
         # A report only: a tag without a recipe shows a note.
         if: steps.gamedata.outputs.found == 'true' && hashFiles('site/public/data/latest/books/guide/index.json') != ''

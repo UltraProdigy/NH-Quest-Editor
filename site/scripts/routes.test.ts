@@ -112,10 +112,9 @@ test('link previews are offered for the pages the table says, at the address the
   }
 });
 
-test('guide pages get tags for link-preview apps only, from the site\'s own files', async () => {
+/** The Worker with a site of these files (ASSETS), and what it was asked for. */
+function bookSite(json: Record<string, unknown>, site = worker) {
   const asked: string[] = [];
-  const previews = { 'gregtech:multiblocks/ebf.md': ['Blast <Furnace>', 'It is hot.', 'img/a.webp', 1024, 500], 'gregtech:index.md': ['Guide', ''] };
-  const json: Record<string, unknown> = { '/data/latest/books/guide/previews.json': previews, '/data/versions.json': { versions: [{ id: 'latest', label: '2.10' }] } };
   const env = {
     ASSETS: {
       fetch: async (r: Request | URL) => {
@@ -127,45 +126,61 @@ test('guide pages get tags for link-preview apps only, from the site\'s own file
   };
   const get = async (path: string, ua = 'Mozilla/5.0 (compatible; Discordbot/2.0)') => {
     asked.length = 0;
-    const r = await worker.fetch(new Request(`https://questbook.gtnh.app${path}`, { headers: { 'user-agent': ua } }), env, { waitUntil() {}, passThroughOnException() {} });
+    const r = await site.fetch(new Request(`https://questbook.gtnh.app${path}`, { headers: { 'user-agent': ua } }), env, { waitUntil() {}, passThroughOnException() {} });
     assert.equal(r.status, 200, path);
     return r.text();
   };
+  return { asked, get };
+}
+const LATEST = { versions: [{ id: 'latest', label: '2.10', books: ['guide', 'thaumonomicon', 'lexica'] }, { id: '2.9.3', label: '2.9.3' }] };
+const image = (html: string) => /og:image" content="([^"]*)"/.exec(html)?.[1];
+
+test('guide pages get tags for link-preview apps only, from the site\'s own files', async () => {
+  const previews = { 'gregtech:multiblocks/ebf.md': ['Blast <Furnace>', 'It is hot.', 'img/a.webp', 1024, 500], 'gregtech:index.md': ['Guide', ''], 'gregtech:b.md': ['B', 'Bee.'] };
+  const { asked, get } = bookSite({
+    '/data/latest/books/guide/previews.json': previews, '/data/latest/books/guide/pictures.json': { 'gregtech:b.md': 'b1.png' }, '/data/versions.json': LATEST,
+  });
   assert.ok(!(await get('/guide/gregtech/multiblocks/ebf', 'Mozilla/5.0')).includes('og:'));
   assert.deepEqual(asked, ['/']);
   const html = await get('/guide/gregtech/multiblocks/ebf');
-  for (const s of ['og:title" content="Blast &lt;Furnace&gt;"', 'It is hot.', 'https://questbook.gtnh.app/data/latest/books/guide/img/a.webp', 'summary_large_image', '2.10 Guide']) assert.ok(html.includes(s), s);
+  for (const s of ['og:title" content="Blast &lt;Furnace&gt;"', 'It is hot.', 'summary_large_image', '2.10 Guide']) assert.ok(html.includes(s), s);
+  assert.equal(image(html), 'https://questbook.gtnh.app/data/latest/books/guide/img/a.webp');
+  assert.equal(image(await get('/guide/gregtech/b')), 'https://questbook.gtnh.app/data/latest/books/pictures/b1.png');
   const first = await get('/guide');
-  assert.ok(first.includes('og:title" content="Guide"') && !first.includes('og:image'));
-  for (const path of ['/guide/gregtech/nope', '/guide/constructor', '/guide/gregtech/multiblocks/ebf?v=2.9.3']) assert.ok(!(await get(path)).includes('og:'), path);
-  assert.ok(!asked.includes('/data/latest/books/guide/previews.json'));
+  assert.ok(first.includes('og:title" content="Guide"') && first.includes('og:description" content="Guides to') && first.includes('content="summary"'));
+  assert.equal(image(first), 'https://questbook.gtnh.app/icon-512.png');
+  // Every version shows the latest's books.
+  for (const path of ['/guide/gregtech/nope', '/guide/constructor', '/guide/gregtech/multiblocks/ebf?v=2.9.3']) assert.ok((await get(path)).includes('og:title'), path);
 });
 
-test('Thaumonomicon pages get tags for link-preview apps, and stay as they are without the book\'s file', async () => {
+test('Thaumonomicon pages get tags and a picture for link-preview apps, and stay as they are without the book\'s file', async () => {
   const file = '/data/latest/books/thaumonomicon/previews.json';
-  const json: Record<string, unknown> = { '/data/versions.json': { versions: [{ id: 'latest', label: '2.10' }] } };
-  const env = {
-    ASSETS: {
-      fetch: async (r: Request | URL) => {
-        const path = new URL(r instanceof Request ? r.url : r).pathname;
-        return path === '/' ? new Response('<html><head><title>x</title></head></html>') : path in json ? Response.json(json[path]) : new Response('', { status: 404 });
-      },
-    },
-  };
-  const get = async (path: string, ua = 'Mozilla/5.0 (compatible; Discordbot/2.0)') => {
-    const r = await worker.fetch(new Request(`https://questbook.gtnh.app${path}`, { headers: { 'user-agent': ua } }), env, { waitUntil() {}, passThroughOnException() {} });
-    assert.equal(r.status, 200, path);
-    return r.text();
-  };
+  const json: Record<string, unknown> = { '/data/versions.json': LATEST };
+  const { get } = bookSite(json);
   assert.equal(await get('/thaumonomicon/ONE'), '<html><head><title>x</title></head></html>');
-  json[file] = { tabs: { ONE: 'First' }, research: { 'A B': ['Entry <A>', 'Our words.', 'ONE'], C: ['Entry C', '', 'ONE'] } };
+  json[file] = { tabs: { ONE: 'First' }, research: { 'A B': ['Entry <A>', 'Our words.', 'ONE'], C: ['Entry C', '', 'ONE'] }, aspects: { ignis: 'Ignis' } };
+  json['/data/latest/books/thaumonomicon/pictures.json'] = { 'A B': 'ab.png', 'essentia/ignis': 'fire.png', '': 'tome.png' };
   const html = await get('/thaumonomicon/ONE/A%20B/3');
   for (const s of ['og:title" content="Entry &lt;A&gt;"', 'Our words.', '2.10 Thaumonomicon', 'content="summary"']) assert.ok(html.includes(s), s);
-  assert.ok(!html.includes('og:image'));
+  assert.equal(image(html), 'https://questbook.gtnh.app/data/latest/books/pictures/ab.png');
+  assert.equal(image(await get('/thaumonomicon/ONE/C')), 'https://questbook.gtnh.app/data/latest/books/pictures/tome.png');
+  const essentia = await get('/thaumonomicon/essentia/ignis');
+  assert.ok(essentia.includes('og:title" content="Ignis · Essentia Sources"'));
+  assert.equal(image(essentia), 'https://questbook.gtnh.app/data/latest/books/pictures/fire.png');
   assert.ok((await get('/thaumonomicon/ONE')).includes('og:title" content="First · Thaumonomicon"'));
   assert.ok((await get('/thaumonomicon')).includes('og:title" content="Thaumonomicon"'));
   assert.ok(!(await get('/thaumonomicon/ONE/C', 'Mozilla/5.0')).includes('og:'));
-  assert.ok(!(await get('/thaumonomicon/ONE/C?v=2.9.3')).includes('og:'));
+  assert.ok((await get('/thaumonomicon/ONE/C?v=2.9.3')).includes('og:title" content="Entry C"'));
+});
+
+test('a book the latest version doesn\'t list gets no tags', async () => {
+  // A Worker of its own: versions.json is read once per instance.
+  const fresh = (await import(`${workerPath}?unlisted`)).default as typeof worker;
+  const { get } = bookSite({
+    '/data/versions.json': { versions: [{ id: 'latest', label: '2.10', books: ['guide'] }] },
+    '/data/latest/books/lexica/previews.json': { categories: { wet: 'Wet' }, entries: {} },
+  }, fresh);
+  assert.ok(!(await get('/lexica/wet')).includes('og:'));
 });
 
 test('a title or text with a $ in it stays as written', () => {
