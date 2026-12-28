@@ -9,12 +9,12 @@
 // dropdown (the "%" search does read the subsets), and the quantity (it only matters for cheating
 // items in, and for Ctrl + A).
 
-import { type Gfx, type TipLine, type TouchView, keys as heldKeys, pointer, softKeyboard, SwipePager } from '../gui/core.ts';
+import { Gfx, type TipLine, type TouchView, keys as heldKeys, pointer, softKeyboard, SwipePager } from '../gui/core.ts';
 import { texture } from '../gui/assets.ts';
 import { animating, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import {
-  loadList, itemList, loadTooltips, tooltipData, itemName, englishName, itemMod, itemKeyAt, drawNeiItem, itemTooltipLines,
+  loadList, itemList, loadTooltips, tooltipData, itemName, englishName, itemMod, itemKeyAt, drawNeiItem, neiStillIcon, itemTooltipLines,
 } from './data.ts';
 import { getFilter, formatSearch, stripFormatting, setSubsets, type SearchItem } from './search.ts';
 import type { NeiTooltips } from './model.ts';
@@ -261,7 +261,64 @@ interface Slot {
   borders: [boolean, boolean, boolean, boolean];
 }
 
+function drawSlotIcons(gfx: Gfx, sl: Slot) {
+  if (sl.group >= 0 && !sl.extended && sl.bgItem >= 0) {
+    drawNeiItem(gfx, sl.bgItem, sl.rect.x + 2, sl.rect.y);
+    drawNeiItem(gfx, sl.item, sl.rect.x, sl.rect.y + 2);
+  } else drawNeiItem(gfx, sl.item, sl.rect.x + 1, sl.rect.y + 1);
+}
+
+const stillSlot = (sl: Slot) => neiStillIcon(sl.item) && (sl.group < 0 || sl.extended || sl.bgItem < 0 || neiStillIcon(sl.bgItem));
+
+/**
+ * The page's still icons, drawn once into a canvas of their own and copied in each frame: a full
+ * screen of icons from dozens of sheets redrawn on every mouse move lagged on large screens.
+ */
+class IconCache {
+  private canvas: HTMLCanvasElement | null = null;
+  private key = '';
+  private list: unknown = null;
+
+  draw(gfx: Gfx, slots: Slot[], list: unknown) {
+    if (!slots.length || typeof document === 'undefined') return slots.forEach((sl) => drawSlotIcons(gfx, sl));
+    // Icons spill up to 8 units around their slot.
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const { rect: r } of slots) {
+      x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y);
+      x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h);
+    }
+    const X = gfx.dx(x0 - 8), Y = gfx.dy(y0 - 8), W = gfx.dx(x1 + 8) - X, H = gfx.dy(y1 + 8) - Y;
+    const still = slots.map(stillSlot);
+    let key = `${gfx.ox},${gfx.oy},${gfx.s},${X},${Y},${W},${H}`;
+    for (let i = 0; i < slots.length; i++) {
+      const sl = slots[i];
+      key += `|${sl.rect.x},${sl.rect.y},${sl.item},${still[i] ? 1 : 0},${sl.group >= 0 && !sl.extended ? sl.bgItem : -1}`;
+    }
+    if (key !== this.key || list !== this.list || !this.canvas) {
+      const c = (this.canvas ??= document.createElement('canvas'));
+      if (c.width !== W || c.height !== H) {
+        c.width = W;
+        c.height = H;
+      } else c.getContext('2d')!.clearRect(0, 0, W, H);
+      const g = c.getContext('2d')!;
+      g.imageSmoothingEnabled = false;
+      const off = new Gfx(g);
+      off.ox = gfx.ox - X;
+      off.oy = gfx.oy - Y;
+      off.s = gfx.s;
+      off.base = gfx.base;
+      off.now = gfx.now;
+      slots.forEach((sl, i) => still[i] && drawSlotIcons(off, sl));
+      this.key = key;
+      this.list = list;
+    }
+    gfx.g.drawImage(this.canvas, X, Y);
+    slots.forEach((sl, i) => !still[i] && drawSlotIcons(gfx, sl));
+  }
+}
+
 export class ItemPanelOverlay {
+  private icons = new IconCache();
   private W = 0;
   private H = 0;
   private gui: GuiArea = { x: 0, y: 0, w: 176, h: 166 };
@@ -516,12 +573,7 @@ export class ItemPanelOverlay {
         if (sl.group >= 0) gfx.fill(sl.rect.x, sl.rect.y, SLOT, SLOT, GROUP_BG);
       }
       for (const sl of slots) if (sl.group >= 0) drawBorders(gfx, sl);
-      for (const sl of slots) {
-        if (sl.group >= 0 && !sl.extended && sl.bgItem >= 0) {
-          drawNeiItem(gfx, sl.bgItem, sl.rect.x + 2, sl.rect.y);
-          drawNeiItem(gfx, sl.item, sl.rect.x, sl.rect.y + 2);
-        } else drawNeiItem(gfx, sl.item, sl.rect.x + 1, sl.rect.y + 1);
-      }
+      this.icons.draw(gfx, slots, list);
     }
 
     // History: a dashed line (dash.png in the history colour) and the items.

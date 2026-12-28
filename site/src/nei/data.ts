@@ -601,6 +601,15 @@ export function drawNeiItem(gfx: Gfx, i: number, x: number, y: number, label = '
   if (label) drawStackLabel(gfx, label, x, y);
 }
 
+/** Whether drawNeiItem draws item i still, from a loaded sheet (the same picture every frame). */
+export function neiStillIcon(i: number): boolean {
+  if (i < 0 || !items || questIcon(i)) return false;
+  const fluid = items.fluid?.[i];
+  if (fluid && (itemInfo(fluid)?.f ?? 0) > 1) return false;
+  const cell = items.icons[i];
+  return cell >= 0 && !!image(dataUrl(`${DIR}icons/${Math.floor(cell / ICON_CELLS)}.png`));
+}
+
 /** Draw an item by key at any slot size from NEI's icon sheets; false when NEI has no icon for it. */
 function drawNeiKey(gfx: Gfx, key: string, x: number, y: number, size: number): boolean {
   const i = itemIndexOf(key);
