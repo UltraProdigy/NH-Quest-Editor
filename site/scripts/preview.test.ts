@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  keepNoMiss, bookPageOf, guideTags, lexicaTags, pictureOf, previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName, thaumTags, BOOK_PREVIEWS,
-  type GuidePreviews, type LexicaPreviews, type ThaumPreviews,
+  keepNoMiss, bookPageOf, draconicTags, guideTags, lexicaTags, pictureOf, previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName, thaumTags, BOOK_PREVIEWS,
+  type DraconicPreviews, type GuidePreviews, type LexicaPreviews, type ThaumPreviews,
 } from '../worker/meta.ts';
 import { BOOK_IDS, hostRedirect } from '../src/routes.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
@@ -98,7 +98,7 @@ test('every book with a route has a link preview, found by its address with or w
     [['lexica'], ['lexica', 'wet', 'a:b.name', '2'], ['lexica', 'wet'], ['thaumonomicon', 'essentia', 'ignis'], ['guide', 'gregtech', 'a.md'], null, null],
   );
   assert.deepEqual(BOOK_PREVIEWS.map((b) => b.id), BOOK_IDS.filter((id) => id !== 'questbook' && id !== 'nei'));
-  assert.deepEqual(BOOK_PREVIEWS.map((b) => siteName(b.id, '2.10')), ['GTNH 2.10 Guide', 'GTNH 2.10 Thaumonomicon', 'GTNH 2.10 Lexica Botania']);
+  assert.deepEqual(BOOK_PREVIEWS.map((b) => siteName(b.id, '2.10')), ['GTNH 2.10 Guide', 'GTNH 2.10 Thaumonomicon', 'GTNH 2.10 Lexica Botania', 'GTNH 2.10 Draconic Evolution']);
 });
 
 test('the guide\'s tags: a page with its picture, a page without, an unknown page, the front page', () => {
@@ -108,6 +108,14 @@ test('the guide\'s tags: a page with its picture, a page without, an unknown pag
   assert.equal(guideTags(all, ['gregtech', 'b'])!.image, undefined);
   for (const args of [['gregtech', 'nope'], ['constructor']]) assert.deepEqual(guideTags(all, args), { title: 'GuideNH', description: 'Guides to the mods and machines of GTNH.' });
   for (const bad of [null, 'x', []]) assert.equal(guideTags(bad as never, []), null);
+});
+
+test('the Draconic Evolution tablet\'s tags: an entry, the tablet', () => {
+  const all = { entries: { core: ['Draconic Core', 'A core.'], bare: ['Bare', ''] } } as DraconicPreviews;
+  assert.deepEqual(draconicTags(all, ['core']), { title: 'Draconic Core', description: 'A core.', key: 'core' });
+  assert.match(draconicTags(all, ['bare'])!.description, /^The Information Tablet/);
+  for (const args of [[], ['constructor'], ['nope']]) assert.equal(draconicTags(all, args)!.title, 'Draconic Evolution');
+  for (const bad of [null, 'x', {}]) assert.equal(draconicTags(bad as never, ['core']), null);
 });
 
 test('a page\'s picture is its own, else the book\'s, and only a plain file name', () => {

@@ -224,6 +224,13 @@ export function buildDraconic(src: string, out: string, neiDir?: string): Stats 
     }
   }
   save('index.json', Buffer.from(JSON.stringify(index)));
+  // For link previews (worker/meta.ts): each entry's name and the start of its text, and its item.
+  const start = (e: Entry) => {
+    const text = e.parts.filter((p) => typeof p === 'string').join(' ').replace(/§./g, '').replace(/\s+/g, ' ').trim();
+    return text.length > 200 ? `${text.slice(0, 200).replace(/\s+\S*$/, '')}...` : text;
+  };
+  save('previews.json', Buffer.from(JSON.stringify({ entries: Object.fromEntries(index.entries.map((e) => [e.id, [e.name, start(e)]])) })));
+  save('icons.json', Buffer.from(JSON.stringify(Object.fromEntries(index.entries.flatMap((e) => (e.item ? [[e.id, e.item]] : []))))));
   for (const code of others) {
     const seen = new Map<string, number>();
     // Pages in the English order keep its ids, also where an info page's name is translated.

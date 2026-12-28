@@ -159,6 +159,18 @@ export function lexicaTags(all: LexicaPreviews | null, [category = '', key = '']
   return { title: 'Lexica Botania', description: 'The book of Botania and its addons in GTNH: entries, recipes and mana costs.' };
 }
 
+/** What scripts/build-draconic.ts says of the Draconic Evolution tablet's entries: name and the start of its text. */
+export type DraconicPreviews = { entries?: Record<string, [name: string, text: string]> };
+
+export function draconicTags(all: DraconicPreviews | null, [id = '']: readonly string[]): BookTags | null {
+  const entries = all && typeof all === 'object' ? all.entries : null;
+  if (!entries || typeof entries !== 'object') return null;
+  const e = Object.hasOwn(entries, id) ? entries[id] : null;
+  const about = 'The Information Tablet of Draconic Evolution: its items, machines and how to make them.';
+  if (Array.isArray(e) && e[0] && typeof e[0] === 'string') return { title: e[0], description: (typeof e[1] === 'string' && e[1]) || about, key: id };
+  return { title: 'Draconic Evolution', description: about };
+}
+
 /**
  * The books with link previews. A book's builder writes previews.json (read by `tags`) and icons.json (a page key -> the
  * item that pictures it) in data/latest/books/<id>/; scripts/book-pictures.ts turns icons.json into pictures.json.
@@ -181,6 +193,7 @@ export const BOOK_PREVIEWS: readonly BookPreview[] = [
     id: 'lexica', name: 'Lexica Botania', item: 'Botania:lexicon@0',
     tags: (all, args) => lexicaTags(all as LexicaPreviews, args), blocks: (all, args) => lexicaBlocks(all as LexicaPreviews, args),
   },
+  { id: 'draconic', name: 'Draconic Evolution', item: 'DraconicEvolution:infoTablet@0', tags: (all, args) => draconicTags(all as DraconicPreviews, args) },
 ];
 
 /** The book and the parts of its address; null for other addresses. */
