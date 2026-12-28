@@ -15,12 +15,15 @@ export const BOOKS: Record<BookId, { name: string; short: string }> = {
   guide: { name: 'GuideNH', short: 'Guide' },
   thaumonomicon: { name: 'Thaumonomicon', short: 'Thaum' },
   lexica: { name: 'Lexica Botania', short: 'Lexica' },
+  draconic: { name: 'Draconic Evolution', short: 'Draconic' },
 };
 
 /** The Thaumonomicon's own item. */
 export const isThaumonomicon = (key: string) => /^thaumcraft:itemthaumonomicon(@|$)/i.test(key);
 /** The Lexica Botania's. */
 export const isLexica = (key: string) => /^botania:lexicon(@|$)/i.test(key);
+/** The Draconic Evolution tablet's. */
+export const isDraconicTablet = (key: string) => /^draconicevolution:infotablet(@|$)/i.test(key);
 
 /** Opens a tab's first screen over another. */
 type Reader = (from: Screen) => void;

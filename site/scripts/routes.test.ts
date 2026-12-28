@@ -41,6 +41,8 @@ const ADDRESSES: [string, string][] = [
   ['/lexica', '#/lexica'],
   ['/lexica/mana', '#/lexica/mana'],
   ['/lexica/generationFlowers/tile.botania:flower.beegonia.name/2', '#/lexica/generationFlowers/tile.botania%3Aflower.beegonia.name/2'],
+  ['/draconic', '#/draconic'],
+  ['/draconic/energy-storage-multiblock', '#/draconic/energy-storage-multiblock'],
 ];
 const QUERIES = ['', '?v=2.9.3', '?v=2.9.3&vs=2.9.0', '?preview=1', '?pr=12'];
 const UNKNOWN = ['/nope', '/neii', '/Nei', '/guides', '/data/latest/nope.json', '/home', '/constructor', '/toString/x', '/%72ecipe/x', '/n%65i', '/quest%2Fx'];
@@ -202,6 +204,7 @@ test('a tab shows only when its version has data for it', () => {
   assert.deepEqual(booksWithData(), ['questbook', 'nei']);
   assert.deepEqual(booksWithData([]), ['questbook', 'nei']);
   assert.deepEqual(booksWithData(['lexica', 'guide', 'nope']), ['questbook', 'nei', 'guide', 'lexica']);
+  assert.deepEqual(booksWithData(['draconic', 'lexica']), ['questbook', 'nei', 'lexica', 'draconic']);
 });
 
 test('the Worker sends nei.gtnh.app and the books\' hosts on to their page on the questbook, files and pictures staying put', async () => {
@@ -223,6 +226,7 @@ test('the Worker sends nei.gtnh.app and the books\' hosts on to their page on th
     ['https://guide.gtnh.app/guide/gregtech/x', 'https://questbook.gtnh.app/guide/gregtech/x'],
     ['https://thaumonomicon.gtnh.app/TB/The%20One%20Ring/2', 'https://questbook.gtnh.app/thaumonomicon/TB/The%20One%20Ring/2'],
     ['https://lexica.gtnh.app/basics/pureDaisy/1?q=a%26b', 'https://questbook.gtnh.app/lexica/basics/pureDaisy/1?q=a%26b'],
+    ['https://draconic.gtnh.app/comets', 'https://questbook.gtnh.app/draconic/comets'],
   ];
   for (const [from, to] of cases) {
     const r = await get(from);

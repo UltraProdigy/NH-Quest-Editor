@@ -40,7 +40,7 @@ import { neiPageUnder, type HistoryState } from './tabs.ts';
 import { loadItemKeys, neiKey } from './itemKeys.ts';
 import type { BookId, Page } from './routes.ts';
 import { recipeOfPage } from './routes.ts';
-import { installBooks, bookOf, eKey, isLexica, isThaumonomicon, openBook, otherBook, questGuide, shownBooks, tabMemory, typing } from './books.ts';
+import { installBooks, bookOf, eKey, isDraconicTablet, isLexica, isThaumonomicon, openBook, otherBook, questGuide, shownBooks, tabMemory, typing } from './books.ts';
 import { NeiOptions } from './screens/neiOptions.ts';
 import { installTabBar } from './tabBar.ts';
 import { watchLoading, installPreview, PREVIEW_SCALE } from './preview.ts';
@@ -242,6 +242,7 @@ async function start() {
   const guideReader = () => import('./guide/screen.ts');
   const thaumReader = () => import('./thaum/screen.ts');
   const lexicaReader = () => import('./lexica/screen.ts');
+  const draconicReader = () => import('./draconic/screen.ts');
   installBooks({
     questbook: (from) => host.show(new QuestLinesScreen(from)),
     nei: openNeiInventory,
@@ -267,6 +268,13 @@ async function start() {
         },
         () => location.assign(addressFor('#/lexica')),
       ),
+    draconic: (from) =>
+      void draconicReader().then(
+        ({ DraconicScreen }) => {
+          if (host.screen === from) host.show(new DraconicScreen(from));
+        },
+        () => location.assign(addressFor('#/draconic')),
+      ),
   });
   const openResearch = (from: Screen, key: string, page: number) =>
     void thaumReader().then((r) => r.openResearch(from, key, page), (e) => console.warn('Thaumonomicon:', e));
@@ -279,6 +287,7 @@ async function start() {
     // A book opens itself, rather than the guide's page about it.
     if (isThaumonomicon(key) && books.includes('thaumonomicon')) return openBook(from, 'thaumonomicon');
     if (isLexica(key) && books.includes('lexica')) return openBook(from, 'lexica');
+    if (isDraconicTablet(key) && books.includes('draconic')) return openBook(from, 'draconic');
     void (async () => {
       if (books.includes('guide')) {
         const [{ openPage }, { loadGuide, itemPage }] = await Promise.all([guideReader(), import('./guide/data.ts')]);
@@ -288,6 +297,8 @@ async function start() {
       }
       // An item without a page of the guide's has the Lexica's entry.
       if (books.includes('lexica')) await (await lexicaReader()).openItem(from, key);
+      // Then the Draconic Evolution tablet's.
+      if (books.includes('draconic') && host.screen === from) await (await draconicReader()).openItem(from, key);
     })().catch((e) => console.warn('G:', e));
   };
   const linksLoaded = (has: (id: string) => boolean) => {
@@ -423,6 +434,9 @@ async function start() {
     lexica: async (args) => shownBooks().includes('lexica') && withReader(lexicaReader, ({ lexicaAt }) => {
       if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(lexicaAt(host.screen, map, args), false);
     }, () => (sorry = 'The Lexica Botania could not load. Try its tab again in a moment.')),
+    draconic: async (args) => shownBooks().includes('draconic') && withReader(draconicReader, ({ draconicAt }) => {
+      if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(draconicAt(host.screen, map, args), false);
+    }, () => (sorry = 'The Draconic Evolution tablet could not load. Try its tab again in a moment.')),
     compare: ([arg]) => {
       if (host.screen instanceof CompareScreen) return true;
       if (arg === 'recipes' || arg === 'changelog') compareUi.tab = arg;
