@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { keyOf, stackOf } from './book-data.ts';
 import type { ShownIn } from './book-quests.ts';
-import { buildThaum, FORMAT, report } from './build-thaum.ts';
+import { buildThaum, FORMAT, PACK, report } from './build-thaum.ts';
 import { NeiRecipes, type BookRecipe } from './thaum-match.ts';
 import { questResearch, researchFor } from './thaum-quests.ts';
 import { shardOf, type NeiHandler, type NeiIndexShard, type NeiItems, type NeiRecipe, type Slot } from '../src/nei/model.ts';
@@ -327,6 +327,37 @@ test('build: with the addons\' texts, only those with a mod that allows it, and 
   assert.equal(readFileSync(join(out, 'NOTICE.txt'), 'utf8'), 'Whose they are.');
   assert.deepEqual([stats.told, stats.untold], [2, 7]);
   for (const f of all(out)) assert.doesNotMatch(readFileSync(join(out, f), 'utf8'), /Made-up page text|tc\.research/, f);
+  rmSync(root, { recursive: true });
+});
+
+test('build: our summaries stand for left-out pages, the pack\'s own texts are shown and credited, and stale ones are warned of', () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-thaum-'));
+  const { src, neiDir, out } = fixture(root, (b) => {
+    Object.assign(b, { pageText: true, sources: { Open: { name: 'Open Mod' }, [PACK]: { name: 'Pack Core' } }, leftOut: { Shut: 'Shut Mod' } });
+    Object.assign(b.research[2], { pages: [
+      { t: 'text', withheld: 'Shut' }, { t: 'text', withheld: 'unknown' }, { t: 'text', text: 'Open text.', by: 'Open' }, { t: 'text', withheld: 'Shut' },
+    ] });
+  });
+  writeFileSync(join(src, 'NOTICE.txt'), 'Whose they are.');
+  const summaries = { pages: { A: { 1: 'Our summary.', 3: 'Not for a shown page.', 4: 'Not used: the pack has its own.' }, NOBODY: { 1: 'Gone.' } }, pack: { A: { 4: 'The pack\'s text.' } } };
+  const stats = buildThaum(src, out, neiDir, {}, undefined, false, summaries);
+  const index = json(out, 'index.json');
+  assert.deepEqual(json(out, index.chunks[0]).research.A.pages, [
+    { t: 'text', out: 'Shut', sum: 'Our summary.' }, { t: 'text', out: 'unknown' }, { t: 'text', text: 'Open text.' }, { t: 'text', text: 'The pack\'s text.' },
+  ]);
+  assert.deepEqual(index.research[0].by, ['Open', PACK]);
+  assert.deepEqual(Object.keys(index.sources), ['Open', PACK]);
+  assert.deepEqual([stats.summed, stats.packed, stats.told, stats.untold], [1, ['A#4'], 2, 2]);
+  assert.deepEqual(stats.warnings, ['a summary for A#3, which isn\'t a page left out', 'a summary for NOBODY#1, which isn\'t a page left out']);
+  assert.match(report(stats), /2 more only marked: 1 of those with our own summary; 1 shown as the pack's own text/);
+  // Without the core mod among the sources its text isn't shown.
+  const { src: bare, neiDir: nei2, out: out2 } = fixture(join(root, 'b'), (b) => {
+    Object.assign(b, { pageText: true, sources: { Open: { name: 'Open Mod' } }, leftOut: { Shut: 'Shut Mod' } });
+    Object.assign(b.research[2], { pages: [{ t: 'text', withheld: 'Shut' }] });
+  });
+  writeFileSync(join(bare, 'NOTICE.txt'), 'Whose they are.');
+  buildThaum(bare, out2, nei2, {}, undefined, false, { pages: {}, pack: { A: { 1: 'The pack\'s text.' } } });
+  assert.deepEqual(json(out2, json(out2, 'index.json').chunks[0]).research.A.pages, [{ t: 'text', out: 'Shut' }]);
   rmSync(root, { recursive: true });
 });
 
