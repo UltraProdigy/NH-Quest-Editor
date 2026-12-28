@@ -10,6 +10,7 @@ import { PopContextMenu } from '../gui/popup.ts';
 import { stripFormatting, stringWidth } from '../gui/font.ts';
 import { tr } from '../gui/lang.ts';
 import { line as getLine, quest as getQuest, linesContaining } from '../store.ts';
+import { UNLISTED_ICON } from '../lib/unlisted.ts';
 import { reviewing, setShowBefore, stopReview } from '../review/session.ts';
 import type { ReviewItem } from '../review/diff.ts';
 import { itemTitle, itemDetails, lineName } from '../review/format.ts';
@@ -243,7 +244,7 @@ export class CompareScreen extends Screen {
     for (const g of order) {
       const all = groups.get(g);
       if (!all) continue;
-      const lineRef = getLine(g) ?? reviewing.data?.result.before.lines.find((l) => l.id === g);
+      const lineRef = g === 'none' ? { icon: UNLISTED_ICON } : getLine(g) ?? reviewing.data?.result.before.lines.find((l) => l.id === g);
       if (lineRef?.icon) panels.push(new PanelGeneric(new Rect(0, cy, 16, 16), itemTexture(lineRef.icon)));
       panels.push(new PanelTextBox(new Rect(18, cy + 4, w - 18, 12), `§l${groupTitle(g)}§r §7(${all.length})`).setColor(col('text_header')));
       cy += 18;
@@ -482,7 +483,7 @@ function groupByLine(items: ReviewItem[], beforeLines: { id: string; quests: [st
   return groups;
 }
 
-const groupTitle = (g: string) => (g === 'book' ? 'Questbook' : g === 'none' ? 'Unassigned Quests' : lineName(g));
+const groupTitle = (g: string) => (g === 'book' ? 'Questbook' : g === 'none' ? 'Unlisted Quests' : lineName(g));
 
 /** "Iron Plate x2 from Iron Ingot x3": a recipe in a line of text. */
 function recipeText(kind: Parameters<typeof sides>[0]['kind'], r: NeiRecipe): string {

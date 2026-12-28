@@ -23,7 +23,7 @@ import { animating } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { word, hotkey } from '../lib/gameWords.ts';
 import {
-  handlerList, recipe as getRecipe, recipesFor, usagesFor, slotItem, slotItems, slotObj, slotAmount, drawNeiItem,
+  handlerList, recipe as getRecipe, recipesFor, usagesFor, slotItem, slotItems, slotObj, slotAmount, drawNeiItem, drawStackSize,
   itemTooltipLines, itemKeyAt, itemName, itemIndexOf, shiftSlot, questTab, extraRecipes, structureTab, type HandlerRecipes, type RecipeNote,
   type StructurePage,
 } from './data.ts';
@@ -413,10 +413,10 @@ export class RecipeScreen extends Screen {
   }
 
   /** GuiRecipeCatalyst: a grid of 16 px slots, filled column by column from the right. */
-  private catalysts(): { rect: Rect; slots: { x: number; y: number; slot: number }[] } | null {
+  private catalysts(): { rect: Rect; slots: { x: number; y: number; slot: number; n: number }[] } | null {
     const h = this.handler();
     const sp = this.structurePage();
-    const items = sp ? sp.catalysts() : (h?.catalysts ?? []).map((c) => slotItems(c)[0]).filter((i) => i !== undefined && i >= 0);
+    const items = sp ? sp.catalysts() : (h?.catalysts ?? []).map((c) => ({ i: slotItems(c)[0], n: 1 })).filter(({ i }) => i !== undefined && i >= 0);
     if (!items.length) return null;
     const avail = this.ySize - 5;
     const perCol = Math.floor(Math.max(0, avail - 2 - 12) / 16);
@@ -428,10 +428,11 @@ export class RecipeScreen extends Screen {
     const w = cols * 16 + padStart + padEnd;
     const hh = rows * 16 + padBlock * 2;
     const x = this.gl - w + (this.modern ? 5 : 4), y = this.gt;
-    const slots = items.map((slot, i) => ({
+    const slots = items.map(({ i: slot, n }, i) => ({
       x: x + padStart + cols * 16 - 16 - Math.floor(i / rows) * 16,
       y: y + padBlock + (i % rows) * 16,
       slot,
+      n,
     }));
     return { rect: { x, y, w, h: hh }, slots };
   }
@@ -1008,6 +1009,7 @@ export class RecipeScreen extends Screen {
     }
     for (const s of cat.slots) {
       drawNeiItem(gfx, s.slot, s.x, s.y);
+      if (s.n > 1) drawStackSize(gfx, s.n, s.x, s.y);
       if (inside({ x: s.x, y: s.y, w: 16, h: 16 }, mx, my)) gfx.fill(s.x, s.y, 16, 16, 0x80ffffff);
     }
   }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { standardLines } from '../src/nei/text.ts';
-import { plainIndexKey, shardOf, INDEX_SHARDS } from '../src/nei/model.ts';
+import { plainIndexKey, shardOf, INDEX_SHARDS, wideReadable } from '../src/nei/model.ts';
 import { gtLookup, nbtFluid, canonicalNbt } from './gtLookup.ts';
 
 test('standard GT description lines match what GregTech draws', () => {
@@ -92,4 +92,9 @@ test('NBT compares regardless of key order', () => {
   const b = '{author:"A",display:{Name:"Reads, \\"x\\""},output:{Damage:0s,id:5536s,Count:1b},title:"T",pages:[0:"p, q",1:"r"]}';
   assert.equal(canonicalNbt(a), canonicalNbt(b));
   assert.notEqual(canonicalNbt(a), canonicalNbt(b.replace('"T"', '"U"')));
+});
+
+test('stack sizes as NEI shortens them: at most four characters, no decimals', () => {
+  assert.deepEqual([1, 64, 999, 9999, 10000, 12345, 999999, 1234567].map(wideReadable), ['1', '64', '999', '9999', '10k', '12k', '999k', '1M']);
+  assert.equal(wideReadable(12345678), '12M');
 });

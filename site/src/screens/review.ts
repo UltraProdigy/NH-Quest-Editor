@@ -11,6 +11,7 @@ import {
 import { PanelTextField } from '../gui/textfield.ts';
 import { tr } from '../gui/lang.ts';
 import { book, line as getLine, quest as getQuest, linesContaining } from '../store.ts';
+import { UNLISTED_ICON } from '../lib/unlisted.ts';
 import {
   openPullRequests, questFileCount, knownQuestFileCount, getToken, setToken, rate, REPO, type PullRequest, type FileCount,
 } from '../review/github.ts';
@@ -404,8 +405,8 @@ export class ReviewScreen extends Screen {
       if (!all) continue;
       const shown = ui.hideTicked ? all.filter((it) => !isTicked(it)) : all;
       if (!shown.length) continue;
-      const lineRef = getLine(g) ?? data.result.before.lines.find((l) => l.id === g);
-      const title = g === 'book' ? 'Questbook' : g === 'none' ? 'Unassigned Quests' : lineName(g);
+      const lineRef = g === 'none' ? { icon: UNLISTED_ICON } : getLine(g) ?? data.result.before.lines.find((l) => l.id === g);
+      const title = g === 'book' ? 'Questbook' : g === 'none' ? 'Unlisted Quests' : lineName(g);
       panels.push(new PanelTick(new Rect(0, cy, 16, 16), () => all, refresh));
       if (lineRef?.icon) panels.push(new PanelGeneric(new Rect(18, cy, 16, 16), itemTexture(lineRef.icon)));
       const done = all.filter(isTicked).length;

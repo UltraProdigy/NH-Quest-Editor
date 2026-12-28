@@ -6,6 +6,7 @@ import { drawString, stringWidth } from '../gui/font.ts';
 import { invalidate } from '../gui/frame.ts';
 import { drawMultilineTip } from '../nei/draw.ts';
 import { aspectInfo, aspectKeyOf } from '../nei/aspects.ts';
+import { slotAmount } from '../nei/data.ts';
 import { loadItemKeys } from '../itemKeys.ts';
 import { loadAspects } from './neiRecipes.ts';
 import { isPhone, type MenuRow } from '../phoneMenu.ts';
@@ -20,7 +21,7 @@ import type { Aspect, Book } from './model.ts';
 import type { ThaumScreen } from './screen.ts';
 
 const PHONE_ZOOM = 1.6;
-const CELL = 20, SLOT = 18;
+const CELL = 20, SOURCE = 20, SOURCE_H = 28;
 /** The accent of the pages: Thaumcraft's purple. */
 const ACCENT = 0xff6a3d8f;
 
@@ -118,20 +119,27 @@ function grid(book: Book, width: number, picked: string | null, pick: (a: Aspect
   return rows;
 }
 
-/** The items holding an aspect, in rows of slots; only the rows on the screen are drawn. */
+/** The items holding an aspect, in rows of slots with the amount each gives under it; only the rows on the screen are drawn. */
 function slots(list: { item: number; n: number }[], width: number): Block[] {
-  const cols = Math.max(1, Math.floor(width / SLOT));
+  const cols = Math.max(1, Math.floor(width / SOURCE)), left = Math.floor((width - cols * SOURCE) / 2);
   const rows: Block[] = [];
   for (let i = 0; i < list.length; i += cols) {
     const some: What[] = list.slice(i, i + cols).map(({ item, n }) => ({ slot: { i: item, n } }));
-    const under = (mx: number, my: number) => (my >= 1 && my < 17 && mx >= 0 && (mx % SLOT) < 16 ? some[Math.floor(mx / SLOT)] : undefined);
+    const under = (mx: number, my: number) => {
+      const off = (mx - left) % SOURCE;
+      return my >= 1 && my < 17 && mx >= left && off >= 2 && off < 18 ? some[Math.floor((mx - left) / SOURCE)] : undefined;
+    };
     rows.push({
-      h: SLOT,
+      h: SOURCE_H,
       draw(gfx, mx, my) {
         const top = gfx.dy(0);
-        if (top > gfx.g.canvas.height || top + SLOT * gfx.s < 0) return;
+        if (top > gfx.g.canvas.height || top + SOURCE_H * gfx.s < 0) return;
         const lit = under(mx, my);
-        some.forEach((w, j) => drawWhat(gfx, w, j * SLOT, 1, w === lit, true, INK));
+        some.forEach((w, j) => {
+          const x = left + j * SOURCE, n = `×${slotAmount(w.slot)}`;
+          drawWhat(gfx, w, x + 2, 1, w === lit, false, INK);
+          drawString(gfx, n, x + Math.floor((SOURCE - stringWidth(n)) / 2) + 1, 18, INK.dim);
+        });
       },
       at(mx, my) {
         const w = under(mx, my);
@@ -291,7 +299,8 @@ export class EssentiaScreen extends Screen {
     return super.tooltip(mx, my);
   }
   private hover(hit: Hit): Tooltip {
-    const { tip, nei, item } = hitTip(hit);
+    const a = this.book.aspects.get(this.tag);
+    const { tip, nei, item } = hitTip(hit, () => (hit.stack && a ? [`§7Gives ${slotAmount(hit.stack.ps.slot)} ${a.name}`] : []));
     this.nei = nei;
     this.item = item;
     return tip;

@@ -1,16 +1,18 @@
 // The questbook's quests that no quest line holds (hidden triggers and the like), shown as one more
 // quest line after the real ones. It exists only on the site: never saved, exported or edited as a line.
 
-import type { Placement, QuestLine, QuestbookData } from './model.ts';
+import type { ItemRef, Placement, QuestLine, QuestbookData } from './model.ts';
 
-export const UNASSIGNED = 'unassigned';
-export const isUnassigned = (lineId: string | undefined) => !!lineId && lineId.replace(/=+$/, '') === UNASSIGNED;
+export const UNLISTED = 'unlisted';
+export const UNLISTED_ICON: ItemRef = { id: 'minecraft:nether_star', dmg: 0, n: 1 };
+/** Old links say "unassigned". */
+export const isUnlisted = (lineId: string | undefined) => !!lineId && [UNLISTED, 'unassigned'].includes(lineId.replace(/=+$/, ''));
 
 const SIZE = 24, PITCH = 36;
 const plain = (s: string) => s.replace(/§./g, '').trim().toLowerCase();
 
 /** The quests in no line, by name, laid out in a near-square grid; null when every quest has a line. */
-export function unassignedLine(book: Pick<QuestbookData, 'lines' | 'quests'>): QuestLine | null {
+export function unlistedLine(book: Pick<QuestbookData, 'lines' | 'quests'>): QuestLine | null {
   const held = new Set<string>();
   for (const l of book.lines) for (const [id] of l.quests) held.add(id);
   const ids = Object.values(book.quests)
@@ -19,7 +21,7 @@ export function unassignedLine(book: Pick<QuestbookData, 'lines' | 'quests'>): Q
     .map((q) => q.id);
   if (!ids.length) return null;
   const quests = grid(ids, Math.ceil(Math.sqrt(ids.length * 1.5)));
-  return { id: UNASSIGNED, name: 'Unassigned Quests', desc: 'Quests that belong to no quest line, hidden triggers included.', visibility: 'NORMAL', bgImage: '', bgSize: 256, quests };
+  return { id: UNLISTED, name: 'Unlisted Quests', icon: UNLISTED_ICON, desc: 'Quests that belong to no quest line, hidden triggers included.', visibility: 'NORMAL', bgImage: '', bgSize: 256, quests };
 }
 
 const grid = (ids: string[], cols: number): Placement[] => ids.map((id, i) => [id, (i % cols) * PITCH, Math.floor(i / cols) * PITCH, SIZE, SIZE]);

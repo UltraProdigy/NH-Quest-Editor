@@ -12,7 +12,7 @@ import {
 import { tr } from '../gui/lang.ts';
 import { forceMonochrome, setForceMonochrome } from '../gui/text.ts';
 import { book, prop, quest as getQuest, line as getLine, shortId, dependantsOf, shownLines } from '../store.ts';
-import { isUnassigned } from '../lib/unassigned.ts';
+import { isUnlisted } from '../lib/unlisted.ts';
 import { PopContextMenu } from '../gui/popup.ts';
 import { stringWidth, stripFormatting } from '../gui/font.ts';
 import type { Quest, QuestLine } from '../lib/model.ts';
@@ -154,14 +154,14 @@ export class QuestLinesScreen extends Screen {
           new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -72, 16, 16), {
             icon: icon('gear'),
             tooltip: [tr('betterquesting.btn.edit')],
-            onClick: () => this.host.show(new QuestLinesEditorScreen(this, isUnassigned(this.selectedLine?.id) ? undefined : this.selectedLine?.id)),
+            onClick: () => this.host.show(new QuestLinesEditorScreen(this, isUnlisted(this.selectedLine?.id) ? undefined : this.selectedLine?.id)),
           }),
         );
         bg.add(
           new PanelButton(Transform.at(Align.BOTTOM_LEFT, 24, -72, 16, 16), {
             icon: icon('sort'),
-            tooltip: isUnassigned(this.selectedLine?.id) ? [tr('betterquesting.btn.designer'), '§7Not for quests in no line: add them to one in the quest line editor'] : [tr('betterquesting.btn.designer')],
-            active: !isUnassigned(this.selectedLine?.id),
+            tooltip: isUnlisted(this.selectedLine?.id) ? [tr('betterquesting.btn.designer'), '§7Not for quests in no line: add them to one in the quest line editor'] : [tr('betterquesting.btn.designer')],
+            active: !isUnlisted(this.selectedLine?.id),
             onClick: () => this.selectedLine && this.host.show(new DesignerScreen(this, this.selectedLine.id)),
           }),
         );

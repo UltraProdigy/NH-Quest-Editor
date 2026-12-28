@@ -10,7 +10,7 @@ import type {
   NeiItems, NeiHandlers, NeiHandler, NeiRecipe, NeiRecipeChunk, NeiIndexShard, Slot, SlotObj, NeiList, NeiTooltips, MobPreview,
   TooltipAnim,
 } from './model.ts';
-import { ICON_CELLS, plainIndexKey, shardOf } from './model.ts';
+import { ICON_CELLS, plainIndexKey, shardOf, wideReadable } from './model.ts';
 import { language, translations } from '../language.ts';
 
 const DIR = 'nei/';
@@ -223,8 +223,8 @@ export const questTab = {
 export interface StructurePage {
   /** The structure's name, shown where NEI shows the recipe's name. */
   title(): string;
-  /** Item indexes of the blocks it is built of, shown in the catalyst panel as BlockRenderer6343 does. */
-  catalysts(): number[];
+  /** The blocks it is built of with how many of each, shown in the catalyst panel as BlockRenderer6343 does. */
+  catalysts(): { i: number; n: number }[];
   draw(gfx: Gfx, area: { x: number; y: number; w: number; h: number }, mx: number, my: number): void;
   mouseDown(mx: number, my: number, b: number): boolean;
   mouseUp(mx: number, my: number, b: number): boolean;
@@ -627,6 +627,17 @@ function drawNeiKey(gfx: Gfx, key: string, x: number, y: number, size: number): 
   }
   gfx.pop();
   return true;
+}
+
+/** GuiContainerManager.drawItem's stack size with NEI's dynamic font size: smaller past two characters, k/M past four. */
+export function drawStackSize(gfx: Gfx, n: number, x: number, y: number) {
+  const label = wideReadable(n);
+  const scale = label.length <= 2 ? 1 : label.length === 3 ? 0.8 : label.length === 4 ? 0.6 : 0.5;
+  if (scale === 1) return drawStackLabel(gfx, label, x, y);
+  gfx.push();
+  gfx.scale(scale);
+  drawString(gfx, label, Math.trunc((x + 16 - stringWidth(label) * scale) / scale), Math.trunc((y + 16 - 7 * scale) / scale), 0xffffffff, true);
+  gfx.pop();
 }
 
 /** RenderItem.renderItemOverlayIntoGUI's stack size text. */

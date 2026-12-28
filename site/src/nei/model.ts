@@ -305,3 +305,13 @@ export function shardOf(key: string): number {
   }
   return h % INDEX_SHARDS;
 }
+
+/** ReadableNumberConverter.toWideReadableForm: at most four characters (its "precision" divides whole numbers, so none shows). */
+export function wideReadable(n: number): string {
+  let base = Math.trunc(n), e = -1, s = String(base);
+  while (s.length > 4) {
+    base = Math.trunc(base / 1000);
+    s = String(base) + 'kMGTPE'[++e];
+  }
+  return s;
+}
