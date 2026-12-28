@@ -17,7 +17,7 @@
 // - catalysts on the left and the recipe options on the right, each in a panel of its own.
 
 import { Screen } from '../gui/screen.ts';
-import { type Gfx, type Tooltip, type TipLine, type TouchView, keys as heldKeys, SwipePager } from '../gui/core.ts';
+import { type Gfx, type Tooltip, type TipLine, type TouchView, keys as heldKeys, pointer, SwipePager } from '../gui/core.ts';
 import { texture } from '../gui/assets.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { word, hotkey } from '../lib/gameWords.ts';
@@ -860,9 +860,10 @@ export class RecipeScreen extends Screen {
     const link = this.recipeLink(recipe);
     if (!link) return;
     if (await copy(link)) {
-      this.copied = { recipe, until: performance.now() + 1500 };
+      const ms = pointer.touch ? 2500 : 1500;
+      this.copied = { recipe, until: performance.now() + ms };
       this.host.invalidate();
-      setTimeout(() => this.host.invalidate(), 1520);
+      setTimeout(() => this.host.invalidate(), ms + 20);
     } else {
       const app = document.getElementById('app') ?? document.body;
       showLink(app, link, 0);
@@ -921,7 +922,9 @@ export class RecipeScreen extends Screen {
     const { overlay, favorite, extra } = this.recipeButtons(p);
     const st = this.favoriteState(p.recipe);
     const overFav = !!st && inside(favorite, mx, my);
-    const share = !!this.recipeLink(p.recipe);
+    // Touch shows no tooltip, so a copied link greys its button for a moment.
+    const copied = pointer.touch && this.copied?.recipe === p.recipe && performance.now() < this.copied.until;
+    const share = !!this.recipeLink(p.recipe) && !copied;
     const overShare = share && inside(overlay, mx, my);
     if (!overFav && this.favPick?.recipe === p.recipe) this.favPick = null;
     if (!this.modern) {
