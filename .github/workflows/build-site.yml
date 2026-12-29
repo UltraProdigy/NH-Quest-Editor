@@ -286,6 +286,10 @@ jobs:
           path: site/public/data/v
           key: ${{ steps.saved-cache.outputs.cache-primary-key }}
 
+      - name: Give saved versions latest's aspect icons
+        # Their exports drew most aspects as Thaumcraft's unknown "?"; fails if latest's did too.
+        run: npm run data:aspect-icons
+
       - name: Pack quest icons into sheets
         run: npm run data:pack-icons
 
