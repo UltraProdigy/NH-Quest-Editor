@@ -140,19 +140,41 @@ function searchData(): SearchItem[] | null {
   const tips = tooltipData();
   if (searchItems && (searchItemsWithTooltips || !tips)) return searchItems;
   setSubsets(tips?.subsets ?? []);
-  searchItems = list.items.map((i, pos) => {
-    const key = itemKeyAt(i);
-    return {
-      name: stripFormatting(itemName(i) + (englishName(i) !== undefined ? `\n${englishName(i)}` : '')),
-      mod: itemMod(i) ?? 'Minecraft',
-      tooltip: stripFormatting((tips?.lines[i] ?? []).join('\n')),
-      ores: (tips?.ore[i] ?? []).map((n) => tips!.ores[n]),
-      id: identifier(key, i, tips),
-      pos,
-    };
-  });
+  searchItems = list.items.map((i, pos) => makeSearchItem(i, pos, tips));
   searchItemsWithTooltips = !!tips;
   return searchItems;
+}
+
+function makeSearchItem(i: number, pos: number, tips: NeiTooltips | null): SearchItem {
+  return {
+    name: stripFormatting(itemName(i) + (englishName(i) !== undefined ? `\n${englishName(i)}` : '')),
+    mod: itemMod(i) ?? 'Minecraft',
+    tooltip: stripFormatting((tips?.lines[i] ?? []).join('\n')),
+    ores: (tips?.ore[i] ?? []).map((n) => tips!.ores[n]),
+    id: identifier(itemKeyAt(i), i, tips),
+    pos,
+  };
+}
+
+const anySearch = new Map<number, SearchItem>();
+let anySearchTips = false;
+let listPos: Map<number, number> | null = null;
+
+/** What NEI's search reads of any item, listed or not (the recipe search's stacks). */
+export function searchItemOf(i: number): SearchItem {
+  const tips = tooltipData();
+  if (anySearchTips !== !!tips) {
+    anySearch.clear();
+    anySearchTips = !!tips;
+    setSubsets(tips?.subsets ?? []);
+  }
+  let s = anySearch.get(i);
+  if (!s) {
+    const list = itemList();
+    if (!listPos && list) listPos = new Map(list.items.map((item, pos) => [item, pos]));
+    anySearch.set(i, (s = makeSearchItem(i, listPos?.get(i) ?? -1, tips)));
+  }
+  return s;
 }
 
 /**

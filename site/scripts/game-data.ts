@@ -21,6 +21,8 @@ export const STAGE_ASSETS: Record<string, string[]> = {
   // The books stage's other books, with a marker each: any can be missing, or from another run.
   'books.thaum': ['books.thaum.tar.gz'],
   'books.lexica': ['books.lexica.tar.gz'],
+  // Read from the Draconic Evolution jar beside the books stage, not by the game.
+  'books.draconic': ['books.draconic.tar.gz'],
   // StructureLib shapes, latest only.
   structures: ['structures.tar.gz'],
   // Names per language: the files are those its marker lists (LANG_FILE), each language on its own.
@@ -339,7 +341,7 @@ export function layOut(release: string, sel: Selection, outDir: string, dl: stri
     if (Object.keys(merged).length) writeFileSync(manifestFile, JSON.stringify(merged));
     rmSync(tmp, { recursive: true, force: true });
   }
-  const books = ['books', 'books.thaum', 'books.lexica'].filter((st) => s[st]);
+  const books = ['books', 'books.thaum', 'books.lexica', 'books.draconic'].filter((st) => s[st]);
   if (books.length) rmSync(join(outDir, 'books'), { recursive: true, force: true });
   for (const st of books) {
     const tar = get(STAGE_ASSETS[st][0])!;

@@ -185,7 +185,7 @@ test('the saved versions\' cache key covers every file that builds them', () => 
   }
   assert.ok(seen.has('scripts/build-time.ts') && seen.has('src/lib/questbook.ts'));
   // The books and the structures are built apart: their scripts must not rebuild every saved version.
-  const books = ['build-guide.ts', 'build-thaum.ts', 'thaum-match.ts', 'thaum-quests.ts', 'build-lexica.ts', 'lexica-match.ts', 'lexica-quests.ts', 'book-data.ts', 'book-match.ts', 'book-quests.ts', 'build-structures.ts', 'build-lang.ts'];
+  const books = ['build-guide.ts', 'build-thaum.ts', 'thaum-match.ts', 'thaum-quests.ts', 'build-lexica.ts', 'build-draconic.ts', 'lexica-match.ts', 'lexica-quests.ts', 'book-data.ts', 'book-match.ts', 'book-quests.ts', 'build-structures.ts', 'build-lang.ts'];
   for (const f of books) assert.ok(!covered(`scripts/${f}`) && existsSync(join(site, 'scripts', f)), f);
   assert.match(step('build-site.yml', 'Build saved versions'), /^ +run: bash scripts\/build-saved\.sh$/m);
 });
@@ -327,8 +327,9 @@ say(JSON.stringify({ assets: Object.keys(r.assets).map((name, i) => ({ name, id:
   const writes = readFileSync(join(root, 'writes'), 'utf8').split('\n').filter(Boolean);
   const read = (f: string) => (existsSync(f) ? readFileSync(f, 'utf8') : '');
   const output = read(join(root, 'output')), failures = read(join(work, 'out/publish-failures.txt'));
+  const tablet = read(join(work, 'stage-assets/books.draconic.stages.json'));
   rmSync(root, { recursive: true });
-  return { named: name.status, release, status: r.status, writes, output, failures, out: name.stdout + r.stdout + r.stderr };
+  return { named: name.status, release, status: r.status, writes, output, failures, tablet: tablet && JSON.parse(tablet), out: name.stdout + r.stdout + r.stderr };
 }
 const FULL = 'Publish to the game-data release', STAGES = 'Publish stages to the game-data release';
 
@@ -450,6 +451,67 @@ test('the Lexica Botania is published apart from the other two books', () => {
   assert.deepEqual([failed.status, failed.writes, failed.failures], [0, two, 'books.lexica: could not upload to game-data.\n']);
   const missing = books({ THAUM: 'true', LEXICA: 'true' }, 'thaum');
   assert.deepEqual([missing.writes, missing.failures], [two, 'books.lexica: the books stage wrote no Lexica Botania.\n']);
+});
+
+test('the Draconic Evolution tablet is published apart, its marker listing the books stage', () => {
+  const pack = (work: string) => writeFileSync(join(work, 'books.draconic.tar.gz'), 'd');
+  const two = ['upload game-data', 'upload game-data'];
+  const full = publish(FULL, MASTER, [PROD], {}, pack);
+  assert.deepEqual([full.status, full.writes], [0, ['upload game-data', 'edit game-data', ...two]], full.out);
+  assert.deepEqual([full.tablet.stages, full.tablet.build, Object.keys(full.tablet.files)], [['books', 'data'], 'daily-2026-12-19+901', ['books.draconic.tar.gz']]);
+  const alone = publish(STAGES, MASTER, [PROD], { DATA: 'false', DRACONIC: 'true' }, pack);
+  assert.deepEqual([alone.status, alone.writes, alone.tablet.stages], [0, two, ['books', 'data']], alone.out);
+  const missing = publish(STAGES, MASTER, [PROD], { DRACONIC: 'true' });
+  assert.deepEqual([missing.writes, missing.failures], [two, 'books.draconic: the books stage wrote no Draconic Evolution tablet.\n']);
+});
+
+test('the Draconic Evolution tablet is read from its jar, with the pictures of Random-Bits alone', () => {
+  const root = mkdtempSync(join(tmpdir(), 'tablet-'));
+  try {
+    const bin = join(root, 'bin'), work = join(root, 'work'), jar = join(root, 'jar'), mods = join(work, 'client/.minecraft/mods');
+    const a = join(jar, 'assets/draconicevolution');
+    for (const d of [bin, mods, join(a, 'manual'), join(a, 'lang'), join(a, 'textures/gui/images')]) mkdirSync(d, { recursive: true });
+    const PNG = Buffer.from('89504e470d0a1a0a0000', 'hex');
+    const pics = 'https://raw.githubusercontent.com/brandon3055/Random-Bits/master/DE%20Tablet%20Images/';
+    writeFileSync(join(a, 'manual/manual-en_US.json'), JSON.stringify([{ name: 'info.X', images: [`${pics}a.png`], content: [`${pics}a.png[>]${pics}bad.png`, 'https://example.com/c.png'] }]));
+    writeFileSync(join(a, 'manual/manual-ru_RU.json'), '[{"name": "info.X", "images": [], "content": ["x",],},]');
+    writeFileSync(join(a, 'lang/en_US.lang'), 'a=b');
+    for (const f of ['manualTop', 'manualBottom', 'Widgets', 'images/debanner']) writeFileSync(join(a, `textures/gui/${f}.png`), PNG);
+    const zipped = spawnSync('zip', ['-qr', join(mods, 'Draconic-Evolution-1.0.jar'), 'assets'], { cwd: jar });
+    assert.equal(zipped.status, 0, zipped.stderr?.toString());
+    writeFileSync(join(mods, 'other.jar'), 'not a zip');
+    // curl writes a png for a.png and fails for anything else; it logs what it was asked for.
+    writeFileSync(join(bin, 'curl'), `#!/bin/sh
+for x in "$@"; do last=$prev; prev=$x; done
+echo "$prev" >> ${JSON.stringify(join(root, 'asked'))}
+case "$prev" in *a.png) printf '\\211PNG\\r\\n\\032\\n' > "$last";; *) exit 22;; esac
+`, { mode: 0o755 });
+    const run = () => spawnSync('bash', ['-eo', 'pipefail', '-c', script(step('export.yml', 'Read the Draconic Evolution tablet'))], {
+      encoding: 'utf8', env: { ...process.env, PATH: bin + delimiter + process.env.PATH, WORK: work, GITHUB_OUTPUT: join(root, 'output'), GITHUB_STEP_SUMMARY: join(root, 'summary') },
+    });
+    const r = run();
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(readFileSync(join(root, 'output'), 'utf8'), /^done=true$/m);
+    const list = spawnSync('tar', ['-tzf', join(work, 'books.draconic.tar.gz')], { encoding: 'utf8' }).stdout.split('\n').filter((l) => l && !l.endsWith('/')).sort();
+    assert.deepEqual(list, [
+      'books/draconic/draconic.json', 'books/draconic/gui/Widgets.png', 'books/draconic/gui/debanner.png', 'books/draconic/gui/manualBottom.png', 'books/draconic/gui/manualTop.png',
+      'books/draconic/lang/en_US.lang', 'books/draconic/manual/manual-en_US.json', 'books/draconic/manual/manual-ru_RU.json', 'books/draconic/pictures/a.png',
+    ]);
+    assert.deepEqual(readFileSync(join(root, 'asked'), 'utf8').trim().split('\n'), [`${pics}a.png`, `${pics}bad.png`]);
+    assert.deepEqual(JSON.parse(readFileSync(join(work, 'draconic/books/draconic/draconic.json'), 'utf8')).missingPictures, [`${pics}bad.png`]);
+    assert.match(r.stdout, /::warning title=Draconic Evolution picture left out::.*bad\.png/);
+    // Without the jar: an error and a failure to report, no pack, and the step itself goes on.
+    rmSync(join(mods, 'Draconic-Evolution-1.0.jar'));
+    rmSync(join(work, 'books.draconic.tar.gz'));
+    writeFileSync(join(root, 'output'), '');
+    const none = run();
+    assert.equal(none.status, 0, none.stderr);
+    assert.match(none.stdout, /::error title=Export of a book failed \(books: draconic\)::no jar/);
+    assert.match(readFileSync(join(work, 'out/publish-failures.txt'), 'utf8'), /^books\.draconic: no jar/);
+    assert.deepEqual([readFileSync(join(root, 'output'), 'utf8'), existsSync(join(work, 'books.draconic.tar.gz'))], ['', false]);
+  } finally {
+    rmSync(root, { recursive: true });
+  }
 });
 
 test('the structures are published apart, and a failed upload leaves the rest published', () => {

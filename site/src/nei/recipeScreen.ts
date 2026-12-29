@@ -17,16 +17,18 @@
 // - catalysts on the left and the recipe options on the right, each in a panel of its own.
 
 import { Screen } from '../gui/screen.ts';
-import { type Gfx, type Tooltip, type TipLine, type TouchView, keys as heldKeys, pointer, SwipePager } from '../gui/core.ts';
+import { type Gfx, type GuiRect, type Tooltip, type TipLine, type TouchView, keys as heldKeys, pointer, SwipePager } from '../gui/core.ts';
 import { texture } from '../gui/assets.ts';
-import { animating } from '../gui/frame.ts';
+import { animating, invalidate } from '../gui/frame.ts';
+import { PanelTextField } from '../gui/textfield.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { word, hotkey } from '../lib/gameWords.ts';
 import {
   handlerList, recipe as getRecipe, recipesFor, usagesFor, slotItem, slotItems, slotObj, slotAmount, drawNeiItem, drawStackSize,
-  itemTooltipLines, itemKeyAt, itemName, itemIndexOf, shiftSlot, questTab, extraRecipes, structureTab, type HandlerRecipes, type RecipeNote,
-  type StructurePage,
+  itemTooltipLines, itemKeyAt, itemName, itemIndexOf, shiftSlot, questTab, extraRecipes, structureTab, loadRecipe, loadTooltips, tooltipData,
+  type HandlerRecipes, type RecipeNote, type StructurePage,
 } from './data.ts';
+import { getRecipeFilter, type RecipeStackRef } from './search.ts';
 import { recipeSlots, recipeHeight, drawRecipeWidget, formatChance, questTitle, type PlacedSlot } from './handlers.ts';
 import type { NeiHandler, NeiRecipe } from './model.ts';
 import { descriptionPlaces } from './gt.ts';
@@ -34,7 +36,7 @@ import {
   Btn, type Rect, inside, nineSlice, guiButton, neiButton, drawMultilineTip, hotkeyLines, LINESPACE,
   drawSprite, skinButton, recipeTex, OPTION_ICON_COLORS, ICON_COLORS, FAVORITE_ICON_COLORS,
 } from './draw.ts';
-import { ItemPanelOverlay, addToHistory, bookmarkHotkeys } from './itemPanel.ts';
+import { ItemPanelOverlay, addToHistory, bookmarkHotkeys, searchItemOf } from './itemPanel.ts';
 import { toggleItem, toggleRecipe, recipeAmount, recipeIdOf, parseRecipeId, isRecipeBookmarked, type RecipeStack } from './bookmarks.ts';
 import { favoriteOf, setFavorite, favoritesFirst, favoritesFirstOn, toggleFavoritesFirst, allFavorites } from './favorites.ts';
 import { neiGui } from '../version.ts';
@@ -101,6 +103,12 @@ export class RecipeScreen extends Screen {
   private pendingRecipe: number | undefined;
   /** That recipe, which link previews show alone and which a visit lights up briefly once drawn (at = when). */
   private target: { recipe: number; at: number } | null = null;
+  /** RecipeSearchBar: whether its field is open, and the open handler's recipes that pass it once worked out. */
+  private searchOpen = false;
+  private found: Set<number> | null = null;
+  private searchRun = 0;
+  private searchTimer = 0;
+  private readonly searchField = this.makeSearchField();
 
   constructor(
     parent: Screen | null,
@@ -158,12 +166,113 @@ export class RecipeScreen extends Screen {
     return this.sp.page;
   }
 
-  private recipes(): number[] {
+  private allRecipes(): number[] {
     const e = this.list[this.type];
     if (!e) return [];
     const h = handlerList()[e.handler];
     const all = e.recipes ?? Array.from({ length: h?.count ?? 0 }, (_, i) => i);
     return h && favoritesFirstOn() && h.kind !== 'structure' ? favoritesFirst(all, h.id, allFavorites()) : all;
+  }
+  private recipes(): number[] {
+    const all = this.allRecipes(), found = this.found;
+    return found ? all.filter((r) => found.has(r)) : all;
+  }
+
+  // ---------------------------------------------------------------- recipe search
+
+  private searchable() {
+    const h = this.handler();
+    return !!h && h.kind !== 'structure' && h.kind !== 'quest';
+  }
+  private searching() {
+    return this.searchOpen && this.searchable();
+  }
+
+  private makeSearchField() {
+    const box = (): Rect => this.searchBox();
+    // The field draws its text 4 px in; NEI's sits 3 px down in a 14 px box.
+    const rect: GuiRect = { parent: null, x: () => box().x, y: () => box().y - 1, w: () => box().w, h: () => box().h, depth: () => 0 };
+    const f = new PanelTextField(rect);
+    f.background = false;
+    f.onChange = () => this.refilter();
+    f.onEnter = () => f.unfocus();
+    return f;
+  }
+
+  /** RecipeSearchBar.place: the field after the toggle, leaving 40 px of the plate for the page count. */
+  private searchBox(): Rect {
+    const sb = this.searchButton(), pa = this.pageArea();
+    const x = sb.x + sb.w + 1;
+    return { x, y: sb.y - 1, w: pa.x + pa.w - sb.x - sb.w - 40, h: 14 };
+  }
+
+  private toggleSearch() {
+    this.searchOpen = !this.searchOpen;
+    if (this.searchOpen) this.searchField.focus();
+    else {
+      this.searchField.setText('');
+      this.searchField.unfocus();
+    }
+    this.refilter(true);
+  }
+
+  private clearSearch() {
+    this.searchField.setText('');
+    this.refilter(true);
+  }
+
+  /** Works out which of the open handler's recipes pass the search (their chunks loaded first). */
+  private refilter(now = false) {
+    clearTimeout(this.searchTimer);
+    const run = ++this.searchRun;
+    const filter = this.searching() ? getRecipeFilter(this.searchField.text) : null;
+    if (!filter) {
+      if (this.found) {
+        this.found = null;
+        this.repaginate();
+      }
+      return;
+    }
+    this.searchTimer = window.setTimeout(async () => {
+      const e = this.list[this.type], h = this.handler();
+      if (!e || !h) return;
+      const all = this.allRecipes();
+      if (!tooltipData()) await loadTooltips();
+      const recs = await Promise.all(all.map((r) => loadRecipe(e.handler, r)));
+      if (run !== this.searchRun) return;
+      const t = performance.now(), found = new Set<number>();
+      all.forEach((r, i) => {
+        const rec = recs[i];
+        if (!rec) return;
+        const stacks: RecipeStackRef[] = recipeSlots(h, rec, t).map((ps) => ({ role: ps.other ? 'other' : ps.input ? 'input' : 'output', items: slotItems(ps.slot) }));
+        if (filter(stacks, searchItemOf)) found.add(r);
+      });
+      this.found = found;
+      this.repaginate();
+    }, now ? 0 : 120);
+  }
+
+  private repaginate() {
+    this.page = 0;
+    this.target = null;
+    this.scrollY = 0;
+    this.paginate();
+    this.layoutOverlay();
+    this.host.notify(this);
+    invalidate();
+  }
+
+  /** The open field over the page bar, with the page count in the 40 px after it. */
+  private drawSearch(gfx: Gfx, mx: number, my: number) {
+    const r = this.searchBox();
+    gfx.fill(r.x, r.y, r.w, r.h, 0xffa0a0a0);
+    gfx.fill(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0xff000000);
+    const f = this.searchField, none = !!f.text.trim() && !!this.found && !this.found.size;
+    f.colors = { text: none ? (f.focused ? 0xffcc3300 : 0xff993300) : f.focused ? 0xffe0e0e0 : 0xff909090, watermark: 0 };
+    f.draw(gfx, mx, my);
+    const count = cropText(`${this.page + 1}/${Math.max(1, this.pages.length)}`, 40 - 2);
+    const sb = this.searchButton();
+    drawString(gfx, count, r.x + r.w + 20 - Math.trunc(stringWidth(count) / 2), sb.y + Math.trunc((sb.h - 9) / 2) + 1, 0xffffffff, true);
   }
 
   build() {
@@ -285,10 +394,12 @@ export class RecipeScreen extends Screen {
     this.page = 0;
     this.target = null;
     this.scrollY = 0;
+    this.found = null;
     this.tabPage = Math.floor(this.type / this.tabsPerPage());
     this.paginate();
     this.layoutOverlay();
     this.host.notify(this);
+    this.refilter(true);
   }
   private changePage(d: number) {
     const n = this.pages.length;
@@ -661,14 +772,14 @@ export class RecipeScreen extends Screen {
     };
     const h = this.handler();
     if (h) label(this.structurePage()?.title() ?? h.name.trim(), ta, this.list.length > 1);
-    label(word('nei.recipe.page', this.page + 1, Math.max(1, this.pages.length)), pa, false);
+    if (!this.searching()) label(word('nei.recipe.page', this.page + 1, Math.max(1, this.pages.length)), pa, false);
     const icons = [recipeTex.ICON_PREV, recipeTex.ICON_NEXT];
     const types = this.list.length > 1, paged = this.pages.length > 1;
     for (const [i, b] of this.typeButtons().entries()) skinButton(gfx, b, icons[i], types, inside(b, mx, my));
     for (const [i, b] of this.pageButtons().entries()) skinButton(gfx, b, icons[i], paged, inside(b, mx, my));
-    // The recipe search is in game only; its toggle is drawn as NEI draws it.
     const sb = this.searchButton();
-    skinButton(gfx, sb, recipeTex.ICON_SEARCH, true, inside(sb, mx, my));
+    skinButton(gfx, sb, recipeTex.ICON_SEARCH, this.searchable(), inside(sb, mx, my), this.searching());
+    if (this.searching()) this.drawSearch(gfx, mx, my);
   }
 
   /** 2.9: the recipe options panel. */
@@ -701,16 +812,16 @@ export class RecipeScreen extends Screen {
       const hover = inside({ x: tx, y: ty, w: tw, h: 9 }, mx, my);
       drawString(gfx, title, this.gl + X_SIZE / 2 - Math.trunc(tw / 2), ty, hover ? 0xffffff55 : 0xffffffff, true);
     }
-    // The recipe search is in game only; its toggle is drawn as NEI draws it.
     const sb = this.searchButton();
-    neiButton(gfx, sb, inside(sb, mx, my) ? Btn.HOVER : Btn.NORMAL);
+    neiButton(gfx, sb, !this.searchable() ? Btn.DISABLED : inside(sb, mx, my) || this.searching() ? Btn.HOVER : Btn.NORMAL);
     const sprites = texture('nei:textures/nei_sprites.png');
     if (sprites) {
       const k = sprites.width / 256;
       gfx.image(sprites, 0, 76 * k, 10 * k, 10 * k, sb.x + 1, sb.y + 1, 10, 10);
     }
     const pageText = word('nei.recipe.page', this.page + 1, Math.max(1, this.pages.length));
-    drawString(gfx, pageText, this.gl + X_SIZE / 2 - Math.trunc(stringWidth(pageText) / 2), pa.y + textMiddle, 0xffffffff, true);
+    if (this.searching()) this.drawSearch(gfx, mx, my);
+    else drawString(gfx, pageText, this.gl + X_SIZE / 2 - Math.trunc(stringWidth(pageText) / 2), pa.y + textMiddle, 0xffffffff, true);
 
     for (const [i, b] of this.typeButtons().entries()) guiButton(gfx, b, i ? '>' : '<', inside(b, mx, my) ? Btn.HOVER : Btn.NORMAL);
     const paged = this.pages.length > 1;
@@ -1017,6 +1128,8 @@ export class RecipeScreen extends Screen {
   // ---------------------------------------------------------------- input
 
   mouseDown(mx: number, my: number, b: number) {
+    if (b === 0 && this.searchable() && inside(this.searchButton(), mx, my)) return this.toggleSearch(), true;
+    if (this.searching() && this.searchField.mouseDown(mx, my, b)) return true;
     if (this.overlay.mouseDown(mx, my, b)) return true;
     if (this.structurePage()?.mouseDown(mx, my, b)) return true;
     if (b !== 0 && b !== 1) return true;
@@ -1136,6 +1249,12 @@ export class RecipeScreen extends Screen {
 
   key(e: KeyboardEvent) {
     const [lmx, lmy] = this.lastMouse ?? [-1, -1];
+    // Escape empties the open search, then closes it.
+    if (e.key === 'Escape' && this.searchOpen) {
+      if (this.searchField.text) this.clearSearch();
+      else this.toggleSearch();
+      return true;
+    }
     if (this.overlay.key(e, lmx, lmy)) return true;
     const sp = this.structurePage();
     if (sp?.key(e, lmx, lmy)) return true;
@@ -1249,7 +1368,9 @@ export class RecipeScreen extends Screen {
         return [(h.tab ?? h.name) + LINESPACE, `§9${h.mod ?? handlerMod(h)}`];
       }
     }
-    if (inside(this.searchButton(), mx, my)) return ['Recipe search' + LINESPACE, '§7Only in game'];
+    if (this.searchable() && inside(this.searchButton(), mx, my)) {
+      return [word('nei.recipe.search.tooltip.name') + LINESPACE, ...(['input', 'output', 'auxiliary'] as const).map((k, i) => word(`nei.recipe.search.tooltip.${k}`, `§e${'<>^'[i]}`))];
+    }
     const opts = this.options();
     if (opts && inside(opts.button, mx, my)) return [word(favoritesFirstOn() ? 'nei.recipe.sort.favorites.enabled' : 'nei.recipe.sort.favorites.disabled')];
     const sp = this.shareAt(mx, my);

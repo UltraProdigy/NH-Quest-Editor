@@ -255,3 +255,22 @@ export function formatSearch(text: string): string {
   }
   return out;
 }
+
+/** A recipe's stack for the recipe search: its role and the items it can be. */
+export interface RecipeStackRef {
+  role: 'input' | 'output' | 'other';
+  items: readonly number[];
+}
+const ROLES = { '<': 'input', '>': 'output', '^': 'other' } as const;
+
+/**
+ * RecipeSearchBar's filter: a recipe passes when one of its stacks passes the item search, "<" looking
+ * only at its ingredients, ">" at its results and "^" at its other stacks. Null for an empty search.
+ */
+export function getRecipeFilter(raw: string): ((stacks: RecipeStackRef[], of: (i: number) => SearchItem) => boolean) | null {
+  const text = raw.trim();
+  if (!text) return null;
+  const role = ROLES[text[0] as keyof typeof ROLES];
+  const f = getFilter(role ? text.slice(1) : text);
+  return (stacks, of) => stacks.some((s) => (!role || s.role === role) && s.items.some((i) => f(of(i))));
+}

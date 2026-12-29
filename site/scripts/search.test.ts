@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getFilter, splitByDelimiters, splitSearchText, formatSearch, getPattern, setSubsets, type SearchItem } from '../src/nei/search.ts';
+import { getFilter, getRecipeFilter, splitByDelimiters, splitSearchText, formatSearch, getPattern, setSubsets, type SearchItem } from '../src/nei/search.ts';
 
 const item = (o: Partial<SearchItem>): SearchItem => ({ name: '', mod: 'Minecraft', tooltip: '', ores: [], id: 'minecraft:stone', pos: 0, ...o });
 const ironDust = item({ name: 'Iron Dust', mod: 'GregTech', tooltip: 'Fe', ores: ['dustIron'], id: 'gregtech:gt.metaitem.01\n4097:2032', pos: 0 });
@@ -73,4 +73,17 @@ test('% matches the items of every subset whose name contains the text, spaces i
   assert.deepEqual(names('dust %materials'), ['Iron Dust']);
   setSubsets([]);
   assert.deepEqual(names('%gregtech'), []);
+});
+
+test('the recipe search passes a recipe when one of its stacks matches, by role with < > ^', () => {
+  const of = (i: number) => all[i];
+  const recipe = [{ role: 'input' as const, items: [0] }, { role: 'output' as const, items: [1] }, { role: 'other' as const, items: [2] }];
+  assert.equal(getRecipeFilter('  '), null);
+  assert.equal(getRecipeFilter('iron')!(recipe, of), true);
+  assert.equal(getRecipeFilter('copper')!(recipe, of), true);
+  assert.equal(getRecipeFilter('<ingot')!(recipe, of), false);
+  assert.equal(getRecipeFilter('>ingot')!(recipe, of), true);
+  assert.equal(getRecipeFilter('^copper')!(recipe, of), true);
+  assert.equal(getRecipeFilter('gold')!(recipe, of), false);
+  assert.equal(getRecipeFilter('@gregtech')!([{ role: 'input', items: [1, 2] }], of), true);
 });

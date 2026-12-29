@@ -117,7 +117,7 @@ test('build: index, chunks, pictures by content, LaTeX kept, scenes and unused f
   assert.equal(readdirSync(join(out, 'img')).length, 1);
   assert.equal(readdirSync(join(out, 'latex')).length, 1);
   assert.deepEqual(JSON.parse(readFileSync(join(out, 'quests.json'), 'utf8')), { 'AAAAAAAAAAAAAAAAAAAA-w==': [['gregtech:b.md', 'B']] });
-  assert.deepEqual([stats.files, stats.warnings], [6, []]);
+  assert.deepEqual([stats.files, stats.warnings], [7, []]);
   assert.deepEqual(JSON.parse(readFileSync(join(out, 'previews.json'), 'utf8')), { 'gregtech:a.md': ['', '', img.asset, 1500, 300], 'gregtech:b.md': ['B', '', img.asset, 1500, 300] });
   rmSync(root, { recursive: true });
 });

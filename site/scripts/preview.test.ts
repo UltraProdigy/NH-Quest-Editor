@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  keepNoMiss, lexicaPageOf, lexicaTags, previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName, thaumTags, type LexicaPreviews, type ThaumPreviews,
+  keepNoMiss, bookPageOf, draconicTags, guideTags, lexicaTags, pictureOf, previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName, thaumTags, BOOK_PREVIEWS,
+  type DraconicPreviews, type GuidePreviews, type LexicaPreviews, type ThaumPreviews,
 } from '../worker/meta.ts';
-import { hostRedirect } from '../src/routes.ts';
+import { BOOK_IDS, hostRedirect } from '../src/routes.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 import { shardOf } from '../src/nei/model.ts';
 
@@ -62,8 +63,10 @@ test('the line above the title names the version and what the page is', () => {
 });
 
 test('the Thaumonomicon\'s tags: an entry, a tab, the book, and nothing from a file that makes no sense', () => {
-  const all = { tabs: { ONE: 'First' }, research: { A: ['Entry A', 'Our words.', 'ONE'], B: ['Entry B', '', 'ONE'], C: ['Entry C', '', 'GONE'] } } as ThaumPreviews;
-  assert.deepEqual(thaumTags(all, ['ONE', 'A', '2']), { title: 'Entry A', description: 'Our words.' });
+  const all = { tabs: { ONE: 'First' }, research: { A: ['Entry A', 'Our words.', 'ONE'], B: ['Entry B', '', 'ONE'], C: ['Entry C', '', 'GONE'] }, aspects: { ignis: 'Ignis' } } as ThaumPreviews;
+  assert.deepEqual(thaumTags(all, ['ONE', 'A', '2']), { title: 'Entry A', description: 'Our words.', key: 'A' });
+  assert.deepEqual(thaumTags(all, ['essentia', 'ignis']), { title: 'Ignis · Essentia Sources', description: 'The items that give Ignis essentia, and how much.', key: 'essentia/ignis' });
+  for (const args of [['essentia'], ['essentia', 'nope'], ['essentia', 'constructor']]) assert.equal(thaumTags(all, args)!.title, 'Essentia Sources · Thaumonomicon');
   // An entry that moved to another tab is still found.
   assert.match(thaumTags(all, ['OLD', 'B'])!.description, /^Research in the Thaumonomicon, First tab: /);
   assert.match(thaumTags(all, ['ONE', 'C'])!.description, /^Research in the Thaumonomicon: /);
@@ -76,15 +79,50 @@ test('the Thaumonomicon\'s tags: an entry, a tab, the book, and nothing from a f
 
 test('the Lexica Botania\'s tags: an entry with its tagline and whose that is, a category, the book', () => {
   const all = { categories: { wet: 'Wet' }, entries: { pond: ['The Pond', 'Made up', 'wet', 'Nobody'], reeds: ['Reeds', '', 'wet'], lost: ['Lost', 'Made up', 'gone'] } } as LexicaPreviews;
-  assert.deepEqual(lexicaTags(all, ['wet', 'pond', '2']), { title: 'The Pond', description: 'Made up (Nobody) · Wet' });
+  assert.deepEqual(lexicaTags(all, ['wet', 'pond', '2']), { title: 'The Pond', description: 'Made up (Nobody) · Wet', key: 'pond' });
   assert.equal(lexicaTags(all, ['old', 'reeds'])!.description, 'Wet');
   assert.equal(lexicaTags(all, ['wet', 'lost'])!.description, 'Made up · Lexica Botania');
   assert.equal(lexicaTags(all, ['wet', 'constructor'])!.title, 'Wet · Lexica Botania');
   for (const args of [[], ['toString'], ['nope', 'nope']]) assert.equal(lexicaTags(all, args)!.title, 'Lexica Botania');
   for (const bad of [null, 'text', 5, [], {}, { categories: {} }, { categories: 'x', entries: {} }]) assert.equal(lexicaTags(bad as never, ['wet', 'pond']), null);
   assert.equal(siteName('lexica', '2.10'), 'GTNH 2.10 Lexica Botania');
-  const at = (path: string) => lexicaPageOf(new URL(path, 'https://questbook.gtnh.app'));
-  assert.deepEqual([at('/lexica'), at('/lexica/wet/a%3Ab.name/2'), at('/lexica/wet?v=2.9.3'), at('/thaumonomicon/wet')], [[], ['wet', 'a:b.name', '2'], null, null]);
+});
+
+test('every book with a route has a link preview, found by its address with or without a version', () => {
+  const at = (path: string) => {
+    const b = bookPageOf(new URL(path, 'https://questbook.gtnh.app'));
+    return b && [b.book.id, ...b.args];
+  };
+  assert.deepEqual(
+    [at('/lexica'), at('/lexica/wet/a%3Ab.name/2'), at('/lexica/wet?v=2.9.3'), at('/thaumonomicon/essentia/ignis'), at('/guide/gregtech/a.md'), at('/quest/x'), at('/')],
+    [['lexica'], ['lexica', 'wet', 'a:b.name', '2'], ['lexica', 'wet'], ['thaumonomicon', 'essentia', 'ignis'], ['guide', 'gregtech', 'a.md'], null, null],
+  );
+  assert.deepEqual(BOOK_PREVIEWS.map((b) => b.id), BOOK_IDS.filter((id) => id !== 'questbook' && id !== 'nei'));
+  assert.deepEqual(BOOK_PREVIEWS.map((b) => siteName(b.id, '2.10')), ['GTNH 2.10 Guide', 'GTNH 2.10 Thaumonomicon', 'GTNH 2.10 Lexica Botania', 'GTNH 2.10 Draconic Evolution']);
+});
+
+test('the guide\'s tags: a page with its picture, a page without, an unknown page, the front page', () => {
+  const all = { 'gregtech:a.md': ['A', 'Text.', 'img/a.png', 200, 100], 'gregtech:index.md': ['Front', ''], 'gregtech:b.md': ['B', 'Text.', '../x.png', 900] } as GuidePreviews;
+  assert.deepEqual(guideTags(all, ['gregtech', 'a.md']), { title: 'A', description: 'Text.', key: 'gregtech:a.md', image: 'img/a.png', width: 200 });
+  assert.deepEqual(guideTags(all, []), { title: 'Front', description: 'Guides to the mods and machines of GTNH.', key: 'gregtech:index.md' });
+  assert.equal(guideTags(all, ['gregtech', 'b'])!.image, undefined);
+  for (const args of [['gregtech', 'nope'], ['constructor']]) assert.deepEqual(guideTags(all, args), { title: 'GuideNH', description: 'Guides to the mods and machines of GTNH.' });
+  for (const bad of [null, 'x', []]) assert.equal(guideTags(bad as never, []), null);
+});
+
+test('the Draconic Evolution tablet\'s tags: an entry, the tablet', () => {
+  const all = { entries: { core: ['Draconic Core', 'A core.'], bare: ['Bare', ''] } } as DraconicPreviews;
+  assert.deepEqual(draconicTags(all, ['core']), { title: 'Draconic Core', description: 'A core.', key: 'core' });
+  assert.match(draconicTags(all, ['bare'])!.description, /^The Information Tablet/);
+  for (const args of [[], ['constructor'], ['nope']]) assert.equal(draconicTags(all, args)!.title, 'Draconic Evolution');
+  for (const bad of [null, 'x', {}]) assert.equal(draconicTags(bad as never, ['core']), null);
+});
+
+test('a page\'s picture is its own, else the book\'s, and only a plain file name', () => {
+  const all = { A: 'a1.png', '': 'book.png', B: '../x.png', C: 5 };
+  assert.deepEqual(['A', 'B', 'C', 'D', undefined].map((k) => pictureOf(all, k)), ['a1.png', 'book.png', 'book.png', 'book.png', 'book.png']);
+  assert.equal(pictureOf({ A: 'a.png' }, 'B'), null);
+  assert.equal(pictureOf(null, 'A'), null);
 });
 
 test('quests are found by short id, with the lines they are in', () => {

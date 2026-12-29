@@ -18,6 +18,7 @@
     "data:items": "node scripts/build-items.ts",
     "data:recipes": "node scripts/build-recipes.ts",
     "data:versions": "node scripts/build-versions.ts",
+    "data:aspect-icons": "node scripts/aspect-icons.ts",
     "data:pack-icons": "node scripts/pack-icons.ts",
     "data:changes": "node scripts/diff-versions.ts",
     "data:move-versions": "node scripts/move-versions.ts",

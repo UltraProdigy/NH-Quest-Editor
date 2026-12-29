@@ -219,8 +219,12 @@ test('build: the index has the map, chunks the pages per tab, and copies point a
   });
   assert.deepEqual(json(out, 'previews.json'), { tabs: { ONE: 'First', TWO: 'Second' }, research: {
     A: ['Entry A', 'Our own words.', 'ONE'], B: ['Entry B', '', 'ONE'], EMPTY: ['Empty', '', 'ONE'], COPY: ['Copy', 'Our own words.', 'TWO'], COPY2: ['Copy', 'Our own words.', 'TWO'],
-  } });
-  assert.deepEqual([stats.pages, stats.warnings, all(out).length], [9, [], 4]);
+  }, aspects: { aqua: 'Aqua', ignis: 'Ignis' } });
+  const icons = json(out, 'icons.json');
+  assert.equal(icons.A, `mod:jar@0#${sha(JAR)}`);
+  assert.equal(icons['essentia/ignis'], `aspectrecipeindex:aspect@0#${sha('{Aspect:"ignis"}')}`);
+  assert.ok(!('B' in icons));
+  assert.deepEqual([stats.pages, stats.warnings, all(out).length], [9, [], 5]);
   assert.match(report(stats), /- crafting: 1 of 2 matched; other ingredients in NEI: 1\n/);
   assert.match(report(stats), /- infusion: 0 of 1 matched; not registered in the game: 1$/m);
   assert.deepEqual(stats.unregistered, { inNei: [], replaced: ['B#4'], hidden: [] });
@@ -421,7 +425,7 @@ test('build: no page text, text keys or picture names from an export without tex
   const { src, neiDir, out } = fixture(root);
   buildThaum(src, out, neiDir);
   for (const f of all(out)) assert.doesNotMatch(readFileSync(join(out, f), 'utf8'), /Made-up page text|tc\.research|textures|\.png/, f);
-  assert.deepEqual(readdirSync(out).sort(), ['index.json', 'pages', 'previews.json', 'recipes.json']);
+  assert.deepEqual(readdirSync(out).sort(), ['icons.json', 'index.json', 'pages', 'previews.json', 'recipes.json']);
   assert.equal('leftOut' in json(out, 'index.json'), false);
   const bad = fixture(root, (b) => void (b.pageText = undefined));
   assert.throws(() => buildThaum(bad.src, bad.out, bad.neiDir), /page text/);

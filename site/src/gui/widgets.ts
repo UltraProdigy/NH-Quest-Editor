@@ -375,6 +375,17 @@ export const textLinks = {
   open: (_link: LinkRange): void => {},
 };
 
+/** A line cut to `w` with "..." (NEIClientUtils.cropText). */
+export function cropLine(s: string, w: number): string {
+  if (stringWidth(s) <= w) return s;
+  let out = '';
+  for (const ch of s) {
+    if (stringWidth(out + ch + '...') > w) break;
+    out += ch;
+  }
+  return out + '...';
+}
+
 export class PanelTextBox extends BasePanel {
   private raw = '';
   text = '';
@@ -382,6 +393,8 @@ export class PanelTextBox extends BasePanel {
   align: 0 | 1 | 2 = 0;
   shadow = false;
   fontScale = 12;
+  /** One line only, cut with "..." when it doesn't fit. */
+  crop = false;
   private lines = 1;
   private autoH = 0;
   private links: LinkRange[] = [];
@@ -487,14 +500,16 @@ export class PanelTextBox extends BasePanel {
     const s = this.fontScale / 12;
     const bw = this.wrapWidth();
     if (bw <= 0) return;
-    const w = Math.ceil(stringWidth(this.text) * s);
+    const text = this.crop ? cropLine(this.text, bw) : this.text;
+    const w = Math.ceil(stringWidth(text) * s);
     gfx.push();
     gfx.translate(r.x(), r.y());
     gfx.scale(s);
     let x = 0;
     if (this.align === 2 && bw >= w) x = bw - w;
     else if (this.align === 1 && bw >= w) x = Math.trunc(bw / 2) - Math.trunc(w / 2);
-    drawSplitString(gfx, this.text, x, 0, bw, this.color.argb(), this.shadow, 0, this.lines);
+    if (this.crop) drawString(gfx, text, x, 0, this.color.argb(), this.shadow);
+    else drawSplitString(gfx, text, x, 0, bw, this.color.argb(), this.shadow, 0, this.lines);
     gfx.pop();
   }
 

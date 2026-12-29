@@ -1,8 +1,8 @@
-// Link previews for recipe and quest pages: which addresses get one, and the tags that name the
+// Link previews for recipe, quest and book pages: which addresses get one, and the tags that name the
 // picture. Kept free of Workers types so the tests can run it.
 
 import { shardOf, type NeiHandlers } from '../src/nei/model.ts';
-import { matchPath, pathOf, recipeOfPage, ROUTES, type RouteTable } from '../src/routes.ts';
+import { matchPath, pathOf, recipeOfPage, ROUTES, type BookId, type RouteTable } from '../src/routes.ts';
 import { idOf } from '../src/guide/model.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
 
@@ -56,34 +56,47 @@ export function previewParams(url: URL): URLSearchParams | null {
 
 /** What scripts/build-guide.ts says of each guide page: title, start of its text, and its first picture with its size. */
 export type GuidePreviews = Record<string, [title: string, text: string, picture?: string, width?: number, height?: number]>;
-export const GUIDE_DIR = 'data/latest/books/guide/';
 
-/** The guide page at an address; null for other addresses, and for saved versions, which have no guide. */
-export function guidePageOf(url: URL): string | null {
-  const at = matchPath(url.pathname);
-  if (at?.page !== 'guide' || url.searchParams.has('v')) return null;
-  return at.args.length ? idOf(at.args.map(decode)) : 'gregtech:index.md';
+/** A page's link preview: its picture is the page's own (a file of the book's folder) or, by key, one of pictures.json's. */
+export type BookTags = { title: string; description: string; key?: string; image?: string; width?: number };
+
+const GUIDE_ABOUT = 'Guides to the mods and machines of GTNH.';
+
+/** A guide page's tags; an unknown page gets the guide's own. */
+export function guideTags(all: GuidePreviews | null, args: readonly string[]): BookTags | null {
+  if (!all || typeof all !== 'object' || Array.isArray(all)) return null;
+  const id = args.length ? idOf(args) : 'gregtech:index.md';
+  const entry = Object.hasOwn(all, id) ? all[id] : null;
+  if (!Array.isArray(entry)) return { title: 'GuideNH', description: GUIDE_ABOUT };
+  const [title, text, picture, width] = entry;
+  return {
+    title: (typeof title === 'string' && title) || 'GuideNH', description: (typeof text === 'string' && text) || GUIDE_ABOUT, key: id,
+    ...(typeof picture === 'string' && /^[\w./-]+$/.test(picture) && !picture.includes('..') ? { image: picture, width: typeof width === 'number' ? width : 0 } : {}),
+  };
 }
 
-/** What scripts/build-thaum.ts says of the Thaumonomicon's tabs and entries: names, and our own words on an entry. */
-export type ThaumPreviews = { tabs?: Record<string, string>; research?: Record<string, [name: string, words: string, tab: string]> };
-export const THAUM_DIR = 'data/latest/books/thaumonomicon/';
-
-/** The tab, entry and page at a Thaumonomicon address; null for other addresses, and for saved versions, which have none. */
-export function thaumPageOf(url: URL): string[] | null {
-  const at = matchPath(url.pathname);
-  return at?.page !== 'thaumonomicon' || url.searchParams.has('v') ? null : at.args.map(decode);
-}
+/** What scripts/build-thaum.ts says of the Thaumonomicon's tabs, entries and aspects: names, and our own words on an entry. */
+export type ThaumPreviews = {
+  tabs?: Record<string, string>;
+  research?: Record<string, [name: string, words: string, tab: string]>;
+  aspects?: Record<string, string>;
+};
 
 /** An address's title and description; null when the file isn't what it should be. An unknown entry or tab gets the book's own. */
-export function thaumTags(all: ThaumPreviews | null, [tab = '', key = '']: readonly string[]): { title: string; description: string } | null {
-  const { tabs, research } = all && typeof all === 'object' ? all : {};
+export function thaumTags(all: ThaumPreviews | null, [tab = '', key = '']: readonly string[]): BookTags | null {
+  const { tabs, research, aspects } = all && typeof all === 'object' ? all : {};
   if (!tabs || !research || typeof tabs !== 'object' || typeof research !== 'object') return null;
   const nameOf = (k: string) => (Object.hasOwn(tabs, k) && typeof tabs[k] === 'string' ? tabs[k] : '');
+  if (tab === 'essentia') {
+    const aspect = aspects && typeof aspects === 'object' && Object.hasOwn(aspects, key) && typeof aspects[key] === 'string' ? aspects[key] : '';
+    return aspect
+      ? { title: `${aspect} · Essentia Sources`, description: `The items that give ${aspect} essentia, and how much.`, key: `essentia/${key}` }
+      : { title: 'Essentia Sources · Thaumonomicon', description: 'The items that give each aspect of essentia, and how much.' };
+  }
   const entry = Object.hasOwn(research, key) ? research[key] : null;
   if (Array.isArray(entry) && entry[0] && typeof entry[0] === 'string') {
     const [title, words, at] = entry, on = nameOf(String(at));
-    return { title, description: (typeof words === 'string' && words) || `Research in the Thaumonomicon${on && `, ${on} tab`}: its recipes, aspects and what it needs.` };
+    return { title, description: (typeof words === 'string' && words) || `Research in the Thaumonomicon${on && `, ${on} tab`}: its recipes, aspects and what it needs.`, key };
   }
   const name = nameOf(tab);
   if (name) return { title: `${name} · Thaumonomicon`, description: `The map of the ${name} research.` };
@@ -131,27 +144,74 @@ export function structurePreview(list: StructureList | null, blocks: string[]): 
   }
   return null;
 }
-export const LEXICA_DIR = 'data/latest/books/lexica/';
-
-/** The category, entry and page at a Lexica Botania address; null like thaumPageOf. */
-export function lexicaPageOf(url: URL): string[] | null {
-  const at = matchPath(url.pathname);
-  return at?.page !== 'lexica' || url.searchParams.has('v') ? null : at.args.map(decode);
-}
-
 /** As thaumTags; an entry's description is its tagline, whose that is, and its category. */
-export function lexicaTags(all: LexicaPreviews | null, [category = '', key = '']: readonly string[]): { title: string; description: string } | null {
+export function lexicaTags(all: LexicaPreviews | null, [category = '', key = '']: readonly string[]): BookTags | null {
   const { categories, entries } = all && typeof all === 'object' ? all : {};
   if (!categories || !entries || typeof categories !== 'object' || typeof entries !== 'object') return null;
   const nameOf = (k: string) => (Object.hasOwn(categories, k) && typeof categories[k] === 'string' ? categories[k] : '');
   const entry = Object.hasOwn(entries, key) ? entries[key] : null;
   if (Array.isArray(entry) && entry[0] && typeof entry[0] === 'string') {
     const [title, tagline, at, by] = entry;
-    return { title, description: [typeof tagline === 'string' && tagline && (typeof by === 'string' ? `${tagline} (${by})` : tagline), nameOf(String(at)) || 'Lexica Botania'].filter(Boolean).join(' · ') };
+    return { title, description: [typeof tagline === 'string' && tagline && (typeof by === 'string' ? `${tagline} (${by})` : tagline), nameOf(String(at)) || 'Lexica Botania'].filter(Boolean).join(' · '), key };
   }
   const name = nameOf(category);
   if (name) return { title: `${name} · Lexica Botania`, description: `The entries on ${name}.` };
   return { title: 'Lexica Botania', description: 'The book of Botania and its addons in GTNH: entries, recipes and mana costs.' };
+}
+
+/** What scripts/build-draconic.ts says of the Draconic Evolution tablet's entries: name and the start of its text. */
+export type DraconicPreviews = { entries?: Record<string, [name: string, text: string]> };
+
+export function draconicTags(all: DraconicPreviews | null, [id = '']: readonly string[]): BookTags | null {
+  const entries = all && typeof all === 'object' ? all.entries : null;
+  if (!entries || typeof entries !== 'object') return null;
+  const e = Object.hasOwn(entries, id) ? entries[id] : null;
+  const about = 'The Information Tablet of Draconic Evolution: its items, machines and how to make them.';
+  if (Array.isArray(e) && e[0] && typeof e[0] === 'string') return { title: e[0], description: (typeof e[1] === 'string' && e[1]) || about, key: id };
+  return { title: 'Draconic Evolution', description: about };
+}
+
+/**
+ * The books with link previews. A book's builder writes previews.json (read by `tags`) and icons.json (a page key -> the
+ * item that pictures it) in data/latest/books/<id>/; scripts/book-pictures.ts turns icons.json into pictures.json.
+ */
+export interface BookPreview {
+  /** Its page in src/routes.ts, and its folder. */
+  id: BookId;
+  name: string;
+  /** The book's own item: the picture of a page without one (else the site's icon). */
+  item?: string;
+  tags(all: unknown, args: readonly string[]): BookTags | null;
+  /** The blocks of a multiblock page, whose structure's NEI tab is its picture. */
+  blocks?(all: unknown, args: readonly string[]): string[] | null;
+}
+
+export const BOOK_PREVIEWS: readonly BookPreview[] = [
+  { id: 'guide', name: 'Guide', tags: (all, args) => guideTags(all as GuidePreviews, args) },
+  { id: 'thaumonomicon', name: 'Thaumonomicon', item: 'Thaumcraft:ItemThaumonomicon@0', tags: (all, args) => thaumTags(all as ThaumPreviews, args) },
+  {
+    id: 'lexica', name: 'Lexica Botania', item: 'Botania:lexicon@0',
+    tags: (all, args) => lexicaTags(all as LexicaPreviews, args), blocks: (all, args) => lexicaBlocks(all as LexicaPreviews, args),
+  },
+  { id: 'draconic', name: 'Draconic Evolution', item: 'DraconicEvolution:infoTablet@0', tags: (all, args) => draconicTags(all as DraconicPreviews, args) },
+];
+
+/** The book and the parts of its address; null for other addresses. */
+export function bookPageOf(url: URL): { book: BookPreview; args: string[] } | null {
+  const at = matchPath(url.pathname);
+  const book = BOOK_PREVIEWS.find((b) => b.id === at?.page);
+  return book && at ? { book, args: at.args.map(decode) } : null;
+}
+
+/** A pictures.json's file for a page, else the book's own. */
+export function pictureOf(all: unknown, key = ''): string | null {
+  if (!all || typeof all !== 'object') return null;
+  const files = all as Record<string, unknown>;
+  for (const k of [key, '']) {
+    const f = Object.hasOwn(files, k) ? files[k] : null;
+    if (typeof f === 'string' && /^[\w-]+\.png$/.test(f)) return f;
+  }
+  return null;
 }
 
 /** The page's own path, as the site writes it. */
@@ -204,8 +264,8 @@ export function tabAllows(p: URLSearchParams, tabs: TabIndex | null, quests: () 
 }
 
 /** The small line above the title: "GTNH <version> NEI Recipes", "GTNH <version> Questbook". */
-export function siteName(mode: Mode | 'guide' | 'thaumonomicon' | 'lexica', versionLabel: string): string {
-  const what = { guide: 'Guide', thaumonomicon: 'Thaumonomicon', lexica: 'Lexica Botania', quest: 'Questbook', recipe: 'NEI Recipes', usage: 'NEI Uses' }[mode];
+export function siteName(mode: Mode | BookId, versionLabel: string): string {
+  const what = ({ quest: 'Questbook', recipe: 'NEI Recipes', usage: 'NEI Uses' } as Record<string, string>)[mode] ?? BOOK_PREVIEWS.find((b) => b.id === mode)?.name ?? '';
   return ['GTNH', versionLabel, what].filter(Boolean).join(' ');
 }
 
