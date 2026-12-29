@@ -2,7 +2,7 @@
 // (betterquesting.client.gui2.GuiQuestLines).
 
 import { Screen } from '../gui/screen.ts';
-import { Transform, Align, Rect, type Panel } from '../gui/core.ts';
+import { Transform, Align, Rect, type GuiRect, type Panel } from '../gui/core.ts';
 import { staticColor, pulseColor } from '../gui/color.ts';
 import { tex, col, icon, setShowDependencyArrows, showDependencyArrows } from '../gui/theme.ts';
 import {
@@ -175,14 +175,26 @@ export class QuestLinesScreen extends Screen {
       );
     }
 
-    this.txTitle = bg.add(new PanelTextBox(new Transform([0, 0, 0.5, 0], [60, 12, 0, -24]), ''));
+    // Upright, the count sits at the right edge and the title takes the room left, both cut to fit.
+    const up = this.upright();
+    const row = new Transform([0, 0, 1, 0], [60, 12, 10, -24]);
+    const left: GuiRect = {
+      get parent() { return row.parent; },
+      set parent(p) { row.parent = p; },
+      x: () => row.x(), y: () => row.y(), h: () => row.h(), depth: () => row.depth(),
+      w: () => Math.max(0, row.w() - stringWidth(this.txCompletion.text) - 8),
+    };
+    this.txTitle = bg.add(new PanelTextBox(up ? left : new Transform([0, 0, 0.5, 0], [60, 12, 0, -24]), ''));
     this.txTitle.setColor(col('text_header'));
-    this.txCompletion = bg.add(new PanelTextBox(new Transform([0, 0, 0.5, 0], [214, 12, -154, -24]), ''));
+    this.txCompletion = bg.add(new PanelTextBox(up ? row : new Transform([0, 0, 0.5, 0], [214, 12, -154, -24]), ''));
     this.txCompletion.setColor(col('text_header'));
+    if (up) {
+      this.txTitle.crop = this.txCompletion.crop = true;
+      this.txCompletion.setAlignment(2);
+    }
     this.icoChapter = bg.add(new PanelGeneric(Transform.at(Align.TOP_LEFT, 40, 8, 16, 16), null));
 
     // Upright, an open tray takes the whole width (the map is closed under it).
-    const up = this.upright();
     const trayOpen = () => (up ? new Transform(Align.FULL_BOX, [40, 24, 8, 8], -1) : new Transform(Align.LEFT_EDGE, [40, 24, -40 - 150 - 24, 8], -1));
     this.cvFrame = bg.add(
       new CanvasHoverTray(
