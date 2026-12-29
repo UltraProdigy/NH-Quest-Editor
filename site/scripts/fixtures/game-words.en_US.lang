@@ -54,3 +54,7 @@ GT5U.nei.display.amperage=Amperage: %s A
 GT5U.nei.display.duration.seconds=Time: %s seconds
 GT5U.nei.display.duration.ticks=Time: %s ticks
 container.crafting=Crafting
+nei.recipe.search.tooltip.name=Filter Syntax
+nei.recipe.search.tooltip.input=%s§ftext§8 - §7search in inputs
+nei.recipe.search.tooltip.output=%s§ftext§8 - §7search in outputs
+nei.recipe.search.tooltip.auxiliary=%s§ftext§8 - §7search in other stacks
