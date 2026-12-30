@@ -18,6 +18,9 @@ build/
 out/
 run/
 
+# Planning docs are kept outside the repo
+.plans/
+
 # Local export data
 /work/
 *.log
