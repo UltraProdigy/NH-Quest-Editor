@@ -265,6 +265,19 @@ public final class GtnhCalcOracleMod {
             info.put("lexicaError", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
         }
         try {
+            final java.io.File tinker = new java.io.File(enBooks, "tinker/tinker.json");
+            if (!en && !tinker.isFile()) throw new dev.gtnhplanner.calcoracle.books.ThaumFiles.Problem("the en_US boot wrote no Tinkers' manuals");
+            info.put("tinker", exportBook(new Book() {
+                @Override
+                public java.util.Map<String, Object> export() throws Exception {
+                    return en ? new dev.gtnhplanner.calcoracle.books.TinkerBookExporter(dir).export()
+                        : new dev.gtnhplanner.calcoracle.books.TinkerBookExporter(dir, tinker).export();
+                }
+            }, false));
+        } catch (Throwable t) {
+            info.put("tinkerError", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
+        }
+        try {
             dev.gtnhplanner.calcoracle.books.BookFiles.writeJson(new java.io.File(dir, "info.json"), info);
         } catch (Throwable t) {
             LOG.warn("GTNH lang stage could not write {}: {}", dir, String.valueOf(t));
@@ -376,12 +389,28 @@ public final class GtnhCalcOracleMod {
             failed.put("lexica", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
         }
 
+        try {
+            java.util.Map<String, Object> tinker = exportBook(new Book() {
+                @Override
+                public java.util.Map<String, Object> export() throws Exception {
+                    return new dev.gtnhplanner.calcoracle.books.TinkerBookExporter(dir).export();
+                }
+            }, false);
+            LOG.info("GTNH books stage wrote the Tinkers' manuals to {}: {}.", dir, tinker);
+            info.put("tinker", tinker);
+            done.add("tinker");
+            partFailed("books/tinker-pages", tinker, "failedPages", "page(s) could not be read; left blank");
+        } catch (Throwable t) {
+            failed.put("tinker", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
+        }
+
         info.put("done", done);
         StageManifest.books(info);
         StageManifest.mark("booksFinished");
         if (done.isEmpty()) {
             StageManifest.failed(Stages.Stage.BOOKS.id,
-                "guide: " + failed.get("guide") + "; Thaumonomicon: " + failed.get("thaum") + "; Lexica Botania: " + failed.get("lexica"));
+                "guide: " + failed.get("guide") + "; Thaumonomicon: " + failed.get("thaum") + "; Lexica Botania: " + failed.get("lexica")
+                    + "; Tinkers' manuals: " + failed.get("tinker"));
             return;
         }
         for (java.util.Map.Entry<String, String> e : failed.entrySet()) {

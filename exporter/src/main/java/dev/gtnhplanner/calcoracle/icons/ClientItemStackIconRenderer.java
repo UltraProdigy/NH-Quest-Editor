@@ -150,6 +150,20 @@ public final class ClientItemStackIconRenderer {
         return pixels;
     }
 
+    /** The item alone, without the room around it: the middle half of the render, as small as it can be without loss. */
+    public static BufferedImage itemImage(ItemStack stack) throws Exception {
+        int[] all = renderStackPixels(renderableStack(stack));
+        if (!IconPixels.anyVisible(all) || looksLikeMissingTexture(all)) return null;
+        int side = ICON_SIZE / 2, from = ICON_SIZE / 4;
+        int[] own = new int[side * side];
+        for (int y = 0; y < side; y++) System.arraycopy(all, (y + from) * ICON_SIZE + from, own, y * side, side);
+        int small = IconPixels.losslessSide(own, side, 16);
+        int[] px = small == side ? own : IconPixels.shrink(own, side, small);
+        BufferedImage image = new BufferedImage(small, small, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, small, small, px, 0, small);
+        return image;
+    }
+
     /** One render over a clear colour of grey level {@code background} (alpha 0). */
     private static int[] renderStackPixels(ItemStack stack, float background) throws Exception {
         Minecraft minecraft = Minecraft.getMinecraft();

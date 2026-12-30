@@ -1,7 +1,7 @@
 // Usage: node lang-build.mjs <lang dir> <status.tsv> <out dir> <build> [data names.json]
 // Turns the lang stage's dumps (<lang dir>/<locale>/dump.json, noise.json, info.json) into lang.<locale>.json.gz,
 // keeping only what differs from en_US; the books (<locale>/books/) into lang.<locale>.books.tar.gz: the guide pages
-// that differ from en_US's in the books/guide layout, thaum.json and lexica.json (BookLang: texts and names by path,
+// that differ from en_US's in the books/guide layout, thaum.json, lexica.json and tinker.json (BookLang: texts and names by path,
 // texts only where the en_US book shows one). status.tsv: locale, ok or failed, seconds, reason (en_US first).
 // Writes <out dir>/lang-report.json and lang-summary.md; names.json (key -> name from the data export) checks en_US.
 import fs from 'node:fs';
@@ -185,7 +185,7 @@ export function buildBooks(dir, locale, outDir) {
     } else if (!info.guideError) {
       res.warnings.push(`${locale}: no guide to compare (${fs.existsSync(path.join(enGuide, 'guide.json')) ? 'this locale' : 'en_US'} wrote none)`);
     }
-    for (const book of ['thaum', 'lexica']) {
+    for (const book of ['thaum', 'lexica', 'tinker']) {
       if (info[`${book}Error`]) res.warnings.push(`${locale}: ${book} not exported (${info[`${book}Error`]})`);
       const lang = readJson(path.join(dir, locale, 'books', book, `${book}.lang.json`));
       const en = readJson(path.join(dir, 'en_US', 'books', book, `${book}.json`));
@@ -214,7 +214,7 @@ export function buildBooks(dir, locale, outDir) {
 function bookRow(locale, b) {
   const g = b.guide;
   const tn = (x) => (x ? `${x.texts} / ${x.names}` : '-');
-  return `| ${locale} | ${g ? `${g.pages} of ${g.of} (${g.translated})` : '-'} | ${g ? `${g.assets} (${(g.assetBytes / 1024).toFixed(0)} KB)` : '-'} | ${tn(b.thaum)} | ${tn(b.lexica)} | ${b.bytes ? `${(b.bytes / 1048576).toFixed(2)} MB` : '-'} |`;
+  return `| ${locale} | ${g ? `${g.pages} of ${g.of} (${g.translated})` : '-'} | ${g ? `${g.assets} (${(g.assetBytes / 1024).toFixed(0)} KB)` : '-'} | ${tn(b.thaum)} | ${tn(b.lexica)} | ${tn(b.tinker)} | ${b.bytes ? `${(b.bytes / 1048576).toFixed(2)} MB` : '-'} |`;
 }
 
 function readJson(f) {
@@ -304,7 +304,7 @@ function main([dir, statusFile, outDir, build, namesFile]) {
     md.push(`| ${s.locale} | done | ${s.seconds} | ${pct(cov.items)} | ${pct(cov.tooltips)} | ${pct(cov.fluids)} | ${tabs} | ${pct(cov.words)} | ${pct(cov.quests)} | ${pct(cov.questLines)} | ${(gz.length / 1048576).toFixed(2)} MB |`);
   }
   md.push('', 'Quests and questlines count names and descriptions separately.');
-  if (bookRows.length) md.push('', '| Locale | Guide pages unlike en_US (translated) | Own files | Thaumonomicon texts / names | Lexica texts / names | gz size |', '|---|---|---|---|---|---|', ...bookRows);
+  if (bookRows.length) md.push('', '| Locale | Guide pages unlike en_US (translated) | Own files | Thaumonomicon texts / names | Lexica texts / names | Tinkers\' texts / names | gz size |', '|---|---|---|---|---|---|---|', ...bookRows);
   fs.writeFileSync(path.join(outDir, 'lang-report.json'), JSON.stringify(report, null, 2) + '\n');
   fs.writeFileSync(path.join(outDir, 'lang-summary.md'), md.join('\n') + '\n');
   for (const w of warnings) console.log(`::warning title=Lang stage::${w.replace(/%/g, '%25').replace(/\n/g, ' ')}`);
