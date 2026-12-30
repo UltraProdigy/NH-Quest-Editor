@@ -49,7 +49,8 @@ const stacksOf = (p: Page): NonNullable<Stack>[] => [p.icon, p.main, p.shard, p.
 export function buildTinker(src: string, out: string, nei?: string): Stats {
   const raw = JSON.parse(readFileSync(join(src, 'tinker.json'), 'utf8')) as Raw & { format?: string; books?: unknown[]; warnings?: string[] };
   if (raw.format !== EXPORT || !Array.isArray(raw.books) || !raw.books.length) throw new Error(`tinker.json has an unknown format (${raw.format}).`);
-  const index = { format: FORMAT, books: plainTree(raw.books), words: plainTree(raw.words ?? {}), gui: { ...(raw.gui as Record<string, string>) }, sources: SOURCES };
+  const twilight = raw.books.some((b) => (b as Raw).key === 'twilight'), sources = SOURCES.filter((s) => twilight || s.name !== 'Twilight Forest');
+  const index = { format: FORMAT, books: plainTree(raw.books), words: plainTree(raw.words ?? {}), gui: { ...(raw.gui as Record<string, string>) }, sources };
   const shelf = readShelf(index);
   const stats: Stats = { books: {}, pages: 0, types: {}, blank: 0, missingItems: [], missingFiles: [], warnings: [...(raw.warnings ?? [])], bytes: 0 };
 
@@ -112,8 +113,8 @@ export function buildTinker(src: string, out: string, nei?: string): Stats {
   save('icons.json', JSON.stringify(icons));
   save('NOTICE.txt', [
     'The texts and pictures of these manuals are from',
-    ...SOURCES.map((s) => `- ${s.name} by ${s.author}, under the ${s.license} license: ${s.url}`),
-    `The versions are Tinkers' Construct ${raw.tinkersVersion ?? '?'} and Twilight Forest ${raw.twilightVersion ?? '?'}.`,
+    ...sources.map((s) => `- ${s.name} by ${s.author}, under the ${s.license} license: ${s.url}`),
+    `The versions: Tinkers' Construct ${raw.tinkersVersion ?? '?'}${twilight ? `, Twilight Forest ${raw.twilightVersion ?? '?'}` : ''}.`,
     'Changed: the books stand on one shelf, texts that ran over others make room for themselves, and items are links to the site\'s NEI pages.',
     '',
   ].join('\n'));

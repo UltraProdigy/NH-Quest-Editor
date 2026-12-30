@@ -105,7 +105,8 @@ public final class TinkerBookExporter {
             Object doc = data == null ? null : field(data, "doc");
             ItemStack item = bookItem(b[2], Integer.parseInt(b[3]));
             if (!(doc instanceof Document) || item == null) {
-                warn(b[0] + ": the game has no such book");
+                // Twilight Forest's is there only with its Tinkers' integration on, which GTNH leaves off.
+                if (!b[0].equals("twilight")) warn(b[0] + ": the game has no such book");
                 continue;
             }
             books.add(book(b[0], data, (Document) doc, item));
