@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { buildGuide } from './build-guide.ts';
 import { shortKey } from './build-lexica.ts';
+import { lineBreaks } from './build-tinker.ts';
 import { HANDLER_WORDS, usesWord } from '../src/lib/gameWords.ts';
 
 export const FORMAT = 'nh-quest-editor.lang.v1';
@@ -195,6 +196,29 @@ export function thaumOverlay(lang: BookLang, en: BuiltBook, enchantments: number
   return { index: o, chunks, texts, names, skipped };
 }
 
+/** The Tinkers' Construct manuals' texts, as a patch over the built English index (its lists by place). */
+export function tinkerOverlay(lang: BookLang, en: Node): BookOverlay {
+  const over: Node = {};
+  let texts = 0, names = 0, skipped = 0;
+  const put = (path: string, said: string): boolean => {
+    const at: string[] = [];
+    let v: unknown = en;
+    for (const seg of path.split('/')) {
+      const i = Array.isArray(v) && v.some((x) => (x as Node | null)?.key !== undefined) ? String(v.findIndex((x) => (x as Node | null)?.key === seg)) : seg;
+      v = v && typeof v === 'object' && Object.hasOwn(v, i) ? (v as Node)[i] : undefined;
+      at.push(i);
+    }
+    if (typeof v !== 'string') return false;
+    let o = over;
+    for (const k of at.slice(0, -1)) o = (o[k] ??= {}) as Node;
+    o[at[at.length - 1]] = said;
+    return true;
+  };
+  for (const [path, name] of Object.entries(lang.names)) if (put(path, name)) names++; else skipped++;
+  for (const [path, text] of Object.entries(lang.texts)) if (put(path, lineBreaks(text))) texts++; else skipped++;
+  return { index: { over }, chunks: new Map(), texts, names, skipped };
+}
+
 /** The Lexica Botania's texts over the built English book. */
 export function lexicaOverlay(lang: BookLang, en: BuiltBook): BookOverlay {
   const cats = new Map((en.index.categories as { key: string; name: string }[]).map((c) => [c.key, c]));
@@ -271,6 +295,8 @@ export interface Inputs {
   quests: { quests: Map<string, Named>; lines: Map<string, Named>; items: Record<string, { n: string }> } | null;
   thaum: { book: BuiltBook; enchantments: number[] } | null;
   lexica: BuiltBook | null;
+  /** The Tinkers' Construct manuals' index, which has their pages. */
+  tinker: Node | null;
   /** The English books' source: the guide's dir, its pack's sha256 and, when the guide was built, where its files went. */
   guide: { src: string; pack: string | null; files: Record<string, Node | null> | null };
 }
@@ -340,6 +366,7 @@ export async function buildLanguage(code: string, file: LangFile, booksDir: stri
       const books: [string, BuildBookFn][] = [
         ['thaum', (l) => en.thaum && thaumOverlay(l, en.thaum.book, en.thaum.enchantments)],
         ['lexica', (l) => en.lexica && lexicaOverlay(l, en.lexica)],
+        ['tinker', (l) => en.tinker && tinkerOverlay(l, en.tinker)],
       ];
       for (const [book, build] of books) {
         const f = join(booksDir, `${book}.json`);
@@ -405,6 +432,7 @@ export function readInputs(gameData: string, data: string): Inputs {
     quests: book && { quests: new Map(Object.entries(book.quests)), lines: new Map(book.lines.map((l) => [l.id, l])), items: questItems?.items ?? {} },
     thaum: thaum && { book: thaum, enchantments: (thaumSrc?.enchantments ?? []).map((e) => e.id) },
     lexica: builtBook(join(data, 'books', 'lexica')),
+    tinker: readJson<Node>(join(data, 'books', 'tinkers', 'index.json')),
     guide: { src: guideSrc, pack: readPack(join(guideSrc, 'guide.json')), files: existsSync(join(data, 'books', 'guide', 'index.json')) ? files : null },
   };
 }
@@ -467,7 +495,7 @@ async function main(argv: string[]) {
     return;
   }
   const count = (c: [number, number] | number | undefined) => (c === undefined ? '-' : typeof c === 'number' ? String(c) : `${c[0]} of ${c[1]}`);
-  const parts = ['names', 'tooltips', 'handlers', 'words', 'quests', 'questLines', 'guide', 'thaum', 'lexica'];
+  const parts = ['names', 'tooltips', 'handlers', 'words', 'quests', 'questLines', 'guide', 'thaum', 'lexica', 'tinker'];
   const text = index
     ? [`**Translations**: ${index.languages.map((l) => l.code).join(', ')}`, '', `| Language | ${parts.join(' | ')} |`, `|---|${parts.map(() => '--:').join('|')}|`,
       ...index.languages.map((l) => `| ${l.code} | ${parts.map((p) => count(l.counts[p])).join(' | ')} |`), '', ...notes.map((n) => `- ${n}`)].join('\n')

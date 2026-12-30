@@ -32,7 +32,7 @@ export interface LangQuests { quests: Record<string, LangNamed>; lines: Record<s
 export interface LangGuide { format: string; language: string | null; pack: { sha256: string | null }; chunks: string[]; pages: { id: string; chunk: number; title?: string }[] }
 /** Per entry, per page (from 0): what goes over the English page. */
 export type PagePatches = Record<string, Record<number, Record<string, unknown>>>;
-/** thaum/index.json and lexica/index.json: names by key, and the file with the page texts of each English chunk. */
+/** thaum/index.json, lexica/index.json and tinker/index.json: names by key, and the file with the page texts of each English chunk. */
 export interface LangBook {
   chunks: Record<string, string>;
   tabs?: Record<string, string>;
@@ -40,6 +40,8 @@ export interface LangBook {
   enchantments?: Record<string, string>;
   categories?: Record<string, string>;
   entries?: Record<string, { name?: string; from?: string; tagline?: string }>;
+  /** A patch over the whole index (tinker/index.json). */
+  over?: Record<string, unknown>;
 }
 
 /** Puts a patch over a value: objects key by key, arrays by index (a patch's keys are the indexes). */

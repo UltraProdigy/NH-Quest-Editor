@@ -40,7 +40,7 @@ import { neiPageUnder, type HistoryState } from './tabs.ts';
 import { loadItemKeys, neiKey } from './itemKeys.ts';
 import type { BookId, Page } from './routes.ts';
 import { recipeOfPage } from './routes.ts';
-import { installBooks, bookOf, eKey, isDraconicTablet, isLexica, isThaumonomicon, openBook, otherBook, questGuide, shownBooks, tabMemory, typing } from './books.ts';
+import { installBooks, bookOf, eKey, isDraconicTablet, isLexica, isTinkersManual, isThaumonomicon, openBook, otherBook, questGuide, shownBooks, tabMemory, typing } from './books.ts';
 import { NeiOptions } from './screens/neiOptions.ts';
 import { installTabBar } from './tabBar.ts';
 import { watchLoading, installPreview, PREVIEW_SCALE } from './preview.ts';
@@ -242,6 +242,7 @@ async function start() {
   const guideReader = () => import('./guide/screen.ts');
   const thaumReader = () => import('./thaum/screen.ts');
   const lexicaReader = () => import('./lexica/screen.ts');
+  const tinkersReader = () => import('./tinkers/screen.ts');
   const draconicReader = () => import('./draconic/screen.ts');
   installBooks({
     questbook: (from) => host.show(new QuestLinesScreen(from)),
@@ -268,6 +269,13 @@ async function start() {
         },
         () => location.assign(addressFor('#/lexica')),
       ),
+    tinkers: (from) =>
+      void tinkersReader().then(
+        ({ TinkersScreen }) => {
+          if (host.screen === from) host.show(new TinkersScreen(from));
+        },
+        () => location.assign(addressFor('#/tinkers')),
+      ),
     draconic: (from) =>
       void draconicReader().then(
         ({ DraconicScreen }) => {
@@ -288,6 +296,7 @@ async function start() {
     if (isThaumonomicon(key) && books.includes('thaumonomicon')) return openBook(from, 'thaumonomicon');
     if (isLexica(key) && books.includes('lexica')) return openBook(from, 'lexica');
     if (isDraconicTablet(key) && books.includes('draconic')) return openBook(from, 'draconic');
+    if (isTinkersManual(key) && books.includes('tinkers')) return void tinkersReader().then((r) => r.openItem(from, key)).catch((e) => console.warn('Tinkers\' Construct:', e));
     void (async () => {
       if (books.includes('guide')) {
         const [{ openPage }, { loadGuide, itemPage }] = await Promise.all([guideReader(), import('./guide/data.ts')]);
@@ -297,7 +306,8 @@ async function start() {
       }
       // An item without a page of the guide's has the Lexica's entry.
       if (books.includes('lexica')) await (await lexicaReader()).openItem(from, key);
-      // Then the Draconic Evolution tablet's.
+      // Then a page of the Tinkers' Construct manuals, then the Draconic Evolution tablet's entry.
+      if (books.includes('tinkers') && host.screen === from) await (await tinkersReader()).openItem(from, key);
       if (books.includes('draconic') && host.screen === from) await (await draconicReader()).openItem(from, key);
     })().catch((e) => console.warn('G:', e));
   };
@@ -434,6 +444,9 @@ async function start() {
     lexica: async (args) => shownBooks().includes('lexica') && withReader(lexicaReader, ({ lexicaAt }) => {
       if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(lexicaAt(host.screen, map, args), false);
     }, () => (sorry = 'The Lexica Botania could not load. Try its tab again in a moment.')),
+    tinkers: async (args) => shownBooks().includes('tinkers') && withReader(tinkersReader, ({ tinkersAt }) => {
+      if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(tinkersAt(host.screen, map, args), false);
+    }, () => (sorry = 'The Tinkers\' Construct manuals could not load. Try their tab again in a moment.')),
     draconic: async (args) => shownBooks().includes('draconic') && withReader(draconicReader, ({ draconicAt }) => {
       if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(draconicAt(host.screen, map, args), false);
     }, () => (sorry = 'The Draconic Evolution tablet could not load. Try its tab again in a moment.')),

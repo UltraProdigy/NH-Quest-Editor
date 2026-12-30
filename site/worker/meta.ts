@@ -159,6 +159,19 @@ export function lexicaTags(all: LexicaPreviews | null, [category = '', key = '']
   return { title: 'Lexica Botania', description: 'The book of Botania and its addons in GTNH: entries, recipes and mana costs.' };
 }
 
+/** What scripts/build-tinker.ts says of the Tinkers' Construct manuals: their names, and by "<book>/<page>" a page's name and the start of its text. */
+export type TinkersPreviews = { books?: Record<string, string>; pages?: Record<string, [name: string, text: string]> };
+
+export function tinkersTags(all: TinkersPreviews | null, [book = '', page = '1']: readonly string[]): BookTags | null {
+  const { books, pages } = all && typeof all === 'object' ? all : {};
+  if (!books || !pages || typeof books !== 'object' || typeof pages !== 'object') return null;
+  const name = Object.hasOwn(books, book) && typeof books[book] === 'string' ? books[book] : '';
+  if (!name) return { title: 'Tinkers\' Construct', description: 'The manuals of Tinkers\' Construct in GTNH: tools, materials, modifiers and the smeltery.' };
+  const key = `${book}/${page}`, p = page !== '1' && Object.hasOwn(pages, key) ? pages[key] : null;
+  if (Array.isArray(p) && p[0] && typeof p[0] === 'string') return { title: `${p[0]} · ${name}`, description: (typeof p[1] === 'string' && p[1]) || `A page of ${name}.`, key };
+  return { title: name, description: 'A manual of Tinkers\' Construct in GTNH.', key: book };
+}
+
 /** What scripts/build-draconic.ts says of the Draconic Evolution tablet's entries: name and the start of its text. */
 export type DraconicPreviews = { entries?: Record<string, [name: string, text: string]> };
 
@@ -193,6 +206,7 @@ export const BOOK_PREVIEWS: readonly BookPreview[] = [
     id: 'lexica', name: 'Lexica Botania', item: 'Botania:lexicon@0',
     tags: (all, args) => lexicaTags(all as LexicaPreviews, args), blocks: (all, args) => lexicaBlocks(all as LexicaPreviews, args),
   },
+  { id: 'tinkers', name: 'Tinkers\' Construct', item: 'TConstruct:manualBook@0', tags: (all, args) => tinkersTags(all as TinkersPreviews, args) },
   { id: 'draconic', name: 'Draconic Evolution', item: 'DraconicEvolution:infoTablet@0', tags: (all, args) => draconicTags(all as DraconicPreviews, args) },
 ];
 

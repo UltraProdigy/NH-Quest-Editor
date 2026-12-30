@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  keepNoMiss, bookPageOf, draconicTags, guideTags, lexicaTags, pictureOf, previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName, thaumTags, BOOK_PREVIEWS,
-  type DraconicPreviews, type GuidePreviews, type LexicaPreviews, type ThaumPreviews,
+  keepNoMiss, bookPageOf, draconicTags, guideTags, lexicaTags, pictureOf, previewParams, pagePath, withPreviewTags, shardPath, questIndex, siteName, thaumTags, tinkersTags, BOOK_PREVIEWS,
+  type DraconicPreviews, type GuidePreviews, type LexicaPreviews, type ThaumPreviews, type TinkersPreviews,
 } from '../worker/meta.ts';
 import { BOOK_IDS, hostRedirect } from '../src/routes.ts';
 import type { QuestbookData } from '../src/lib/model.ts';
@@ -98,7 +98,7 @@ test('every book with a route has a link preview, found by its address with or w
     [['lexica'], ['lexica', 'wet', 'a:b.name', '2'], ['lexica', 'wet'], ['thaumonomicon', 'essentia', 'ignis'], ['guide', 'gregtech', 'a.md'], null, null],
   );
   assert.deepEqual(BOOK_PREVIEWS.map((b) => b.id), BOOK_IDS.filter((id) => id !== 'questbook' && id !== 'nei'));
-  assert.deepEqual(BOOK_PREVIEWS.map((b) => siteName(b.id, '2.10')), ['GTNH 2.10 Guide', 'GTNH 2.10 Thaumonomicon', 'GTNH 2.10 Lexica Botania', 'GTNH 2.10 Draconic Evolution']);
+  assert.deepEqual(BOOK_PREVIEWS.map((b) => siteName(b.id, '2.10')), ['GTNH 2.10 Guide', 'GTNH 2.10 Thaumonomicon', 'GTNH 2.10 Lexica Botania', 'GTNH 2.10 Tinkers\' Construct', 'GTNH 2.10 Draconic Evolution']);
 });
 
 test('the guide\'s tags: a page with its picture, a page without, an unknown page, the front page', () => {
@@ -108,6 +108,15 @@ test('the guide\'s tags: a page with its picture, a page without, an unknown pag
   assert.equal(guideTags(all, ['gregtech', 'b'])!.image, undefined);
   for (const args of [['gregtech', 'nope'], ['constructor']]) assert.deepEqual(guideTags(all, args), { title: 'GuideNH', description: 'Guides to the mods and machines of GTNH.' });
   for (const bad of [null, 'x', []]) assert.equal(guideTags(bad as never, []), null);
+});
+
+test('the Tinkers\' Construct manuals\' tags: a page, a book, the shelf', () => {
+  const all = { books: { diary: 'Skyla\'s Diary' }, pages: { 'diary/1': ['Cover', ''], 'diary/3': ['Iron', 'Hard.'], 'diary/4': ['Bare', ''] } } as TinkersPreviews;
+  assert.deepEqual(tinkersTags(all, ['diary', '3']), { title: 'Iron · Skyla\'s Diary', description: 'Hard.', key: 'diary/3' });
+  assert.equal(tinkersTags(all, ['diary', '4'])!.description, 'A page of Skyla\'s Diary.');
+  for (const args of [['diary'], ['diary', '1'], ['diary', '99']]) assert.deepEqual([tinkersTags(all, args)!.title, tinkersTags(all, args)!.key], ['Skyla\'s Diary', 'diary']);
+  for (const args of [[], ['nope'], ['constructor', '3']]) assert.equal(tinkersTags(all, args)!.title, 'Tinkers\' Construct');
+  for (const bad of [null, 'x', {}]) assert.equal(tinkersTags(bad as never, ['diary']), null);
 });
 
 test('the Draconic Evolution tablet\'s tags: an entry, the tablet', () => {
