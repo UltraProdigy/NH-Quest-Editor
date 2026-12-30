@@ -17,10 +17,13 @@ import java.util.TreeMap;
 
 import javax.imageio.ImageIO;
 
+import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.StatCollector;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
 
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -324,15 +327,23 @@ public final class TinkerBookExporter {
         return list;
     }
 
-    /** As BookStacks writes it; one with a tag gets the name it has and, in English, a picture. */
+    /** As BookStacks writes it, a fluid's block as the fluid; one with a tag, or a shard (NEI hides some), gets the name it has and, in English, a picture. */
     private com.google.gson.JsonElement stack(ItemStack s) {
         if (s == null) return JsonNull.INSTANCE;
         JsonObject o = stacks.item(s);
-        if (!o.has("nbt")) return o;
+        if (!o.has("item")) return o;
+        Block block = Block.getBlockFromItem(s.getItem());
+        Fluid fluid = block == null ? null : FluidRegistry.lookupFluidForBlock(block);
+        if (fluid != null) {
+            JsonObject f = new JsonObject();
+            f.addProperty("item", "fluid:" + fluid.getName());
+            return f;
+        }
+        if (!o.has("nbt") && !o.get("item").getAsString().startsWith("tconstruct:toolshard")) return o;
         try {
             o.addProperty("name", s.getDisplayName());
             if (english != null) return o;
-            String id = o.get("item").getAsString() + " " + o.get("nbt").getAsString();
+            String id = o.get("item").getAsString() + " " + (o.has("nbt") ? o.get("nbt").getAsString() : "");
             if (!icons.containsKey(id)) {
                 BufferedImage image = ClientItemStackIconRenderer.itemImage(s);
                 if (image == null) warn(o.get("item").getAsString() + ": nothing to see in its picture");

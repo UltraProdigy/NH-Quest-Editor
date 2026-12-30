@@ -67,10 +67,11 @@ export function piecesOf(p: Page, side: 0 | 1, env: Env, step = 0): Piece[] {
       }
       break;
     }
-    case 'picture':
-      if (p.picture) out.push({ t: 'picture', file: p.picture, x: 0, y: 12 });
-      text(p.text, 8, 0, TEXT - 8);
+    case 'picture': {
+      const said = text(p.text, 8, 0, TEXT - 8);
+      if (p.picture) out.push({ t: 'picture', file: p.picture, x: 0, y: Math.max(12, said + 3) });
       break;
+    }
     case 'crafting': {
       const x = p.size === 3 && side === 0 ? 6 : 0, y = 12, [made, ...of] = p.recipe ?? [];
       if (p.size === 3) art('bookcrafting', [0, 0, 183, 114], x - 8, y + 28);
@@ -122,9 +123,9 @@ export function piecesOf(p: Page, side: 0 | 1, env: Env, step = 0): Piece[] {
       const said = text(p.text, 0, 16);
       const y = Math.max(28 + 10 * Math.floor((p.text ?? '').length / 48), 16 + said + 3);
       text(p.use, 0, y, 118);
-      text(`${word('tool1')}: `, 124, y, 66);
+      const head = text(`${word('tool1')}: `, 124, y, 66);
       (p.rows ?? []).forEach((r, i) => {
-        const at = y - 8 + 18 * (i + 1);
+        const at = y - 8 + 18 * (i + 1) + Math.max(0, head - LINE);
         stack(r.icon, 120, at);
         text(r.text, 140, at + (env.lines(r.text, 48) > 1 ? 0 : 4), 48);
       });

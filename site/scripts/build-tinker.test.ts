@@ -138,6 +138,10 @@ test('a title stays on the page, and longer texts push down what is under them',
   const rows = [{ text: 'one', icon: 'a:1@0' }, { text: 'y'.repeat(60), icon: 'a:2@0' }, { text: 'three', icon: 'a:3@0' }];
   const ys = stacks(piecesOf({ type: 'sidebar', text: 'z', rows }, 0, env)).map((s) => s[1]);
   assert.deepEqual(ys, [13, 31, 59]);
+  const picture = (text: string) => piecesOf({ type: 'picture', text, picture: 'p' }, 0, env).flatMap((p) => (p.t === 'picture' ? [p.y] : []));
+  assert.deepEqual([picture('short'), picture('z'.repeat(40))], [[12], [21]]);
+  const parts = (tool1: string) => stacks(piecesOf({ type: 'toolpage', text: 'a', rows }, 0, { ...env, words: { tool1 } })).map((s) => s[1]);
+  assert.deepEqual([parts('Parts'), parts('Crafting Parts')], [[38, 56, 74], [47, 65, 83]]);
 });
 
 test('a material\'s stats as Java writes them', () => {
