@@ -184,6 +184,18 @@ export function openComputersTags(all: OpenComputersPreviews | null, args: reado
   return { title: 'OpenComputers', description: about };
 }
 
+/** What scripts/build-hee.ts says of the Ender Compendium's pages: name and the start of our own text. */
+export type HeePreviews = { pages?: Record<string, [name: string, text: string]> };
+
+export function heeTags(all: HeePreviews | null, [id = '']: readonly string[]): BookTags | null {
+  const pages = all && typeof all === 'object' ? all.pages : null;
+  if (!pages || typeof pages !== 'object') return null;
+  const p = Object.hasOwn(pages, id) ? pages[id] : null;
+  const about = 'The End of Hardcore Ender Expansion in GTNH: its places, creatures, blocks and items.';
+  if (Array.isArray(p) && p[0] && typeof p[0] === 'string') return { title: p[0], description: (typeof p[1] === 'string' && p[1]) || about, key: id };
+  return { title: 'Ender Compendium', description: about };
+}
+
 /** What scripts/build-draconic.ts says of the Draconic Evolution tablet's entries: name and the start of its text. */
 export type DraconicPreviews = { entries?: Record<string, [name: string, text: string]> };
 
@@ -221,6 +233,7 @@ export const BOOK_PREVIEWS: readonly BookPreview[] = [
   { id: 'tinkers', name: 'Tinkers\' Construct', item: 'TConstruct:manualBook@0', tags: (all, args) => tinkersTags(all as TinkersPreviews, args) },
   { id: 'opencomputers', name: 'OpenComputers', item: 'OpenComputers:case1@0', tags: (all, args) => openComputersTags(all as OpenComputersPreviews, args) },
   { id: 'draconic', name: 'Draconic Evolution', item: 'DraconicEvolution:infoTablet@0', tags: (all, args) => draconicTags(all as DraconicPreviews, args) },
+  { id: 'hee', name: 'Ender Compendium', item: 'HardcoreEnderExpansion:knowledge_note@0', tags: (all, args) => heeTags(all as HeePreviews, args) },
 ];
 
 /** The book and the parts of its address; null for other addresses. */
