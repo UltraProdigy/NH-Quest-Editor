@@ -61,6 +61,8 @@ export class BinnieScreen extends Screen {
   private at: Place = { base: null, page: null };
   private field = new PanelTextField(new Rect(0, 0, 0, 0));
   private found: string[] = [];
+  /** Not shown yet. */
+  private fresh = true;
   private built = false;
   /** The item under the mouse, for NEI's keys. */
   private item: string | null = null;
@@ -167,11 +169,19 @@ export class BinnieScreen extends Screen {
       gfx.fill(r.rx + 1, r.ry + 1, r.rw - 2, r.rh - 2, 0xff17140d);
     }));
   }
-  private leaf(id: string, r: Rect, zoom: number, blocks: (width: number) => Block[]) {
+  /** `here`: the block to bring into view when the screen first shows. */
+  private leaf(id: string, r: Rect, zoom: number, blocks: (width: number) => Block[], here?: () => Block | null) {
     const view = this.root.add(new LeafView<string>(r, id, () => {}));
     view.setZoom(zoom);
-    view.add(new LeafPanel(blocks(leafWidth(view, 6)), view, (hit, b) => this.use(hit, b), (hit) => this.hover(hit), { pad: 6, foot: 6 }));
-    view.setScrollY(tops.get(id) ?? 0);
+    const all = blocks(leafWidth(view, 6)), at = this.fresh ? all.indexOf(here?.() as Block) : -1;
+    view.add(new LeafPanel(all, view, (hit, b) => this.use(hit, b), (hit) => this.hover(hit), { pad: 6, foot: 6 }));
+    let top = tops.get(id) ?? 0;
+    if (at >= 0) {
+      const y = all.slice(0, at).reduce((sum, b) => sum + b.h, 6), high = r.rh / zoom;
+      if (y < top || y + all[at].h > top + high) top = Math.max(0, y - high / 2);
+      this.fresh = false;
+    }
+    view.setScrollY(top);
     const draw = view.draw.bind(view);
     view.draw = (gfx, mx, my) => {
       draw(gfx, mx, my);
@@ -185,16 +195,21 @@ export class BinnieScreen extends Screen {
     this.root.add(this.field);
     const at = new Rect(r.rx, r.ry + fh + 4, r.rw, r.rh - fh - 4), found = searching ? searchBinnie(all, this.field.text, base?.id) : [];
     this.found = found;
+    let open: Block | null = null;
     this.ground(at);
     this.leaf(searching ? '?' : `base ${base?.id ?? ''}`, new Rect(at.rx + 1, at.ry + 1, at.rw - 2, at.rh - 2), phone ? ZOOM : 1, (width) => {
-      const env = { width, accent: ACCENT }, page = (id: string, why?: string) => this.row(all.pages[id], width, () => this.open(placeOf(all, id)), id === this.at.page?.id, why);
+      const env = { width, accent: ACCENT }, page = (id: string, why?: string) => {
+        const row = this.row(all.pages[id], width, () => this.open(placeOf(all, id)), id === this.at.page?.id, why);
+        if (id === this.at.page?.id) open = row;
+        return row;
+      };
       if (searching) return found.length ? found.slice(0, MOST).map((id) => page(id, all.bases.find((b) => id.startsWith(`${b.id}/`))?.short)) : [text('Nothing found.', env, DARK.dim)];
       if (!base) return [gap(4), ...all.bases.map((b) => this.row(b, width, () => this.open({ base: b, page: null }), false))];
       return [
         ...(phone ? [] : [this.row({ name: 'All databases' }, width, () => this.open({ base: null, page: null }), false), this.row(base, width, () => this.open({ base, page: null }), !this.at.page)]),
         ...base.groups.flatMap((g) => [gap(8), heading(g.name, env), gap(3), ...g.pages.map((id) => page(id))]),
       ];
-    });
+    }, () => open);
   }
 
   /** A row: an item, a name, and a line under it for what a search found. */
@@ -265,7 +280,7 @@ export class BinnieScreen extends Screen {
 
   /** Two species beside each other with a sign between, each leading to its page, and how likely it is. */
   private pairOf(all: Binnie, a: Page, b: Page, sign: string, chance: number, env: Room): Block {
-    const h = 20, likely = `${chance}%`, end = stringWidth(likely) + 4, half = Math.floor((env.width - end - 10) / 2), sides = [[a, 0], [b, half + 10]] as const;
+    const h = 20, likely = `${chance}%`, end = stringWidth('100%') + 4, half = Math.floor((env.width - end - 10) / 2), sides = [[a, 0], [b, half + 10]] as const;
     const over = (x: number, mx: number, my: number) => mx >= x && mx < x + half && my >= 0 && my < h;
     return {
       h,
@@ -278,7 +293,7 @@ export class BinnieScreen extends Screen {
           drawString(gfx, trim(nameOf(p), half - 21), x + 20, 5, on ? DARK.lit : DARK.text);
         }
         drawString(gfx, sign, half + 2, 5, DARK.dim);
-        drawString(gfx, likely, env.width - end + 4, 5, DARK.dim);
+        drawString(gfx, likely, env.width - stringWidth(likely), 5, DARK.dim);
       },
       at: (mx, my) => {
         const to = sides.find(([, x]) => over(x, mx, my));

@@ -88,6 +88,8 @@ export class WitcheryScreen extends Screen {
   private at: Place = { book: null, page: null };
   private field = new PanelTextField(new Rect(0, 0, 0, 0));
   private found: string[] = [];
+  /** Not shown yet. */
+  private fresh = true;
   private built = false;
   /** The item under the mouse, for NEI's keys. */
   private item: string | null = null;
@@ -194,11 +196,19 @@ export class WitcheryScreen extends Screen {
       gfx.fill(r.rx + 1, r.ry + 1, r.rw - 2, r.rh - 2, 0xff10160f);
     }));
   }
-  private leaf(id: string, r: Rect, zoom: number, blocks: (width: number) => Block[]) {
+  /** `here`: the block to bring into view when the screen first shows. */
+  private leaf(id: string, r: Rect, zoom: number, blocks: (width: number) => Block[], here?: () => Block | null) {
     const view = this.root.add(new LeafView<string>(r, id, () => {}));
     view.setZoom(zoom);
-    view.add(new LeafPanel(blocks(leafWidth(view, 6)), view, (hit, b) => this.use(hit, b), (hit) => this.hover(hit), { pad: 6, foot: 6 }));
-    view.setScrollY(tops.get(id) ?? 0);
+    const all = blocks(leafWidth(view, 6)), at = this.fresh ? all.indexOf(here?.() as Block) : -1;
+    view.add(new LeafPanel(all, view, (hit, b) => this.use(hit, b), (hit) => this.hover(hit), { pad: 6, foot: 6 }));
+    let top = tops.get(id) ?? 0;
+    if (at >= 0) {
+      const y = all.slice(0, at).reduce((sum, b) => sum + b.h, 6), high = r.rh / zoom;
+      if (y < top || y + all[at].h > top + high) top = Math.max(0, y - high / 2);
+      this.fresh = false;
+    }
+    view.setScrollY(top);
     const draw = view.draw.bind(view);
     view.draw = (gfx, mx, my) => {
       draw(gfx, mx, my);
@@ -212,16 +222,21 @@ export class WitcheryScreen extends Screen {
     this.root.add(this.field);
     const at = new Rect(r.rx, r.ry + fh + 4, r.rw, r.rh - fh - 4), found = searching ? searchShelf(shelf, this.field.text, nameOf) : [];
     this.found = found.map((f) => f.id);
+    let open: Block | null = null;
     this.ground(at);
     this.leaf(searching ? '?' : `book ${book?.id ?? ''}`, new Rect(at.rx + 1, at.ry + 1, at.rw - 2, at.rh - 2), phone ? ZOOM : 1, (width) => {
-      const env = { width, accent: ACCENT }, page = (id: string, why?: string) => this.row(nameOf(shelf.pages[id]), shelf.pages[id].item, width, () => this.open(placeOf(shelf, id)), id === this.at.page?.id, why);
+      const env = { width, accent: ACCENT }, page = (id: string, why?: string) => {
+        const row = this.row(nameOf(shelf.pages[id]), shelf.pages[id].item, width, () => this.open(placeOf(shelf, id)), id === this.at.page?.id, why);
+        if (id === this.at.page?.id) open = row;
+        return row;
+      };
       if (searching) return found.length ? found.map((f) => page(f.id, f.why ?? shelf.books.find((b) => f.id.startsWith(`${b.id}/`))?.name)) : [text('Nothing found.', env, DARK.dim)];
       if (!book) return [gap(4), ...shelf.books.map((b) => this.row(b.name, b.item, width, () => this.open({ book: b, page: null }), false))];
       return [
         ...(phone ? [text(book.text, env), gap(6)] : [this.row('All books', null, width, () => this.open({ book: null, page: null }), false), this.row(book.name, book.item, width, () => this.open({ book, page: null }), !this.at.page)]),
         ...book.groups.flatMap((g) => [...(g.name ? [gap(8), heading(g.name, env), gap(3)] : [gap(4)]), ...g.pages.map((id) => page(id))]),
       ];
-    });
+    }, () => open);
   }
 
   /** A row: an item, a name, and a line under it for what a search found. */
