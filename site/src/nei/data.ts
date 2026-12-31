@@ -3,7 +3,7 @@
 
 import { fetchJson, dataUrl, image } from '../gui/assets.ts';
 import { type Gfx, type Tooltip, type TouchView, keys as heldKeys } from '../gui/core.ts';
-import { animating, invalidate } from '../gui/frame.ts';
+import { animating, changesAt, invalidate, nextStep } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { drawItemKey, itemInfo, preloadIcons, itemFallback } from '../gui/items.ts';
 import type {
@@ -464,6 +464,12 @@ export function cycleTime(now: number): number {
   return cycleClock;
 }
 
+/** When cycleTime passes the next multiple of `step`; while it stands still, a look now and then. */
+export function cycleNext(now: number, step: number): number {
+  const time = cycleTime(now);
+  return now + (heldKeys.shift ? 500 : nextStep(time, step) - time);
+}
+
 /** Items a slot was moved on by with Shift + scroll (RecipeWidget.scrollPermutations). */
 const slotShift = new WeakMap<object, number>();
 export function shiftSlot(s: Slot, d: number) {
@@ -475,7 +481,7 @@ export function slotItem(s: Slot | null | undefined, now: number): number {
   const list = slotItems(s);
   if (list.length <= 1) return list[0] ?? -1;
   preloadNeiItems(list);
-  animating();
+  changesAt(cycleNext(now, 1000));
   const n = Math.floor(cycleTime(now) / 1000) + (typeof s === 'object' && s ? (slotShift.get(s) ?? 0) : 0);
   return list[((n % list.length) + list.length) % list.length];
 }

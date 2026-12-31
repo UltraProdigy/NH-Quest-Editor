@@ -2,7 +2,7 @@
 // on screen (book/spin.ts); shares the one WebGL canvas with every other view.
 
 import type { Gfx } from '../gui/core.ts';
-import { animating, invalidate } from '../gui/frame.ts';
+import { invalidate } from '../gui/frame.ts';
 import { structureUrl, type StructureEntry } from '../neiStructures.ts';
 import { rotation, type Vec3 } from '../guide/scenes.ts';
 import { Gl } from './gl.ts';
@@ -79,7 +79,7 @@ export function drawSpin(gfx: Gfx, op: SpinOp): boolean {
   if (w < 2 || h < 2) return true;
   const k = Math.min(1, MAX_DPR / (window.devicePixelRatio || 1));
   const rw = Math.max(1, Math.round(w * k)), rh = Math.max(1, Math.round(h * k));
-  animating();
+  if (!gfx.moves(op.x, op.y, op.w, op.h, gfx.soon(), () => drawSpin(gfx, op))) return true;
   const scene = st.scene;
   try {
     if (!scene.ready(gl)) scene.upload(gl);

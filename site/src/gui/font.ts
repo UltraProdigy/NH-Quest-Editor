@@ -375,6 +375,7 @@ function drawGlyph(
   const y0 = Math.round(gfx.oy + y * s);
   const w = Math.round(gfx.ox + (x + dw) * s) - x0;
   const h = Math.round(gfx.oy + (y + 8) * s) - y0;
+  if (gfx.hidden(x0 - Math.ceil(s) - 1, y0, x0 + w + Math.ceil(s) + 1, y0 + h)) return;
   const prevA = g.globalAlpha;
   g.globalAlpha = prevA * alpha;
   if (italic || flip) {

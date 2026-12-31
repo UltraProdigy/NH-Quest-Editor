@@ -4,9 +4,9 @@
 
 import { type Gfx } from '../gui/core.ts';
 import { texture } from '../gui/assets.ts';
-import { animating } from '../gui/frame.ts';
+import { changesAt } from '../gui/frame.ts';
 import type { NeiHandler, NeiRecipe, Slot } from './model.ts';
-import { itemIndexOf, fuelList as exportedFuels, cycleTime, picture, drawMob, slotItem, slotAmount, itemKeyAt, drawNeiItem } from './data.ts';
+import { itemIndexOf, fuelList as exportedFuels, cycleNext, cycleTime, picture, drawMob, slotItem, slotAmount, itemKeyAt, drawNeiItem } from './data.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { splitString } from '../gui/text.ts';
 import { type Rect, inside } from './draw.ts';
@@ -104,10 +104,11 @@ function drawGenericLayer(gfx: Gfx, h: NeiHandler, r: NeiRecipe, x: number, y: n
   if (pic !== undefined) picture(gfx, pic, x, y);
   // The moving part of the foreground at the current tick (cycleticks % period).
   if (layer === 1 && h.anim) {
-    animating();
     const t = ticks(cycleTime(now)) % h.anim.period;
     let k = 0;
     while (k + 1 < h.anim.keys.length && h.anim.keys[k + 1] <= t) k++;
+    const until = (h.anim.keys[k + 1] ?? h.anim.period) - t;
+    changesAt(cycleNext(now, 50) + (until - 1) * 50);
     const p = h.anim.pics[k];
     if (p !== undefined && p >= 0) picture(gfx, p, x, y);
   }
@@ -131,6 +132,14 @@ export function recipeHeight(h: NeiHandler, r: NeiRecipe | null, index?: number)
   if (index !== undefined && h.heights?.[index]) return h.heights[index];
   if (h.kind === 'gt' && r) return gtRecipeHeight(h, r);
   return h.height;
+}
+
+/** The furnace's flame and arrow. */
+function fire(gfx: Gfx, tex: HTMLImageElement, x: number, y: number, now: number) {
+  if (!gfx.moves(x + 51, y + 23, 47, 16, cycleNext(now, 50), () => fire(gfx, tex, x, y, gfx.now))) return;
+  const t = ticks(cycleTime(now)) % 48 / 48;
+  progressBar(gfx, tex, x + 51, y + 25, 176, 0, 14, 14, t, 7);
+  progressBar(gfx, tex, x + 74, y + 23, 176, 14, 24, 16, t, 0);
 }
 
 /** TemplateRecipeHandler.drawProgressBar. direction: 0 right, 1 down, 2 left, 3 up; +4 shrinks. */
@@ -203,10 +212,7 @@ export function drawRecipeForeground(gfx: Gfx, h: NeiHandler, r: NeiRecipe, x: n
   if (h.kind === 'smelting') {
     const tex = texture('minecraft:textures/gui/container/furnace.png');
     if (!tex) return;
-    animating();
-    const t = ticks(cycleTime(now)) % 48 / 48;
-    progressBar(gfx, tex, x + 51, y + 25, 176, 0, 14, 14, t, 7);
-    progressBar(gfx, tex, x + 74, y + 23, 176, 14, 24, 16, t, 0);
+    fire(gfx, tex, x, y, now);
   }
 }
 

@@ -6,7 +6,7 @@ import { BasePanel, contains, mouseButtons, Rect, SwipePager, type Gfx, type Tip
 import { PanelTextField } from '../gui/textfield.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { bookUrl } from '../gui/assets.ts';
-import { animating, invalidate } from '../gui/frame.ts';
+import { changesAt, invalidate, nextStep } from '../gui/frame.ts';
 import { itemLookup, PanelButton } from '../gui/widgets.ts';
 import { splitString } from '../gui/text.ts';
 import { drawMultilineTip } from '../nei/draw.ts';
@@ -156,7 +156,7 @@ class OpenBook extends BasePanel {
     }
     for (const s of this.sides) {
       const { pieces, stacks, fit } = this.step(s), corner = CORNER[s.side];
-      if (s.steps.length > 1) animating();
+      if (s.steps.length > 1) changesAt(nextStep(performance.now(), 1000));
       gfx.push();
       gfx.translate(s.x + corner.x, corner.y);
       gfx.scale(fit);

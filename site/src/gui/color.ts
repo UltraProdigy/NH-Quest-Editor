@@ -1,10 +1,12 @@
 // Colours as BetterQuesting models them (IGuiColor): ARGB integers, optionally animated.
 
-import { animating } from './frame.ts';
+import { animating, ANIMATION_FRAME_MS, changesAt, nextStep } from './frame.ts';
 
 export interface GuiColor {
   /** Current ARGB value (unsigned). */
   argb(): number;
+  /** A colour that moves: its value at a time, and when it is another one. Undefined while it stands still. */
+  at?(now: number): [argb: number, until: number] | undefined;
 }
 
 export const staticColor = (argb: number): GuiColor => {
@@ -28,23 +30,34 @@ export function lerpRGB(c1: number, c2: number, blend: number): number {
 const PULSE_STEPS = 32;
 
 /** GuiColorPulse: cosine blend between two colours. period in seconds, phase 0..1. */
-export const pulseColor = (c1: GuiColor, c2: GuiColor, period: number, phase: number): GuiColor => ({
-  argb() {
-    animating();
-    const pms = 1000 * period;
-    let time = performance.now() % pms;
-    time = ((time + pms * phase) % pms) / pms;
+export const pulseColor = (c1: GuiColor, c2: GuiColor, period: number, phase: number): GuiColor => {
+  const pms = 1000 * period;
+  const value = (now: number) => {
+    const time = (((now % pms) + pms * phase) % pms) / pms;
     const blend = Math.round((Math.cos(time * Math.PI * 2) / 2 + 0.5) * PULSE_STEPS) / PULSE_STEPS;
     return lerpRGB(c1.argb(), c2.argb(), blend);
-  },
-});
+  };
+  return {
+    argb() {
+      animating();
+      return value(performance.now());
+    },
+    at(now) {
+      const shown = value(now);
+      let t = nextStep(now, ANIMATION_FRAME_MS);
+      while (t < now + pms && value(t) === shown) t += ANIMATION_FRAME_MS;
+      return t < now + pms ? [shown, t] : undefined;
+    },
+  };
+};
 
 /** GuiColorSequence: steps through colours, `interval` seconds each. */
 export const sequenceColor = (interval: number, colors: GuiColor[]): GuiColor => ({
   argb() {
     if (colors.length === 0) return 0xffffffff;
-    if (colors.length > 1) animating();
-    const i = Math.floor((performance.now() / 1000 / interval) % colors.length);
+    const now = performance.now();
+    if (colors.length > 1) changesAt(nextStep(now, interval * 1000));
+    const i = Math.floor((now / 1000 / interval) % colors.length);
     return colors[i].argb();
   },
 });

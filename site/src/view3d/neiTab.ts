@@ -2,7 +2,7 @@
 // hatch highlights (H), and the picked block's candidates, shown in its place in turn. The blocks go to the catalyst panel.
 
 import { Rect, keys as heldKeys, mouseButtons, type Gfx, type TipLine, type Tooltip, type TouchView } from '../gui/core.ts';
-import { animating, invalidate } from '../gui/frame.ts';
+import { changesAt, invalidate, nextStep } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { splitString } from '../gui/text.ts';
 import { trim } from '../book/parts.ts';
@@ -293,7 +293,8 @@ export class StructureTabPage implements StructurePage {
     if (l.hatch) guiButton(gfx, l.hatch, 'H', this.hatches || inside(l.hatch, mx, my) ? Btn.HOVER : Btn.NORMAL);
 
     if (this.picked && this.cand.length > 1) {
-      animating();
+      const now = performance.now();
+      changesAt(this.cycleFrom + nextStep(now - this.cycleFrom, CYCLE_MS));
       this.pinCandidate();
     }
     if (l.slot) {

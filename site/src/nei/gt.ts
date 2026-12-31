@@ -9,7 +9,7 @@
 
 import { type Gfx } from '../gui/core.ts';
 import { texture } from '../gui/assets.ts';
-import { animating } from '../gui/frame.ts';
+import { nextStep } from '../gui/frame.ts';
 import { drawString } from '../gui/font.ts';
 import type { GtDrawable, GtLayout, GtWidget, NeiHandler, NeiRecipe, Slot } from './model.ts';
 import type { PlacedSlot } from './handlers.ts';
@@ -175,8 +175,8 @@ function drawDrawable(gfx: Gfx, d0: GtDrawable | undefined, x: number, y: number
 /** GTNEIDefaultHandler's progress: one sweep per 200 ticks, in steps of the bar's image size. */
 function drawProgressBar(gfx: Gfx, w: GtWidget, x: number, y: number, now: number) {
   const [bw, bh] = w.size;
+  if (!gfx.moves(x, y, bw, bh, nextStep(now, 50), () => drawProgressBar(gfx, w, x, y, gfx.now))) return;
   drawDrawable(gfx, w.empty, x, y, bw, bh);
-  animating();
   let p = (ticks(now) % 200) / 200;
   const steps = w.imageSize ?? bw;
   if (steps > 0) p = Math.floor(p * steps) / steps;

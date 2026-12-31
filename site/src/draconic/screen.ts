@@ -6,7 +6,7 @@ import { contains, keys, mouseButtons, pointer, Rect, type Gfx, type TipLine, ty
 import { PanelTextField } from '../gui/textfield.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { bookUrl } from '../gui/assets.ts';
-import { animating, invalidate } from '../gui/frame.ts';
+import { changesAt, invalidate, nextStep } from '../gui/frame.ts';
 import { itemLookup, PanelButton } from '../gui/widgets.ts';
 import { drawMultilineTip } from '../nei/draw.ts';
 import { itemsReady, loadItemKeys, neiKey, neiName } from '../itemKeys.ts';
@@ -297,7 +297,7 @@ export class DraconicScreen extends Screen {
       draw: (gfx) => {
         const i = shown(), p = pics[i], img = art(fileUrl(p.file));
         if (pics.length > 1) {
-          if (!stopped.has(id)) animating();
+          if (!stopped.has(id)) changesAt(nextStep(performance.now(), 1200));
           art(fileUrl(pics[(i + 1) % pics.length].file));
         }
         const ph = Math.round((env.width * p.h) / p.w);
