@@ -251,8 +251,8 @@ export class HeeScreen extends Screen {
     }
     const within = phasesOf(book, p.id).filter((f) => f.main && f.main !== p.id);
     if (within.length) {
-      said('Found in');
-      for (const f of within) out.push(this.row({ ...book.pages[f.main!], item: f.item }, env.width));
+      said('In the phase');
+      for (const f of within) out.push(this.row({ ...book.pages[f.main!], name: f.name, item: f.item }, env.width));
     }
     return out;
   }
