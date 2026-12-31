@@ -54,6 +54,11 @@ const BOOKS: [id: string, name: string, item: string][] = [
   ['burning', 'Conjuration & Fetishes', 'witchery:ingredient@127'], ['symbols', 'Symbology', 'witchery:ingredient@107'], ['biomes', 'Book of Biomes', 'witchery:ingredient@106'],
   ['vampires', 'Observations of an Immortal', 'witchery:vampirebook@0'],
 ];
+/** The oven's fumes, by the sapling: oak, birch, spruce, rowan, hawthorn, alder. The game has them only in code. */
+const FUMES = [
+  ['minecraft:sapling@0', 'witchery:ingredient@31'], ['minecraft:sapling@2', 'witchery:ingredient@32'], ['minecraft:sapling@1', 'witchery:ingredient@33'],
+  ['witchery:witchsapling@0', 'witchery:ingredient@34'], ['witchery:witchsapling@2', 'witchery:ingredient@36'], ['witchery:witchsapling@1', 'witchery:ingredient@35'],
+] as const;
 const RING: Record<number, number> = { 16: 0, 28: 1, 40: 2 };
 const FAMILIAR = ['', 'cat', 'toad', 'owl'];
 const TRAITS: Record<string, string> = { ONLY_AT_DAY: 'By day', ONLY_AT_NIGHT: 'By night', ONLY_IN_STROM: 'During a thunderstorm', ONLY_OVERWORLD: 'In the Overworld' };
@@ -134,6 +139,7 @@ export function buildWitchery(src: string, out: string, words = ours()): Stats {
     const made = all(r.made);
     enter('distilling', String(i), '', { item: some(r.made.find(Boolean)), text: '', crafts: [{ made, of: all(r.of), notes: [`${r.jars} Clay Jar${r.jars === 1 ? '' : 's'}`] }] });
   }
+  for (const [tree, fume] of FUMES) enter('oven', fume.split('@')[1], '', { item: fume, text: '', crafts: [{ made: [fume], of: [tree], notes: ['With a Clay Jar in the oven, now and then'] }] }, 'From saplings');
   for (const [i, r] of raw.infusions.entries()) {
     const notes = [...(r.power ? [`${num(r.power)} Altar power`] : []), ...(FAMILIAR[r.familiarType] ? [`Needs a familiar: ${FAMILIAR[r.familiarType]}`] : []), ...(r.dimension === 55 ? ['In the Spirit World'] : [])];
     enter('infusions', String(i), '', { item: some(r.made), text: '', crafts: [{ made: [some(r.made)], of: all(r.of), ...(notes.length ? { notes } : {}) }] });
