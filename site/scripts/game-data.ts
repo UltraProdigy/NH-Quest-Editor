@@ -25,6 +25,7 @@ export const STAGE_ASSETS: Record<string, string[]> = {
   'books.opencomputers': ['books.opencomputers.tar.gz'],
   'books.hee': ['books.hee.tar.gz'],
   'books.witchery': ['books.witchery.tar.gz'],
+  'books.binnie': ['books.binnie.tar.gz'],
   // Read from the Draconic Evolution jar beside the books stage, not by the game.
   'books.draconic': ['books.draconic.tar.gz'],
   // StructureLib shapes, latest only.
@@ -345,7 +346,7 @@ export function layOut(release: string, sel: Selection, outDir: string, dl: stri
     if (Object.keys(merged).length) writeFileSync(manifestFile, JSON.stringify(merged));
     rmSync(tmp, { recursive: true, force: true });
   }
-  const books = ['books', 'books.thaum', 'books.lexica', 'books.tinker', 'books.opencomputers', 'books.hee', 'books.witchery', 'books.draconic'].filter((st) => s[st]);
+  const books = ['books', 'books.thaum', 'books.lexica', 'books.tinker', 'books.opencomputers', 'books.hee', 'books.witchery', 'books.binnie', 'books.draconic'].filter((st) => s[st]);
   if (books.length) rmSync(join(outDir, 'books'), { recursive: true, force: true });
   for (const st of books) {
     const tar = get(STAGE_ASSETS[st][0])!;

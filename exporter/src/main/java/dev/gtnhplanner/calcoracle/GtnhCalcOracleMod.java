@@ -446,6 +446,20 @@ public final class GtnhCalcOracleMod {
             failed.put("witchery", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
         }
 
+        try {
+            java.util.Map<String, Object> binnie = exportBook(new Book() {
+                @Override
+                public java.util.Map<String, Object> export() throws Exception {
+                    return new dev.gtnhplanner.calcoracle.books.BinnieBookExporter(dir).export();
+                }
+            }, false);
+            LOG.info("GTNH books stage wrote the Binnie databases to {}: {}.", dir, binnie);
+            info.put("binnie", binnie);
+            done.add("binnie");
+        } catch (Throwable t) {
+            failed.put("binnie", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
+        }
+
         info.put("done", done);
         StageManifest.books(info);
         StageManifest.mark("booksFinished");
@@ -454,7 +468,7 @@ public final class GtnhCalcOracleMod {
                 "guide: " + failed.get("guide") + "; Thaumonomicon: " + failed.get("thaum") + "; Lexica Botania: " + failed.get("lexica")
                     + "; Tinkers' manuals: " + failed.get("tinker") + "; OpenComputers manual: " + failed.get("opencomputers")
                     + "; Ender Compendium: " + failed.get("hee")
-                    + "; Witchery books: " + failed.get("witchery"));
+                    + "; Witchery books: " + failed.get("witchery") + "; Binnie databases: " + failed.get("binnie"));
             return;
         }
         for (java.util.Map.Entry<String, String> e : failed.entrySet()) {
