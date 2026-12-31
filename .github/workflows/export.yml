@@ -24,7 +24,7 @@ name: Export game data
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
 # a marker each: books.stages.json for the guide, books.thaum.stages.json for the Thaumonomicon and
-# books.lexica.stages.json for the Lexica Botania, books.tinker.stages.json for the Tinkers' manuals, books.opencomputers.stages.json for the OpenComputers manual, books.hee.stages.json for the Ender Compendium. The books stage also reads the Draconic Evolution tablet straight from
+# books.lexica.stages.json for the Lexica Botania, books.tinker.stages.json for the Tinkers' manuals, books.opencomputers.stages.json for the OpenComputers manual, books.hee.stages.json for the Ender Compendium, books.witchery.stages.json for the Witchery books. The books stage also reads the Draconic Evolution tablet straight from
 # its jar (no boot) and fetches its pictures, published as books.draconic.tar.gz with books.draconic.stages.json. Structures publish "structures.tar.gz" with structures.stages.json
 # the same way, from full and partial runs.
 #
@@ -710,7 +710,7 @@ jobs:
           while IFS=$'\t' read -r part reason; do
             [ -n "$part" ] || continue
             reason=$(printf '%s' "$reason" | tr '\r\n' '  ' | cut -c1-300)
-            if [[ "$part" =~ ^books/(guide|thaum|lexica|tinker|opencomputers|hee)$ ]]; then
+            if [[ "$part" =~ ^books/(guide|thaum|lexica|tinker|opencomputers|hee|witchery)$ ]]; then
               echo "::error title=Export of a book failed (${part//\//: })::${reason//%/%25}"
               rows+=("| $part | **failed**, not published | ${reason//|/\\|} |")
               failures=$((failures + 1))
@@ -720,7 +720,7 @@ jobs:
             rows+=("| $part | part failed, stage still published | ${reason//|/\\|} |")
             parts=$((parts + 1))
           done < <(jq -r '.failed // {} | to_entries[] | select(.key | contains("/")) | "\(.key)\t\(.value)"' "$manifest" 2>/dev/null || true)
-          for b in guide thaum lexica tinker opencomputers hee; do
+          for b in guide thaum lexica tinker opencomputers hee witchery; do
             if jq -e --arg b "books/$b/" '(.stages | index("books")) and (.outputs.books | index($b))' "$manifest" >/dev/null 2>&1; then
               echo "$b=true" >> "$GITHUB_OUTPUT"
             else
@@ -808,6 +808,7 @@ jobs:
             echo "| Tinkers' manuals files | $(find "$WORK/oracle/books/tinker" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/tinker" 2>/dev/null | cut -f1)) |"
             echo "| OpenComputers manual files | $(find "$WORK/oracle/books/opencomputers" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/opencomputers" 2>/dev/null | cut -f1)) |"
             echo "| Ender Compendium files | $(find "$WORK/oracle/books/hee" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/hee" 2>/dev/null | cut -f1)) |"
+            echo "| Witchery books files | $(find "$WORK/oracle/books/witchery" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/witchery" 2>/dev/null | cut -f1)) |"
             echo "| Structure files | $(find "$WORK/oracle/structures" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/structures" 2>/dev/null | cut -f1)) |"
             echo "| Crash reports | $(ls "$WORK/client/.minecraft/crash-reports" 2>/dev/null | wc -l) |"
             echo "| Peak disk used | $(df -h / | awk 'NR==2{print $3}') |"
@@ -885,6 +886,12 @@ jobs:
         if: always() && steps.outcome.outputs.hee == 'true'
         run: |
           jq -r '.books.hee | "## Ender Compendium", "", "| What | Count |", "|---|---|", (to_entries[] | "| \(.key) | \(.value) |")' \
+            "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize the Witchery books
+        if: always() && steps.outcome.outputs.witchery == 'true'
+        run: |
+          jq -r '.books.witchery | "## Witchery books", "", "| What | Count |", "|---|---|", (to_entries[] | "| \(.key) | \(.value) |")' \
             "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Summarize the structures
@@ -1027,6 +1034,7 @@ jobs:
           TINKER_DONE: ${{ steps.outcome.outputs.tinker }}
           OPENCOMPUTERS_DONE: ${{ steps.outcome.outputs.opencomputers }}
           HEE_DONE: ${{ steps.outcome.outputs.hee }}
+          WITCHERY_DONE: ${{ steps.outcome.outputs.witchery }}
           STRUCTURES_DONE: ${{ steps.outcome.outputs.structures }}
         run: |
           out="$WORK/out"
@@ -1074,6 +1082,9 @@ jobs:
           if [ "$HEE_DONE" = true ] && [ -f "$WORK/oracle/books/hee/hee.json" ]; then
             tar -C "$WORK/oracle" -czf "$WORK/books.hee.tar.gz" books/hee
           fi
+          if [ "$WITCHERY_DONE" = true ] && [ -f "$WORK/oracle/books/witchery/witchery.json" ]; then
+            tar -C "$WORK/oracle" -czf "$WORK/books.witchery.tar.gz" books/witchery
+          fi
           if [ "$STRUCTURES_DONE" = true ] && [ -f "$WORK/oracle/structures/index.json" ]; then
             files=(structures/index.json structures/s)
             # Geometry: bundles, sheets and their lists, only when the stage wrote them.
@@ -1114,6 +1125,7 @@ jobs:
             ${{ env.WORK }}/books.tinker.tar.gz
             ${{ env.WORK }}/books.opencomputers.tar.gz
             ${{ env.WORK }}/books.hee.tar.gz
+            ${{ env.WORK }}/books.witchery.tar.gz
             ${{ env.WORK }}/books.draconic.tar.gz
           if-no-files-found: ignore
           retention-days: 7
@@ -1200,7 +1212,7 @@ jobs:
           done
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
           echo "published=true" >> "$GITHUB_OUTPUT"
-          for s in books books.thaum books.lexica books.tinker books.opencomputers books.hee books.draconic structures lang; do
+          for s in books books.thaum books.lexica books.tinker books.opencomputers books.hee books.witchery books.draconic structures lang; do
             dir="$WORK/stage-assets"
             mkdir -p "$dir"
             if [ "$s" = lang ]; then
@@ -1263,6 +1275,7 @@ jobs:
           TINKER: ${{ steps.outcome.outputs.tinker }}
           OPENCOMPUTERS: ${{ steps.outcome.outputs.opencomputers }}
           HEE: ${{ steps.outcome.outputs.hee }}
+          WITCHERY: ${{ steps.outcome.outputs.witchery }}
           DRACONIC: ${{ steps.draconic.outputs.done }}
           STRUCTURES: ${{ steps.outcome.outputs.structures }}
           LANG_DONE: ${{ steps.outcome.outputs.lang }}
@@ -1349,6 +1362,14 @@ jobs:
               stages+=(books.hee)
             else
               skip books.hee "the books stage wrote no Ender Compendium."
+            fi
+          fi
+          if [ "${WITCHERY:-}" = true ]; then
+            if [ -f "$WORK/books.witchery.tar.gz" ]; then
+              cp "$WORK/books.witchery.tar.gz" "$dir/books.witchery.tar.gz"
+              stages+=(books.witchery)
+            else
+              skip books.witchery "the books stage wrote no Witchery books."
             fi
           fi
           if [ "${DRACONIC:-}" = true ]; then

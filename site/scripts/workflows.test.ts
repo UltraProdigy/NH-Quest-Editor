@@ -449,6 +449,7 @@ test('the Lexica Botania is published apart from the other two books', () => {
   assert.equal(books({ TINKER: 'true' }).failures, 'books.tinker: the books stage wrote no Tinkers\' manuals.\n');
   assert.deepEqual(books({ OPENCOMPUTERS: 'true' }, 'opencomputers').writes, two);
   assert.deepEqual(books({ HEE: 'true' }, 'hee').writes, two);
+  assert.deepEqual(books({ WITCHERY: 'true' }, 'witchery').writes, two);
   assert.deepEqual(books({ BOOKS: 'true', THAUM: 'true', LEXICA: 'true' }, 'guide', 'thaum', 'lexica').writes, [...two, ...two, ...two]);
   assert.deepEqual(books({ BOOKS: 'true', THAUM: 'true', LEXICA: 'false' }, 'guide', 'thaum').writes, [...two, ...two]);
   const failed = books({ THAUM: 'true', LEXICA: 'true', FAIL_UPLOAD: 'books.lexica' }, 'thaum', 'lexica');
@@ -618,6 +619,7 @@ test('the outcome step reads which stages finished from stages.json', () => {
   assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/tinker/'] } }, 'false').tinker, 'true');
   assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/opencomputers/'] } }, 'false').opencomputers, 'true');
   assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/hee/'] } }, 'false').hee, 'true');
+  assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/witchery/'] } }, 'false').witchery, 'true');
 
   // The game stopped during items: data alone, as a partial publish.
   const stopped = outcome(all, { stages: ['data'] });
