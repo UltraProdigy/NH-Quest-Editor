@@ -278,7 +278,7 @@ export class WitcheryScreen extends Screen {
       if (way.optional) out.push(gap(4), text('If you like, also:', env, DARK.dim), gap(2), planBlock(gridPlan(whats(way.optional)), env));
     });
     if (p.brew) {
-      said('Throw in');
+      said(p.brew.length > 1 ? 'Throw in one of these' : 'Throw in');
       for (const way of p.brew) out.push(planBlock(gridPlan(whats(way), way.length), env), gap(4));
     }
     if (p.items) {

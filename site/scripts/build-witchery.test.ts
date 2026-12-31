@@ -55,6 +55,7 @@ test('the build: rites, recipes, symbols and brews, with our own words', () => w
   ]);
   assert.deepEqual(shelf.books.find((b) => b.id === 'rites')!.groups, [{ name: 'Curses', pages: ['rites/hex'] }, { name: 'Other rites', pages: ['rites/raise'] }]);
   assert.deepEqual(pages['distilling/0'].crafts, [{ made: ['a:oil@0', null], of: ['a:goo@0', null], notes: ['2 Clay Jars'] }]);
+  assert.equal(pages['infusions/0'].item, 'a:tea@0');
   assert.deepEqual(pages['infusions/0'].crafts![0].notes, ['500 Altar power', 'Needs a familiar: toad', 'In the Spirit World']);
   assert.deepEqual([pages['burning/fog'].facts, pages['burning/guard'].facts], [['Burns for 30 seconds', 'Needs Altar power'], ['3 Spirits', '1 Spectre']]);
   assert.deepEqual([pages['symbols/lux'].strokes, pages['biomes/sand'].list], [[[0, 2], [0, 0, 2]], ['A', 'B']]);
@@ -77,6 +78,7 @@ test('the build: rites, recipes, symbols and brews, with our own words', () => w
 
 test('an export of another format is refused, and a summary too close to the mod\'s text is named', () => world((src, out) => {
   assert.equal(markupItem('witchery:ingredient|22'), 'witchery:ingredient@22');
+  assert.equal(markupItem('nether_star|29'), 'minecraft:nether_star@0');
   const lang = 'witchery.rite.raise=Rite of Earth{r||Lifts up a tall column of the finest earth.\nwitchery:cauldronbook.harm=[h1 Effect: Harm]Damages a [url=x creature] now.';
   assert.deepEqual(check(lang, WORDS), []);
   assert.match(check(lang, { ...WORDS, rites: { raise: ['X', 'It lifts up a tall column of the finest'] } })[0], /^rites\.raise: 8 words/);

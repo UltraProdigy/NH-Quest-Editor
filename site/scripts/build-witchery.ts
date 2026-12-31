@@ -58,20 +58,27 @@ const RING: Record<number, number> = { 16: 0, 28: 1, 40: 2 };
 const FAMILIAR = ['', 'cat', 'toad', 'owl'];
 const TRAITS: Record<string, string> = { ONLY_AT_DAY: 'By day', ONLY_AT_NIGHT: 'By night', ONLY_IN_STROM: 'During a thunderstorm', ONLY_OVERWORLD: 'In the Overworld' };
 const MOBS: Record<string, string> = { 'witchery.demon': 'demon', 'witchery.owl': 'owl' };
+/** What stands for what NEI doesn't list: planted crops by what they give, a filled Taglock Kit by an empty one. */
+const LISTED: Record<string, string> = {
+  'witchery:belladonna@0': 'witchery:ingredient@21', 'witchery:mandrake@0': 'witchery:ingredient@22', 'witchery:snowbell@0': 'witchery:seedssnowbell@0', 'witchery:artichoke@0': 'witchery:ingredient@69',
+  'witchery:wolfsbane@0': 'witchery:ingredient@156', 'witchery:garlicplant@0': 'witchery:garlic@0', 'witchery:taglockkit@1': 'witchery:taglockkit@0', 'minecraft:nether_star@29': 'minecraft:nether_star@0',
+};
+const listed = (s: Stack | null): Stack | null => (typeof s === 'string' ? LISTED[s] ?? s : s && 'item' in s ? { ...s, item: LISTED[s.item] ?? s.item } : s);
 const num = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 1 });
 const last = (key: string) => key.split('.').at(-1)!;
 /** "witchery:ingredient|22" as the two newer books write items. */
 export function markupItem(s: string): string {
   const [name, damage] = s.split('|');
-  return `${name.includes(':') ? name : `minecraft:${name}`}@${/^\d+$/.test(damage ?? '') ? damage : 0}`;
+  const key = `${name.includes(':') ? name : `minecraft:${name}`}@${/^\d+$/.test(damage ?? '') ? damage : 0}`;
+  return LISTED[key] ?? key;
 }
 /** A page's own name among those it goes on as: "level2_3" is "level2", "brewing4" is "brewing". */
 const headOf = (key: string) => (/^level\d/.test(key) ? key.replace(/_\d+$/, '') : /^toc|^level/.test(key) ? key : key.replace(/\d+$/, ''));
 
 export function buildWitchery(src: string, out: string, words = ours()): Stats {
   const raw = readRaw(src), pages: Record<string, Page> = {}, warnings = [...(raw.warnings ?? [])], without: string[] = [], used = new Set<string>();
-  const some = (i: Ingredient | undefined): Stack => stackOf(i ?? null) ?? 'minecraft:stone@0';
-  const all = (list: Ingredient[]) => list.map(stackOf), real = (list: Ingredient[]) => all(list).filter((s): s is Stack => s !== null);
+  const some = (i: Ingredient | undefined): Stack => listed(stackOf(i ?? null)) ?? 'minecraft:stone@0';
+  const all = (list: Ingredient[]) => list.map((i) => listed(stackOf(i))), real = (list: Ingredient[]) => all(list).filter((s): s is Stack => s !== null);
   const say = <T>(part: keyof Summaries, key: string, none: T): T => {
     used.add(`${part}.${key}`);
     const text = (words[part] as Record<string, unknown> | undefined)?.[key];
@@ -81,7 +88,9 @@ export function buildWitchery(src: string, out: string, words = ours()): Stats {
   const add = (book: string, key: string, page: Omit<Page, 'id'>): string => {
     let id = `${book}/${key.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
     for (let n = 2; Object.hasOwn(pages, id); n++) id = id.replace(/(~\d+)?$/, `~${n}`);
-    pages[id] = { id, ...page };
+    // A page's own item is one of it.
+    const { item } = page;
+    pages[id] = { id, ...page, ...(item && typeof item === 'object' && 'item' in item ? { item: item.item } : {}) };
     return id;
   };
   const groups: Record<string, { name?: string; pages: string[] }[]> = {};
@@ -119,37 +128,37 @@ export function buildWitchery(src: string, out: string, words = ours()): Stats {
     put('rites', kindOf(r.name), id);
   }
 
-  const listed = (book: string, key: string, name: string, page: Omit<Page, 'id' | 'name'>, group?: string) => put(book, group, add(book, key, { name, ...page }));
+  const enter = (book: string, key: string, name: string, page: Omit<Page, 'id' | 'name'>, group?: string) => put(book, group, add(book, key, { name, ...page }));
   // A page without a name is named after what it makes: the site puts the item's own name there.
   for (const [i, r] of raw.distilling.entries()) {
     const made = all(r.made);
-    listed('distilling', String(i), '', { item: some(r.made.find(Boolean)), text: '', crafts: [{ made, of: all(r.of), notes: [`${r.jars} Clay Jar${r.jars === 1 ? '' : 's'}`] }] });
+    enter('distilling', String(i), '', { item: some(r.made.find(Boolean)), text: '', crafts: [{ made, of: all(r.of), notes: [`${r.jars} Clay Jar${r.jars === 1 ? '' : 's'}`] }] });
   }
   for (const [i, r] of raw.infusions.entries()) {
     const notes = [...(r.power ? [`${num(r.power)} Altar power`] : []), ...(FAMILIAR[r.familiarType] ? [`Needs a familiar: ${FAMILIAR[r.familiarType]}`] : []), ...(r.dimension === 55 ? ['In the Spirit World'] : [])];
-    listed('infusions', String(i), '', { item: some(r.made), text: '', crafts: [{ made: [some(r.made)], of: all(r.of), ...(notes.length ? { notes } : {}) }] });
+    enter('infusions', String(i), '', { item: some(r.made), text: '', crafts: [{ made: [some(r.made)], of: all(r.of), ...(notes.length ? { notes } : {}) }] });
   }
   for (const b of raw.burning) {
     const [name, text] = say('burning', last(b.key), [last(b.key), '']);
-    listed('burning', last(b.key), name, { item: some(b.of[0]), text, items: real(b.of).map((s) => [s, '']), facts: [`Burns for ${num(b.ticks / 20)} seconds`, ...(b.power ? ['Needs Altar power'] : [])] }, 'Burned in a Brazier');
+    enter('burning', last(b.key), name, { item: some(b.of[0]), text, items: real(b.of).map((s) => [s, '']), facts: [`Burns for ${num(b.ticks / 20)} seconds`, ...(b.power ? ['Needs Altar power'] : [])] }, 'Burned in a Brazier');
   }
   for (const f of raw.fetishes) {
     const who = ([['spirits', 'Spirit'], ['spectres', 'Spectre'], ['banshees', 'Banshee'], ['poltergeists', 'Poltergeist']] as const).filter(([k]) => f[k]);
-    listed('burning', f.key, f.name, { text: say('fetishes', f.key, ''), facts: who.map(([k, n]) => `${f[k]} ${n}${f[k] === 1 ? '' : 's'}`) }, 'Bound to a fetish');
+    enter('burning', f.key, f.name, { text: say('fetishes', f.key, ''), facts: who.map(([k, n]) => `${f[k]} ${n}${f[k] === 1 ? '' : 's'}`) }, 'Bound to a fetish');
   }
   for (const s of raw.symbols) {
     const key = last(s.key), levels = Object.entries(s.levels).sort((a, b) => Number(a[0]) - Number(b[0])).map((e) => e[1]);
     const strokes = levels.length ? levels : s.strokes ? [s.strokes] : [];
-    listed('symbols', key, s.name, {
+    enter('symbols', key, s.name, {
       text: say('symbols', key, ''), ...(strokes.length ? { strokes } : {}),
       // Leonard's cost is that of the brew.
       facts: [...(key.startsWith('leonard') ? [] : [`Infusion power: ${s.charge}`]), ...(s.cooldown ? [`Rests for ${num(s.cooldown / 1200)} minutes`] : [])],
     }, s.curse ? 'Forbidden' : key.startsWith('leonard') ? 'Leonard\'s Urn' : undefined);
   }
-  for (const p of raw.plants) listed('herbology', p.key, p.name, { ...(p.item ? { item: some(p.item) } : {}), text: say('plants', p.key, '') });
+  for (const p of raw.plants) enter('herbology', p.key, p.name, { ...(p.item ? { item: some(p.item) } : {}), text: say('plants', p.key, '') });
   for (const b of raw.biomes) {
     const [name, item] = say('biomes', b.key, [b.key, 'minecraft:stone@0']);
-    listed('biomes', b.key, name, { item, text: '', list: [...new Set(b.biomes)].sort((x, y) => x.localeCompare(y)) });
+    enter('biomes', b.key, name, { item, text: '', list: [...new Set(b.biomes)].sort((x, y) => x.localeCompare(y)) });
   }
 
   // The cauldron book: its pages, with those that go on from another as one.
@@ -193,7 +202,7 @@ export function buildWitchery(src: string, out: string, words = ours()): Stats {
     const made = (h?.parts ?? []).flatMap((p) => (p[0] === 'template' && / 1=(\S+)/.exec(p[1])?.[1]) || []).map((m) => markupItem(m).replace(/@0$/, ''));
     const crafts = take(MADE[key] ?? ((k) => made.includes(k)));
     if (labels && labels.length !== stacks.length) warnings.push(`${key}: ${stacks.length} items for ${labels.length} words`);
-    listed('brews', key, NAMES[key] ?? (h?.name ?? key).replace(/^[^:]*: */, ''), {
+    enter('brews', key, NAMES[key] ?? (h?.name ?? key).replace(/^[^:]*: */, ''), {
       ...(effect ? { item: effect.ways[0].at(-1), brew: effect.ways, facts: [`Takes ${effect.level} capacity`] } : crafts.length ? { item: crafts[0].made[0] ?? undefined } : stacks.length ? { item: stacks[0] } : {}),
       text: say('brews', key, ''), ...(crafts.length ? { crafts } : {}), ...(labels ? { items: stacks.map((s, i) => [s, labels[i] ?? '']) } : {}),
     }, group);
@@ -210,7 +219,7 @@ export function buildWitchery(src: string, out: string, words = ours()): Stats {
   }
   for (const [key, [name, text]] of Object.entries(words.vampires ?? {})) {
     used.add(`vampires.${key}`);
-    listed('vampires', key, name, { text });
+    enter('vampires', key, name, { text });
   }
   // The lone ones after those that come in several.
   groups.rites?.sort((a, b) => ['Curses', 'Other rites'].indexOf(a.name!) - ['Curses', 'Other rites'].indexOf(b.name!));
