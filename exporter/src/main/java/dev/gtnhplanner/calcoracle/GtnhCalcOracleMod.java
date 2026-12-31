@@ -418,13 +418,28 @@ public final class GtnhCalcOracleMod {
             failed.put("opencomputers", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
         }
 
+        try {
+            java.util.Map<String, Object> hee = exportBook(new Book() {
+                @Override
+                public java.util.Map<String, Object> export() throws Exception {
+                    return new dev.gtnhplanner.calcoracle.books.HeeBookExporter(dir).export();
+                }
+            }, false);
+            LOG.info("GTNH books stage wrote the Ender Compendium to {}: {}.", dir, hee);
+            info.put("hee", hee);
+            done.add("hee");
+        } catch (Throwable t) {
+            failed.put("hee", dev.gtnhplanner.calcoracle.books.ThaumFiles.reason(t));
+        }
+
         info.put("done", done);
         StageManifest.books(info);
         StageManifest.mark("booksFinished");
         if (done.isEmpty()) {
             StageManifest.failed(Stages.Stage.BOOKS.id,
                 "guide: " + failed.get("guide") + "; Thaumonomicon: " + failed.get("thaum") + "; Lexica Botania: " + failed.get("lexica")
-                    + "; Tinkers' manuals: " + failed.get("tinker") + "; OpenComputers manual: " + failed.get("opencomputers"));
+                    + "; Tinkers' manuals: " + failed.get("tinker") + "; OpenComputers manual: " + failed.get("opencomputers")
+                    + "; Ender Compendium: " + failed.get("hee"));
             return;
         }
         for (java.util.Map.Entry<String, String> e : failed.entrySet()) {

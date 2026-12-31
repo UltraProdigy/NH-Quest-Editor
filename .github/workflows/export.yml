@@ -24,7 +24,7 @@ name: Export game data
 # run publishes only its stages' assets ("<stage>.*"); the site build takes the other stages from the full
 # export (site/scripts/game-data.ts). Books only ever have "books.*" assets, from full and partial runs, with
 # a marker each: books.stages.json for the guide, books.thaum.stages.json for the Thaumonomicon and
-# books.lexica.stages.json for the Lexica Botania, books.tinker.stages.json for the Tinkers' manuals, books.opencomputers.stages.json for the OpenComputers manual. The books stage also reads the Draconic Evolution tablet straight from
+# books.lexica.stages.json for the Lexica Botania, books.tinker.stages.json for the Tinkers' manuals, books.opencomputers.stages.json for the OpenComputers manual, books.hee.stages.json for the Ender Compendium. The books stage also reads the Draconic Evolution tablet straight from
 # its jar (no boot) and fetches its pictures, published as books.draconic.tar.gz with books.draconic.stages.json. Structures publish "structures.tar.gz" with structures.stages.json
 # the same way, from full and partial runs.
 #
@@ -32,7 +32,7 @@ name: Export game data
 # publish stays in use), and the run fails at the end. A full run with a failed data, items or quests
 # stage publishes its other stages as a partial run would. Failures are listed in stages.json "failed",
 # as error annotations and in the job summary; pieces that failed without failing their stage (single
-# icons, guide pages, single structures) are warnings. The five books count as failures by themselves: the others are published.
+# icons, guide pages, single structures) are warnings. The six books count as failures by themselves: the others are published.
 
 on:
   workflow_call:
@@ -710,7 +710,7 @@ jobs:
           while IFS=$'\t' read -r part reason; do
             [ -n "$part" ] || continue
             reason=$(printf '%s' "$reason" | tr '\r\n' '  ' | cut -c1-300)
-            if [[ "$part" =~ ^books/(guide|thaum|lexica|tinker|opencomputers)$ ]]; then
+            if [[ "$part" =~ ^books/(guide|thaum|lexica|tinker|opencomputers|hee)$ ]]; then
               echo "::error title=Export of a book failed (${part//\//: })::${reason//%/%25}"
               rows+=("| $part | **failed**, not published | ${reason//|/\\|} |")
               failures=$((failures + 1))
@@ -720,7 +720,7 @@ jobs:
             rows+=("| $part | part failed, stage still published | ${reason//|/\\|} |")
             parts=$((parts + 1))
           done < <(jq -r '.failed // {} | to_entries[] | select(.key | contains("/")) | "\(.key)\t\(.value)"' "$manifest" 2>/dev/null || true)
-          for b in guide thaum lexica tinker opencomputers; do
+          for b in guide thaum lexica tinker opencomputers hee; do
             if jq -e --arg b "books/$b/" '(.stages | index("books")) and (.outputs.books | index($b))' "$manifest" >/dev/null 2>&1; then
               echo "$b=true" >> "$GITHUB_OUTPUT"
             else
@@ -807,6 +807,7 @@ jobs:
             echo "| Lexica Botania files | $(find "$WORK/oracle/books/lexica" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/lexica" 2>/dev/null | cut -f1)) |"
             echo "| Tinkers' manuals files | $(find "$WORK/oracle/books/tinker" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/tinker" 2>/dev/null | cut -f1)) |"
             echo "| OpenComputers manual files | $(find "$WORK/oracle/books/opencomputers" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/opencomputers" 2>/dev/null | cut -f1)) |"
+            echo "| Ender Compendium files | $(find "$WORK/oracle/books/hee" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/books/hee" 2>/dev/null | cut -f1)) |"
             echo "| Structure files | $(find "$WORK/oracle/structures" -type f 2>/dev/null | wc -l) ($(du -sh "$WORK/oracle/structures" 2>/dev/null | cut -f1)) |"
             echo "| Crash reports | $(ls "$WORK/client/.minecraft/crash-reports" 2>/dev/null | wc -l) |"
             echo "| Peak disk used | $(df -h / | awk 'NR==2{print $3}') |"
@@ -878,6 +879,12 @@ jobs:
         run: |
           jq -r '.books.opencomputers | "## OpenComputers manual", "", "| What | Count |", "|---|---|",
             ((.pagesPerLanguage | to_entries[] | "| Pages in \(.key) | \(.value) |"), (del(.pagesPerLanguage) | to_entries[] | "| \(.key) | \(.value) |"))' \
+            "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize the Ender Compendium
+        if: always() && steps.outcome.outputs.hee == 'true'
+        run: |
+          jq -r '.books.hee | "## Ender Compendium", "", "| What | Count |", "|---|---|", (to_entries[] | "| \(.key) | \(.value) |")' \
             "$WORK/out/stages.json" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Summarize the structures
@@ -1019,6 +1026,7 @@ jobs:
           LEXICA_DONE: ${{ steps.outcome.outputs.lexica }}
           TINKER_DONE: ${{ steps.outcome.outputs.tinker }}
           OPENCOMPUTERS_DONE: ${{ steps.outcome.outputs.opencomputers }}
+          HEE_DONE: ${{ steps.outcome.outputs.hee }}
           STRUCTURES_DONE: ${{ steps.outcome.outputs.structures }}
         run: |
           out="$WORK/out"
@@ -1063,6 +1071,9 @@ jobs:
           if [ "$OPENCOMPUTERS_DONE" = true ] && [ -f "$WORK/oracle/books/opencomputers/oc.json" ]; then
             tar -C "$WORK/oracle" -czf "$WORK/books.opencomputers.tar.gz" books/opencomputers
           fi
+          if [ "$HEE_DONE" = true ] && [ -f "$WORK/oracle/books/hee/hee.json" ]; then
+            tar -C "$WORK/oracle" -czf "$WORK/books.hee.tar.gz" books/hee
+          fi
           if [ "$STRUCTURES_DONE" = true ] && [ -f "$WORK/oracle/structures/index.json" ]; then
             files=(structures/index.json structures/s)
             # Geometry: bundles, sheets and their lists, only when the stage wrote them.
@@ -1102,6 +1113,7 @@ jobs:
             ${{ env.WORK }}/books.lexica.tar.gz
             ${{ env.WORK }}/books.tinker.tar.gz
             ${{ env.WORK }}/books.opencomputers.tar.gz
+            ${{ env.WORK }}/books.hee.tar.gz
             ${{ env.WORK }}/books.draconic.tar.gz
           if-no-files-found: ignore
           retention-days: 7
@@ -1188,7 +1200,7 @@ jobs:
           done
           echo "Published game data for $tag to $release" >> "$GITHUB_STEP_SUMMARY"
           echo "published=true" >> "$GITHUB_OUTPUT"
-          for s in books books.thaum books.lexica books.tinker books.opencomputers books.draconic structures lang; do
+          for s in books books.thaum books.lexica books.tinker books.opencomputers books.hee books.draconic structures lang; do
             dir="$WORK/stage-assets"
             mkdir -p "$dir"
             if [ "$s" = lang ]; then
@@ -1250,6 +1262,7 @@ jobs:
           LEXICA: ${{ steps.outcome.outputs.lexica }}
           TINKER: ${{ steps.outcome.outputs.tinker }}
           OPENCOMPUTERS: ${{ steps.outcome.outputs.opencomputers }}
+          HEE: ${{ steps.outcome.outputs.hee }}
           DRACONIC: ${{ steps.draconic.outputs.done }}
           STRUCTURES: ${{ steps.outcome.outputs.structures }}
           LANG_DONE: ${{ steps.outcome.outputs.lang }}
@@ -1328,6 +1341,14 @@ jobs:
               stages+=(books.opencomputers)
             else
               skip books.opencomputers "the books stage wrote no OpenComputers manual."
+            fi
+          fi
+          if [ "${HEE:-}" = true ]; then
+            if [ -f "$WORK/books.hee.tar.gz" ]; then
+              cp "$WORK/books.hee.tar.gz" "$dir/books.hee.tar.gz"
+              stages+=(books.hee)
+            else
+              skip books.hee "the books stage wrote no Ender Compendium."
             fi
           fi
           if [ "${DRACONIC:-}" = true ]; then
