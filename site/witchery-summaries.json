@@ -1,0 +1,740 @@
+{
+  "v": 1,
+  "books": {
+    "oven": "A Witches' Oven cooks food and wood, a bit quicker than a furnace, but no ores. With Clay Jars in it, some of the smoke is caught. Food and logs give Foul Fume. A sapling burns down to Wood Ash, and may give the fume of its own tree as well.",
+    "distilling": "A Distillery splits things into up to four others. It draws power from an Altar close by and wants the number of Clay Jars shown with each recipe.",
+    "infusions": "Heat a Kettle of water and drop these in. A few also ask for Altar power. Take the result out with a glass bottle. The infusions among them are for Rites of Infusion, which can well kill you.",
+    "rites": "Draw the rings of glyphs in the right chalk around a heart glyph, lay the listed items inside, and use the heart. Rings come in three sizes, 7, 11 and 15 blocks across; white is ritual chalk, purple Otherwhere, red Infernal. Most rites live off an Altar in reach.",
+    "burning": "A Brazier burns certain things for a magical effect, some of which call the dead. Put them in, then light it with flint and steel.",
+    "fetishes": "A Rite of Binding can tie ghosts to a fetish: a Scarecrow, a Trent Effigy or a Witch's Ladder. Which ghosts, and how many, decides what it then does for good.",
+    "herbology": "The mod's rarer plants, where they come from and what they are good for.",
+    "symbols": "With a Mystic Branch you draw signs in the air, stroke by stroke, and they become spells. You need an infusion for the power. The forbidden ones work only with the Infernal Infusion.",
+    "biomes": "Which item stands for which kind of biome when you change one with the Rite of Shifting Seasons, and which of the pack's biomes are of that kind. Glowstone Dust goes with it; how much depends on the biome.",
+    "brews": "The cauldron and all it can do: brews with effects you choose, rituals, and crafting.",
+    "vampires": "A scholar's notes on a vampire. In the game its pages open one by one as you go down that road; here is what they hint at."
+  },
+  "rites": {
+    "bindcircle": [
+      "Store circles in a talisman",
+      "Lifts the drawn rings off the ground into a Circle Talisman, to lay them down elsewhere."
+    ],
+    "bindcircleportable": [
+      "Store circles, no Altar",
+      "The same as with an Altar, but an Attuned Stone pays for it."
+    ],
+    "bindwaystone": [
+      "Bind a Waystone here",
+      "The Waystone remembers this spot."
+    ],
+    "bindwaystoneportable": [
+      "Bind a Waystone here, no Altar",
+      "The Waystone remembers this spot. An Attuned Stone gives the power."
+    ],
+    "bindfamiliar": [
+      "Bind a familiar",
+      "Makes your tame cat, owl or toad your familiar."
+    ],
+    "bindspectral": [
+      "Ghosts into a Spectral Stone",
+      "Locks as many as three ghosts of one kind in a Spectral Stone."
+    ],
+    "bindfetish": [
+      "Ghosts into a fetish",
+      "Makes a fetish that works for good. Which ghosts you tie to it, and how many, decides what it does; see Conjuration & Fetishes."
+    ],
+    "bindwaystonetoplayer": [
+      "Blooded Waystone",
+      "Makes a Waystone that follows a creature or player rather than a spot."
+    ],
+    "bindstatuetoplayer": [
+      "Bind a statue to a player",
+      "Ties the statue to whoever stands inside."
+    ],
+    "bindwaystonecopy": [
+      "Copy a Waystone",
+      "Gives a second Waystone the same place as the first."
+    ],
+    "bindwaystonecopyportable": [
+      "Copy a Waystone, no Altar",
+      "Gives a second Waystone the same place as the first, paid by an Attuned Stone."
+    ],
+    "chargestone": [
+      "Charge an Attuned Stone",
+      "Fills the stone, which can then pay for a rite where no Altar stands."
+    ],
+    "infusionrecharge": [
+      "Refill your infusion",
+      "While you stand inside, your infusion fills up. It goes on until stopped and eats 40 power each second."
+    ],
+    "glyphictransform": [
+      "Recolor a circle",
+      "Turns drawn rings into another chalk. Throw in chalk of the new color: one piece for the small ring, two for the medium, three for the large."
+    ],
+    "teleporttowaystone": [
+      "Travel to a Waystone",
+      "Sends you where the Waystone points."
+    ],
+    "teleportentity": [
+      "Fetch a creature",
+      "Brings you whoever the Taglock Kit holds, player or not."
+    ],
+    "teleportironore": [
+      "Lift iron from below",
+      "Moves iron ore beneath the circle up to it."
+    ],
+    "callbeasts": [
+      "Call animals",
+      "Draws animals to you. Takes a coven of three."
+    ],
+    "manifest": [
+      "Walk as a ghost",
+      "Lets you leave the Spirit World for a while in ghostly form."
+    ],
+    "protection": [
+      "Keep monsters out",
+      "No monster can step in. Lasts while the Altar gives 16 power each second."
+    ],
+    "imprisonment": [
+      "Keep monsters in",
+      "Monsters inside are stuck there. Lasts while the Altar gives 16 power each second."
+    ],
+    "barrier": [
+      "Dome against monsters",
+      "A dome no monster gets through. Lasts while the Altar gives 24 power each second."
+    ],
+    "barrierlarge": [
+      "Dome against everyone",
+      "A dome that stops monsters and players alike. Lasts while the Altar gives 28 power each second."
+    ],
+    "barrierportable": [
+      "Dome for a minute",
+      "A dome that nothing passes, up for 60 seconds, with no Altar."
+    ],
+    "iceshell": [
+      "Sphere of ice",
+      "Puts up a hollow ball of ice. Takes a coven of two."
+    ],
+    "volcano": [
+      "Raise a volcano",
+      "Pushes a volcano up out of the ground, given a pool of lava underneath."
+    ],
+    "storm": [
+      "Lightning inside",
+      "Lightning keeps striking within the ring."
+    ],
+    "stormlarge": [
+      "Lightning outside",
+      "Lightning strikes all around the ring but not in it."
+    ],
+    "stormportable": [
+      "Lightning outside, no Altar",
+      "Lightning strikes around the ring, paid by an Attuned Stone."
+    ],
+    "eclipse": [
+      "Darken the sun",
+      "Turns day to darkness. The world has to wait a while before it works again."
+    ],
+    "eclipseportable": [
+      "Darken the sun, no Altar",
+      "Turns day to darkness, paid by an Attuned Stone. The world has to wait a while before it works again."
+    ],
+    "partearth": [
+      "Split the ground",
+      "Opens a rift. Where you lay the items sets which way it runs."
+    ],
+    "raiseearth": [
+      "Raise a pillar",
+      "Lifts the ground inside. The three versions are for the three ring sizes."
+    ],
+    "cookfood": [
+      "Cook a pile of food",
+      "Roasts all the food lying inside, though some may burn."
+    ],
+    "fertility": [
+      "Bless the land",
+      "Enriches the soil around and cures ill villagers."
+    ],
+    "fertilityportable": [
+      "Bless the land, no Altar",
+      "Enriches the soil around and cures ill villagers, paid by an Attuned Stone."
+    ],
+    "naturespower": [
+      "Green a wasteland",
+      "Brings plants back to bare land."
+    ],
+    "climatechange": [
+      "Change the biome",
+      "Turns the land into another biome. Something that stands for the biome picks it, and glowstone goes with it. Takes a coven of four."
+    ],
+    "forestation": [
+      "Grow a forest",
+      "Trees shoot up all around; the sapling you lay in says which kind."
+    ],
+    "banishdemon": [
+      "Banish demons",
+      "Throws demons close by back where they came from."
+    ],
+    "banishdemonportable": [
+      "Banish demons, no Altar",
+      "Throws demons close by back where they came from, paid by an Attuned Stone."
+    ],
+    "summondemon": [
+      "Summon a demon",
+      "A demon appears. Leave 7 by 7 blocks free in the middle, four high."
+    ],
+    "summondemonexpensive": [
+      "Summon a demon, without a villager",
+      "A demon appears, for costlier items in place of a life. Leave 7 by 7 blocks free in the middle, four high."
+    ],
+    "summonimp": [
+      "Summon an Imp",
+      "An Imp appears. Leave 7 by 7 blocks free in the middle, four high."
+    ],
+    "summonwither": [
+      "Summon a Wither",
+      "A Wither appears. Leave 7 by 7 blocks free in the middle, four high."
+    ],
+    "summonwitherexpensive": [
+      "Summon a Wither, without a villager",
+      "A Wither appears, for costlier items in place of a life. Leave 7 by 7 blocks free in the middle, four high."
+    ],
+    "summonreflection": [
+      "Free the mirror's demon",
+      "Lets out the demon held in a mirror. Leave 7 by 7 blocks free in the middle, four high."
+    ],
+    "summonwitch": [
+      "Summon a witch",
+      "A witch appears. Leave 7 by 7 blocks free in the middle, four high."
+    ],
+    "summonfamiliar": [
+      "Summon a treasure hunter",
+      "Brings a helper that seeks things out for you; show it a diamond to see. Leave 7 by 7 blocks free in the middle, four high."
+    ],
+    "callfamiliar": [
+      "Call your familiar back",
+      "Returns the familiar you sent off or lost."
+    ],
+    "infusionlight": [
+      "Infusion of Light",
+      "Gives you this infusion. Be inside when it starts."
+    ],
+    "infusionearth": [
+      "Infusion of the Overworld",
+      "Gives you this infusion. Be inside when it starts."
+    ],
+    "infusionender": [
+      "Otherwhere Infusion",
+      "Gives you this infusion. Be inside when it starts."
+    ],
+    "infusionhell": [
+      "Infernal Infusion",
+      "Gives you this infusion, the one forbidden symbols call for. Be inside when it starts."
+    ],
+    "infusionsky": [
+      "Enchant a broom",
+      "Makes a broom fly. Only by night."
+    ],
+    "infusiontree": [
+      "Mystic Branch",
+      "Makes the branch that symbols are drawn with. Only by night."
+    ],
+    "infusionfuture": [
+      "Crystal Ball",
+      "Gives a Crystal Ball its sight. Only by night."
+    ],
+    "infusionseerstone": [
+      "Seer Stone",
+      "Makes a stone through which a coven keeps in touch. Only by night."
+    ],
+    "infusebrewsoaring": [
+      "Brew of Soaring",
+      "Finishes this brew."
+    ],
+    "infusebrewgrave": [
+      "Brew of the Grave",
+      "Finishes this brew."
+    ],
+    "infusionmirror": [
+      "Demon in a mirror",
+      "Locks a demon inside a mirror."
+    ],
+    "necrostone": [
+      "Necromantic Stone",
+      "Makes the stone of the necromancer. Only by night."
+    ],
+    "priorincarnation": [
+      "Bring back your last self",
+      "Calls up a likeness of a player who died, belongings and all, close to the place of death."
+    ],
+    "spectralstone": [
+      "Spectral Stone",
+      "Makes the stone that holds ghosts. Only by night."
+    ],
+    "curseblight": [
+      "Blight",
+      "Ruins the soil around and makes villagers and others ill."
+    ],
+    "curseblindness": [
+      "Blindness",
+      "Robs those close by of their sight."
+    ],
+    "rainoffrogs": [
+      "Raining toads",
+      "Poisonous toads fall from the sky. You need at least one coven member."
+    ],
+    "hellonearth": [
+      "Hell on Earth",
+      "Opens the Overworld to the Nether's creatures. Only there and only by night; it eats 200 power each second."
+    ],
+    "cursecreature1": [
+      "Misfortune",
+      "Brings bad luck on whoever the Taglock Kit holds. Only during a thunderstorm."
+    ],
+    "curseinsanity1": [
+      "Insanity",
+      "The one in the Taglock Kit sees monsters that aren't there. Only during a thunderstorm."
+    ],
+    "cursesinking1": [
+      "Sinking",
+      "Weighs down whoever the Taglock Kit holds. Only during a thunderstorm."
+    ],
+    "curseoverheating": [
+      "Overheating",
+      "The one in the Taglock Kit suffers from heat."
+    ],
+    "cursenightmare": [
+      "Waking Nightmare",
+      "The one in the Taglock Kit has nightmares while awake. Only during a thunderstorm."
+    ],
+    "wolfcurse.book": [
+      "Become a werewolf",
+      "Turns the one in the Taglock Kit into a werewolf. It takes a full moon, a cat familiar and six more witches."
+    ],
+    "removecurse1": [
+      "Lift misfortune",
+      "May end the bad luck of the one in the Taglock Kit, or make it worse."
+    ],
+    "removeinsanity1": [
+      "Lift insanity",
+      "May end the visions of the one in the Taglock Kit, or make them worse."
+    ],
+    "removesinking1": [
+      "Lift sinking",
+      "May take the weight off the one in the Taglock Kit, or add to it."
+    ],
+    "cureoverheating": [
+      "Lift overheating",
+      "May cool down the one in the Taglock Kit, or make it worse."
+    ],
+    "curenightmare": [
+      "Lift nightmares",
+      "May give the one in the Taglock Kit peace, or worse dreams."
+    ],
+    "wolfcure.book": [
+      "Cure a werewolf",
+      "Makes the one in the Taglock Kit human again. A strong werewolf has to be inside the ring."
+    ],
+    "vampirecure.book": [
+      "Cure a vampire",
+      "Makes the one in the Taglock Kit human again."
+    ],
+    "corruptvoodooprotection": [
+      "Break a protection poppet",
+      "Ruins the Voodoo Protection of the one in the Taglock Kit. You need a cat as your familiar."
+    ]
+  },
+  "plants": {
+    "belladonna": "Deadly nightshade, wanted for poisons. A crop for farmland; its seeds turn up in tall grass.",
+    "embermoss": "Bursts into flames if anything touches it, so cut it with shears. Lives on any ground but only creeps over grass, dirt and sand. Mutandis turns other plants into it.",
+    "glintweed": "Lights up its surroundings. Lives on any ground but only creeps over grass, dirt and sand. Mutandis turns other plants into it.",
+    "mandrake": "Its root looks like a little man. Dig it up by night, since by day it may wake and scream at you. A crop for farmland; its seeds turn up in tall grass.",
+    "snowbell": "An icy flower that freezes the water around it. A crop for farmland; its seeds turn up in tall grass.",
+    "spanishmoss": "Hangs from trees like vines, and makes the best poppets. Cut it with shears. Mutandis turns other plants into it.",
+    "wildbramble": "A thorn bush that spreads when you try to break it. Made by mutating cactus with Spanish Moss.",
+    "enderbramble": "Teleports away whatever touches it, good as a hedge. Made by mutating sugar cane with Spanish Moss.",
+    "voidbramble": "A magical hedge that teleports visitors away and stops every rite near it.",
+    "artichoke": "Fills you up at once, then leaves you hungry. A crop for still water; its seeds turn up in tall grass.",
+    "grassper": "Holds one thing for you. Made by mutating tall grass with an empty chest.",
+    "crittersnare": "Snaps up small animals and keeps them. Made by mutating alder saplings with a cobweb and a zombie.",
+    "bloodrose": "Pricks whoever touches it and keeps some of their blood. Made by mutating roses with a Leech Chest.",
+    "somniancotton": "Exists only in dreams: pick it in the Spirit World.",
+    "wolfsbane": "Works against werewolves. A crop for farmland; its seeds turn up in tall grass.",
+    "garlic": "Good in food, and vampires can't stand it. A crop for farmland; its seeds turn up in tall grass.",
+    "alder": "A tree of bad luck, whose wood seems to bleed. Its fume is Reek of Misfortune. Mutandis on another plant gives the sapling.",
+    "hawthorn": "A tree of purity and healing. Its fume is Odour of Purity. Mutandis on another plant gives the sapling.",
+    "rowan": "Mountain ash, the most magical of trees. Its fume is Whiff of Magic. Mutandis on another plant gives the sapling."
+  },
+  "burning": {
+    "smoke": [
+      "Graveyard Mist",
+      "Fills the area with dense fog for several minutes."
+    ],
+    "spectre": [
+      "Summon Spectre",
+      "Brings back one of the dead as a Spectre."
+    ],
+    "banshee": [
+      "Summon Banshee",
+      "Brings back one of the dead as a Banshee."
+    ],
+    "strong": [
+      "Anguish of the Dead",
+      "Your blows hurt more as long as you fight beside it."
+    ],
+    "tough": [
+      "Fortification of the Corpse",
+      "The dead take part of the harm done to you while you stay beside it."
+    ],
+    "invisible": [
+      "Deathly Veil",
+      "Hides you as long as you stay beside it."
+    ],
+    "wilting": [
+      "Drain Growth",
+      "Withers crops and heals the undead around with their life."
+    ]
+  },
+  "fetishes": {
+    "enhancedpoppets": "Makes the Voodoo Protection Poppet you carry stronger.",
+    "sentinal": "Sends ghosts at those you don't want around.",
+    "screamer": "Shrieks if someone it watches for comes near.",
+    "twister": "Makes anyone who comes near lose their bearings.",
+    "ghostwalker": "Keeps those who walk as ghosts from fading back to the Spirit World."
+  },
+  "symbols": {
+    "accio": "Draws a dropped item to you.",
+    "aguamenti": "Makes water.",
+    "alohomora": "Opens doors that are locked.",
+    "avadakedavra": "Kills. Forbidden.",
+    "caveinimicum": "Makes a block harder to break.",
+    "colloportus": "Locks doors.",
+    "confundus": "Confuses its target.",
+    "crucio": "Tortures its target. Forbidden.",
+    "defodio": "Digs out blocks.",
+    "ennervate": "Wakes someone stunned by Stupefy.",
+    "episkey": "Heals a little.",
+    "expelliarmus": "Knocks the weapon out of someone's hand.",
+    "flagrate": "Writes an infernal glyph.",
+    "flipendo": "Knocks its target back.",
+    "impedimenta": "Slows someone down.",
+    "imperio": "Takes over someone's mind. Forbidden.",
+    "incendio": "Sets things on fire.",
+    "lumos": "Makes a light.",
+    "meteolojinxrecanto": "Clears the weather.",
+    "nox": "Puts lights out.",
+    "protego": "Raises a shield where you aim at the ground.",
+    "stupefy": "Stuns someone.",
+    "ignianima": "Burns its target as badly as you are hurt yourself.",
+    "carnosadiem": "Feeds you on flesh.",
+    "morsmordre": "Puts the Dark Mark in the sky.",
+    "tormentum": "Banishes its victim to the realm of Torment.",
+    "leonard1": "Casts the brew in the first place of Leonard's Urn.",
+    "leonard2": "Casts the brew in the second place of Leonard's Urn.",
+    "leonard3": "Casts the brew in the third place of Leonard's Urn.",
+    "leonard4": "Casts the brew in the fourth place of Leonard's Urn.",
+    "attraho": "Pulls creatures in."
+  },
+  "brews": {
+    "introduction": "Fill a Witch's Cauldron with water, light a fire under it and wait till it boils. What you then throw in makes a brew, a ritual or an item.",
+    "cauldron": "Rub Anointing Paste on a normal cauldron to get a Witch's Cauldron. One item here empties it, another makes it blow up, which spares witches and buildings.",
+    "brewing": "A brew is one effect or several, and a way to spread it. Order matters: first room, then for each effect its modifiers, power and duration, then the effect itself. Last come area and lingering, and the item that says how it spreads. All effects together have to fit in the room you made. Some items cost Altar power. Take it out with glass bottles once it splutters.",
+    "bottling": "Beginners get few bottles from a cauldron. Practice with ever harder brews gets you more, and so do witch's clothes, a toad as familiar and certain brews.",
+    "capacity": "Room for effects. Add these first, and in this order, as each one builds on those before it.",
+    "power": "Makes the effect that follows stronger. Add them in this order.",
+    "duration": "Makes the effect that follows last longer. Add them in this order.",
+    "modifiers": "Small changes: some alter the effect that follows, some make the brew quicker to drink, once each and ahead of all effects, and dyes set its color.",
+    "extent": "Makes the brew cover more ground. Add them in this order, ahead of the item that spreads it.",
+    "linger": "Makes what the brew leaves behind stay longer. Add them in this order, ahead of the item that spreads it.",
+    "dispersal": "One item, after area and lingering, turns the drink into something to throw, and says how it spreads: at once, as gas, as a pool, or as a trap.",
+    "dispersaltrigger": "A trap: throw it at a door, button, lever or pressure plate, and the next to use that gets the effects. Cast as a ritual with an item lying on the cauldron, it puts them in that item, one charge each time.",
+    "rituals": "A full cauldron can cast its brew instead of being bottled. Add a Taglock Kit to reach someone wherever they are. Without one, put in the item that spreads the brew and then Tongue of Dog, which casts it on the spot; gas then spreads outward and liquid falls as rain. A bound Waystone ahead of the Tongue of Dog moves it to the stone's place.",
+    "otherrituals": "Small rites with nothing but chalk; only the Blooded Waystone wants an Altar.",
+    "ritualwaystone": "Binds up to eight Waystones to a place. Ring: 3 by 3 in purple chalk. Drop them in the middle, step out and wait.",
+    "ritualwaystoneblooded": "Ties a Waystone to a creature that is close by. Ring: 3 by 3 in purple chalk, beside an Altar. Drop the stone in the middle and wait.",
+    "ritualtranspose": "Takes you to a Waystone's place. Ring: 5 by 5 in purple chalk. Go in, drop the bound stone and wait.",
+    "ritualfind": "A spirit flies off toward the nearest village or Nether Fortress for you to follow. Ring: 3 by 3 in white chalk. Drop an Attuned Stone or a Subdued Spirit in the middle.",
+    "crafting": "Things the cauldron makes, with the recipes GTNH has now. Throw in everything a recipe lists and it starts by itself. Rings around the cauldron lower the power it costs.",
+    "absorbmagic": "Turns the harm that magic does you into power for your infusion.",
+    "absorbtion": "A few more hearts that soak up harm.",
+    "airhike": "Flings those it hits upward.",
+    "animalattraction": "Tames wild animals far around and makes them come to whoever drank it.",
+    "animalrepulsion": "Animals run off, and those that aren't yours turn wild.",
+    "attractarrows": "Arrows and the like turn toward the victim. Power widens the area.",
+    "batburst": "Bats burst out everywhere.",
+    "blast": "Blows up.",
+    "blight": "Kills crops and soil and turns villagers into something worse.",
+    "blindness": "Blinds those it hits.",
+    "boiledmeat": "A boiling cauldron cooks raw meat that you drop in.",
+    "brewbottling": "Lets a practiced witch fill more bottles from one cauldron.",
+    "brewgasimmunity": "Gas from brews no longer harms you.",
+    "combustion": "Makes furnace fuel; power makes it burn longer.",
+    "compass": "Crafted with a Taglock Kit, it points to whoever that holds.",
+    "damageboost": "Hits harder.",
+    "demonbane": "Hurts demons badly and others slightly.",
+    "disease": "Weakens the sick, who then infect others.",
+    "dissipategas": "Clears brew gas, and with power other gases as well. Hurts ghosts.",
+    "drainmagic": "Takes the victim's magical power.",
+    "dropofluck": "Luck in a bottle, and no small effort to make.",
+    "durationboost": "Makes the potion effects you have now last longer, unless you are queasy.",
+    "enderinhibition": "Stops teleporting. Stronger teleports and rites take more power to stop.",
+    "endlesswater": "Has to be the only effect in a brew. You get a flask with charges, more with power; each places one water block or fills a cauldron. Dispensers can use it.",
+    "endstone": "A way to get End Stone without the End.",
+    "erosion": "Eats away blocks; only obsidian drops instead. Those hit are hurt, and so is their armor.",
+    "extinguish": "Puts out fires, on creatures too. Hurts Blazes.",
+    "fastmove": "Walk faster.",
+    "fear": "Creatures keep their distance.",
+    "felling": "Chops down the logs around, which drop as usual.",
+    "fertilize": "Works like bone meal on everything around.",
+    "flames": "Sets the area on fire; power makes it larger.",
+    "floating": "Lifts creatures off the ground for as long as it lasts, higher with power.",
+    "fortune": "Mining gives more.",
+    "freeze": "Chills and slows; stronger ones do harm, most of all to Blazes.",
+    "frogsleg": "Jump again in midair, once per level. Only for witches whose familiar is a toad.",
+    "fullness": "Fills your stomach.",
+    "goldenchalk": "Draws the heart glyph that nearly all rites have in the middle.",
+    "growflowers": "Flowers spring up where they can.",
+    "growlily": "On water, a lily pad opens up, wider with more power.",
+    "growtree": "A tree grows, of the sapling that went into the brew, and bigger with power.",
+    "gruesprey": "The dark hurts. With more power, dim light is enough.",
+    "harm": "Magic that wounds the living and mends the undead.",
+    "harmwerewolves": "Hurts werewolves badly and others slightly. As a ritual it makes it rain.",
+    "harvest": "Picks the ripe plants around. The harvest lies on the ground for you to gather.",
+    "heal": "Mends the living and wounds the undead.",
+    "healthboost": "More hearts.",
+    "iceshell": "Makes a hollow ball of ice where it lands, bigger with power. Under water it gives you a room with air.",
+    "iceworld": "Everything turns into ice and snow.",
+    "illfitting": "Once its time is up, armor drops off the victim, and more pieces with more power.",
+    "infernalchalk": "Red chalk, for rites with demons and the Nether.",
+    "inferno": "The victim sets others alight. As a ritual with the right rings it can bring a demon.",
+    "insanity": "The victim hears and sees what isn't there.",
+    "insectbane": "Hurts insects and spiders badly and others slightly.",
+    "invisible": "Hides you, but not what you wear or hold.",
+    "jump": "Jump higher, the more power the better.",
+    "keepeffects": "Good potion effects survive your death.",
+    "keepinventory": "You keep your things if you die.",
+    "knockback": "Shoves away all around the spot where it lands, farther with power.",
+    "leonard": "An old demon. If he leads a ritual, it can reach someone in another dimension. Once called, he stays until beaten.",
+    "love": "Animals, villagers, even zombies pair up.",
+    "moonshine": "Drink to dull pain, at the price of hunger and some dizziness.",
+    "mutandis": "Turns one simple plant into another, maybe one you haven't met yet.",
+    "mutandisextremis": "A stronger Mutandis. It also makes mycelium of grass, and clay of dirt under water.",
+    "mutatingsprig": "Used on plants and animals to set off a mutation.",
+    "netherwart": "Saves you the search for a Nether Fortress.",
+    "nightmare": "Nightmares come to the victim in broad daylight.",
+    "nightvision": "See in the dark.",
+    "otherwherechalk": "Purple chalk, for rites that move things from place to place.",
+    "overheating": "In hot places the victim starts to burn.",
+    "paralysis": "The victim can't move. Players only from level III.",
+    "partlava": "Lava draws back for a while.",
+    "partwater": "Water draws back for a while.",
+    "pittraps": "Blocks that look firm but let you fall through.",
+    "planting": "Seeds lying around get planted.",
+    "poison": "Poisons those it hits.",
+    "poisontoad": "A toad appears that bursts and poisons all near it.",
+    "poisonweapon": "Your hits poison.",
+    "pruning": "Strips the leaves around, which drop as usual.",
+    "pull": "Drags items and creatures to where it lands, or with power to you. Goes well with the brews that harvest.",
+    "pulverize": "Grinds blocks down: stone turns to gravel, gravel to sand.",
+    "raisedead": "The undead rise to help you.",
+    "raiseland": "Lifts a piece of ground, wider with power.",
+    "reflectarrows": "Arrows fly back at whoever shot them.",
+    "reflectdamage": "Attackers get part of the harm back, more with power.",
+    "regeneration": "Heals bit by bit.",
+    "reincarnate": "Those who die come back as another creature, a mightier one with more power.",
+    "removebuffs": "Takes good potion effects of up to its own level from those it hits.",
+    "removedebuffs": "Cures bad potion effects of up to its own level; disease needs level III. As a ritual it even ends those that normally can't be cured.",
+    "repel": "Whoever hits you gets thrown back.",
+    "resistfire": "Fire can't hurt you.",
+    "resizing": "Makes creatures smaller or larger: a quarter or half their size at levels I and II, one and a half times or double at III and IV.",
+    "revealing": "Shows what is invisible.",
+    "rottenflesh": "Uses up the hands that witches drop.",
+    "shiftingseasons": "Changes the biome where it is cast, to the one in your Biome Note.",
+    "sinking": "The victim goes down like a stone in water and can't fly.",
+    "slowfall": "Fall gently and land unhurt.",
+    "slowmove": "Slows down.",
+    "snowburst": "Dusts everything with snow, and unless it's too hot those hit leave a trail of it. Snowmen don't take too much of it well.",
+    "spreaddebuffs": "Passes your curable bad effects to all far around, one level weaker than the brew.",
+    "sprouting": "A big branch shoots out where it hits, and lifts anyone standing there. Those affected now and then grow small branches under their feet.",
+    "stealbuffs": "Takes the good effects of everyone far around and gives them to you.",
+    "stoutbelly": "Moonshine no longer makes you dizzy.",
+    "swimspeed": "Swim faster.",
+    "thorns": "A cactus grows, or one that stands there gets taller. Creatures become prickly and hurt those they bump into.",
+    "tilling": "Turns the ground around into farmland.",
+    "tinting": "Dyes the skin of those it hits.",
+    "transpose": "In a brew: a short random jump. As a ritual it moves someone to a Waystone: add the stone, then a Taglock Kit for whom. With two Waystones it moves a place: the one for where from goes in ahead of the Ender Pearl, the one for where to after it, and a medium Otherwhere ring has to lie around the first.",
+    "transposeore": "Breaks ores all around, rarer ones with more power. Have something ready to pull them to you.",
+    "undeadbane": "Hurts the undead badly and others slightly.",
+    "undeadscurse": "Sunlight burns the victim.",
+    "vines": "Covers walls in vines to climb, with power down to the floor even through air. Creatures hit catch fire more easily.",
+    "volatility": "A blow makes the victim explode.",
+    "wasting": "Makes the victim starve.",
+    "waterbreathing": "Breathe under water.",
+    "weakenvampires": "Makes vampires weaker and may take some of their power.",
+    "weakness": "Hits less hard.",
+    "webs": "Cobwebs burst out, to trap someone or block the way.",
+    "wither": "Withers the victim, who also goes hungry, until it ends or they do.",
+    "wolfsbane": "Keeps a werewolf in the shape it has. Strong werewolves need more power.",
+    "ritualcovens": "Up to seven witches of a coven can take part. More of them make the ritual stronger and let it reach farther.",
+    "ritualrisks": "Cauldron rituals cost Altar power and can backfire. Small and medium rings around the cauldron change that: white ones cost somewhat less power and rule out mishaps, red ones save far more but make mishaps likelier. You can use one of each.",
+    "ritualfailed": "Colored smoke tells what went wrong: green, the target is too far; blue, you need a coven; red, the rings are wrong; yellow, not enough power; purple, anything else. With far too little power it doesn't even start.",
+    "levelland": "Flattens the ground at the height where it lands: hills are cut off and holes filled. Power widens it and fills deeper holes."
+  },
+  "vampires": {
+    "ritual": [
+      "The rite of rebirth",
+      "A pact with a dark lady, made at night under the open moon. The scholar's sketch shows a skull with string, redstone and torches around it. A chicken is killed over the skull with a boline while you hold a glass goblet, and its blood is poured on the skull. She then wants to be brought to lava in the Nether, and lets you drink from the goblet once you have proved yourself."
+    ],
+    "transfix": [
+      "Level 1",
+      "The first night's thirst: drink until you are full."
+    ],
+    "knockback": [
+      "Level 2",
+      "He learns to hold victims still, and to drink unnoticed by taking no more than half. Five of them are what it takes."
+    ],
+    "speed": [
+      "Level 3",
+      "Drinking makes him stronger each night, until on the fourth he moves faster than the world."
+    ],
+    "resistsun": [
+      "Level 4",
+      "The sun still kills at once. He gathers sunlight and burns himself with it ten times in one night."
+    ],
+    "smashstone": [
+      "Level 5",
+      "Sunlight now only burns slowly. To grow stronger he puts out twenty creatures of pure fire: Blazes."
+    ],
+    "bats": [
+      "Level 6",
+      "Stone breaks under his fists, but he can't leave the ground. He repeats the rite of rebirth and gives Her a flower as red as blood."
+    ],
+    "mesmerize": [
+      "Level 7",
+      "Now he flies. He goes from village to village until he knows his whole realm."
+    ],
+    "maker": [
+      "Level 8",
+      "The weak-minded follow him. He lures five into cages of iron with a wooden top and an open front, then drinks from each with care, so that none is harmed."
+    ],
+    "finalpowers": [
+      "Level 9",
+      "His blood can make others like him: he fills a glass goblet with it and has the scholar drink beside a coffin, away from the sun."
+    ]
+  },
+  "biomes": {
+    "forest": [
+      "Forest",
+      "minecraft:sapling@0"
+    ],
+    "plains": [
+      "Plains",
+      "minecraft:tallgrass@1"
+    ],
+    "mountain": [
+      "Mountain",
+      "minecraft:obsidian@0"
+    ],
+    "hills": [
+      "Hills",
+      "minecraft:stone@0"
+    ],
+    "swamp": [
+      "Swamp",
+      "minecraft:slime_ball@0"
+    ],
+    "water": [
+      "Water",
+      "minecraft:water_bucket@0"
+    ],
+    "desert": [
+      "Desert",
+      "minecraft:cactus@0"
+    ],
+    "frozen": [
+      "Frozen",
+      "witchery:ingredient@78"
+    ],
+    "jungle": [
+      "Jungle",
+      "minecraft:sapling@3"
+    ],
+    "wasteland": [
+      "Wasteland",
+      "minecraft:netherrack@0"
+    ],
+    "beach": [
+      "Beach",
+      "minecraft:sand@0"
+    ],
+    "mushroom": [
+      "Mushroom",
+      "minecraft:red_mushroom@0"
+    ],
+    "magical": [
+      "Magical",
+      "minecraft:skull@0"
+    ]
+  },
+  "labels": {
+    "capacity": [
+      "+1",
+      "+2",
+      "+2",
+      "+2",
+      "+2",
+      "+4"
+    ],
+    "power": [
+      "to level II",
+      "to level III",
+      "to level IV"
+    ],
+    "duration": [
+      "2 times",
+      "4 times",
+      "6 times"
+    ],
+    "extent": [
+      "to level II",
+      "to level III",
+      "to level IV"
+    ],
+    "linger": [
+      "to level II",
+      "to level III",
+      "to level IV"
+    ],
+    "modifiers": [
+      "Without particles",
+      "Turns the next effect around",
+      "Leaves blocks alone",
+      "Leaves creatures alone",
+      "Quicker to drink",
+      "Quicker to drink",
+      "Quicker to drink",
+      "White brew",
+      "Orange brew",
+      "Magenta brew",
+      "Light blue brew",
+      "Yellow brew",
+      "Lime brew",
+      "Pink brew",
+      "Gray brew",
+      "Light gray brew",
+      "Cyan brew",
+      "Purple brew",
+      "Blue brew",
+      "Brown brew",
+      "Green brew",
+      "Red brew",
+      "Black brew"
+    ],
+    "dispersal": [
+      "At once",
+      "At once",
+      "As gas",
+      "As liquid",
+      "As a trap"
+    ]
+  }
+}

@@ -245,6 +245,7 @@ async function start() {
   const tinkersReader = () => import('./tinkers/screen.ts');
   const openComputersReader = () => import('./opencomputers/screen.ts');
   const heeReader = () => import('./hee/screen.ts');
+  const witcheryReader = () => import('./witchery/screen.ts');
   const draconicReader = () => import('./draconic/screen.ts');
   installBooks({
     questbook: (from) => host.show(new QuestLinesScreen(from)),
@@ -292,6 +293,13 @@ async function start() {
         },
         () => location.assign(addressFor('#/hee')),
       ),
+    witchery: (from) =>
+      void witcheryReader().then(
+        ({ WitcheryScreen }) => {
+          if (host.screen === from) host.show(new WitcheryScreen(from));
+        },
+        () => location.assign(addressFor('#/witchery')),
+      ),
     draconic: (from) =>
       void draconicReader().then(
         ({ DraconicScreen }) => {
@@ -326,6 +334,7 @@ async function start() {
       if (books.includes('tinkers') && host.screen === from) await (await tinkersReader()).openItem(from, key);
       if (books.includes('opencomputers') && host.screen === from) await (await openComputersReader()).openItem(from, key);
       if (books.includes('hee') && host.screen === from) await (await heeReader()).openItem(from, key);
+      if (books.includes('witchery') && host.screen === from) await (await witcheryReader()).openItem(from, key);
       if (books.includes('draconic') && host.screen === from) await (await draconicReader()).openItem(from, key);
     })().catch((e) => console.warn('G:', e));
   };
@@ -471,6 +480,9 @@ async function start() {
     hee: async (args) => shownBooks().includes('hee') && withReader(heeReader, ({ heeAt }) => {
       if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(heeAt(host.screen, map, args), false);
     }, () => (sorry = 'The Ender Compendium could not load. Try its tab again in a moment.')),
+    witchery: async (args) => shownBooks().includes('witchery') && withReader(witcheryReader, ({ witcheryAt }) => {
+      if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(witcheryAt(host.screen, map, args), false);
+    }, () => (sorry = 'The Witchery books could not load. Try its tab again in a moment.')),
     draconic: async (args) => shownBooks().includes('draconic') && withReader(draconicReader, ({ draconicAt }) => {
       if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(draconicAt(host.screen, map, args), false);
     }, () => (sorry = 'The Draconic Evolution tablet could not load. Try its tab again in a moment.')),

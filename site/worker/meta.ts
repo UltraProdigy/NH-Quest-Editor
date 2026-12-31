@@ -196,6 +196,20 @@ export function heeTags(all: HeePreviews | null, [id = '']: readonly string[]): 
   return { title: 'Ender Compendium', description: about };
 }
 
+/** What scripts/build-witchery.ts says of the Witchery books and their pages: name and the start of our own text. */
+export type WitcheryPreviews = Record<'books' | 'pages', Record<string, [name: string, text: string]>>;
+
+export function witcheryTags(all: WitcheryPreviews | null, [book = '', page = '']: readonly string[]): BookTags | null {
+  if (!all || typeof all !== 'object' || !all.books || typeof all.books !== 'object') return null;
+  const of = (list: unknown, id: string) => {
+    const p = list && typeof list === 'object' && Object.hasOwn(list, id) ? (list as Record<string, unknown>)[id] : null;
+    return Array.isArray(p) && p[0] && typeof p[0] === 'string' ? { title: p[0], description: typeof p[1] === 'string' ? p[1] : '', key: id } : null;
+  };
+  const about = 'Rites, brews, plants, symbols and more from the books of Witchery in GTNH.', b = of(all.books, book), p = b && page ? of(all.pages, `${book}/${page}`) : null;
+  const found = p ?? b;
+  return found ? { ...found, description: found.description || b?.description || about } : { title: 'Witchery', description: about };
+}
+
 /** What scripts/build-draconic.ts says of the Draconic Evolution tablet's entries: name and the start of its text. */
 export type DraconicPreviews = { entries?: Record<string, [name: string, text: string]> };
 
@@ -234,6 +248,7 @@ export const BOOK_PREVIEWS: readonly BookPreview[] = [
   { id: 'opencomputers', name: 'OpenComputers', item: 'OpenComputers:case1@0', tags: (all, args) => openComputersTags(all as OpenComputersPreviews, args) },
   { id: 'draconic', name: 'Draconic Evolution', item: 'DraconicEvolution:infoTablet@0', tags: (all, args) => draconicTags(all as DraconicPreviews, args) },
   { id: 'hee', name: 'Ender Compendium', item: 'HardcoreEnderExpansion:knowledge_note@0', tags: (all, args) => heeTags(all as HeePreviews, args) },
+  { id: 'witchery', name: 'Witchery', item: 'witchery:cauldronbook@0', tags: (all, args) => witcheryTags(all as WitcheryPreviews, args) },
 ];
 
 /** The book and the parts of its address; null for other addresses. */

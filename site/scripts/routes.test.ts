@@ -44,6 +44,7 @@ const ADDRESSES: [string, string][] = [
   ['/tinkers/diary/12', '#/tinkers/diary/12'],
   ['/opencomputers/computronics/item/tape', '#/opencomputers/computronics/item/tape'],
   ['/hee/ender-goo', '#/hee/ender-goo'],
+  ['/witchery/rites/storm', '#/witchery/rites/storm'],
   ['/draconic', '#/draconic'],
   ['/draconic/energy-storage-multiblock', '#/draconic/energy-storage-multiblock'],
 ];
@@ -222,7 +223,7 @@ test('a tab shows only when its version has data for it', () => {
   assert.deepEqual(booksWithData(), ['questbook', 'nei']);
   assert.deepEqual(booksWithData([]), ['questbook', 'nei']);
   assert.deepEqual(booksWithData(['lexica', 'guide', 'nope']), ['questbook', 'nei', 'guide', 'lexica']);
-  assert.deepEqual(booksWithData(['hee', 'draconic', 'opencomputers', 'tinkers', 'lexica']), ['questbook', 'nei', 'lexica', 'tinkers', 'opencomputers', 'draconic', 'hee']);
+  assert.deepEqual(booksWithData(['witchery', 'hee', 'draconic', 'opencomputers', 'tinkers', 'lexica']), ['questbook', 'nei', 'lexica', 'tinkers', 'opencomputers', 'draconic', 'hee', 'witchery']);
 });
 
 test('the Worker sends nei.gtnh.app and the books\' hosts on to their page on the questbook, files and pictures staying put', async () => {
