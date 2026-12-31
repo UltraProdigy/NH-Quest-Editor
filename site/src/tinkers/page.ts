@@ -24,6 +24,14 @@ export interface Env {
   name: (s: Stack) => string;
 }
 
+/** The paper is this tall under the page's corner. */
+const ROOM = 176;
+/** How much smaller a page is drawn whose text would leave the paper, as the game lets it. */
+export function fitOf(pieces: Piece[], lines: Env['lines']): number {
+  const end = Math.max(0, ...pieces.map((p) => (p.t === 'text' ? p.y + lines(p.s, p.w) * LINE : 0)));
+  return Math.min(1, ROOM / Math.max(1, end));
+}
+
 /** As Java writes a float. */
 const float = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : String(Math.round(n * 1e4) / 1e4));
 

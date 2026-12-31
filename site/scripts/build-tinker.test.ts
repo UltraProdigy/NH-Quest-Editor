@@ -10,7 +10,7 @@ import { tinkerOverlay } from './build-lang.ts';
 import { sha } from './book-data.ts';
 import { overlay } from '../src/lib/langData.ts';
 import { argsOf, nameOf, placeAt, placeOf, readShelf, searchShelf, spreadOf, turned, type Page } from '../src/tinkers/model.ts';
-import { piecesOf, TEXT, type Env, type Piece } from '../src/tinkers/page.ts';
+import { fitOf, piecesOf, TEXT, type Env, type Piece } from '../src/tinkers/page.ts';
 import { creditsOf } from '../src/tinkers/credits.ts';
 
 const said = (text: string, lang?: string) => ({ ...(lang ? { lang } : {}), text });
@@ -151,4 +151,9 @@ test('a material\'s stats as Java writes them', () => {
   for (const l of ['1.3x', ': 325', ': 6.0', '2 (Iron)', 'Attack: 1.5 Hearts', ': 1.0']) assert.ok(all.some((s) => s.includes(l)), l);
   assert.ok(lines({ ...stats, attack: 2 }).includes('Attack: 1 Heart'));
   assert.ok(lines({ ...stats, handleDurability: 1 }).some((s) => s.endsWith('1.0x')));
+});
+
+test('a page whose text would leave the paper is drawn smaller', () => {
+  const lines = (s: string) => s.length, text = (n: number, y: number): Piece[] => [{ t: 'text', s: 'x'.repeat(n), x: 0, y, w: 9 }];
+  assert.deepEqual([fitOf([], lines), fitOf(text(19, 0), lines), fitOf(text(20, 172), lines)], [1, 1, 0.5]);
 });

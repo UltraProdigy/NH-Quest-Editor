@@ -24,7 +24,7 @@ import { withTranslation } from '../language.ts';
 import { creditsOf } from './credits.ts';
 import { fileUrl, loadShelf, shelf } from './data.ts';
 import { argsOf, itemOf, placeAt, placeOf, searchShelf, spreadOf, subjectOf, turned, type Book, type Found, type Place, type Shelf, type Stack } from './model.ts';
-import { CORNER, LINE, piecesOf, SIDE, type Env, type Piece } from './page.ts';
+import { CORNER, fitOf, LINE, piecesOf, SIDE, type Env, type Piece } from './page.ts';
 
 const NAME = 'Tinkers\' Construct';
 /** A book's own item is on its paper without a tile. */
@@ -72,7 +72,7 @@ function drawShown(gfx: Gfx, { what, icon }: Shown, x: number, y: number, over: 
 const drawBook = (gfx: Gfx, book: Book, x: number, y: number, size: number) => drawAsNei(gfx, neiKey(itemOf(book.item) ?? 'minecraft:book@0'), x, y, size);
 
 interface Placed { shown: Shown; x: number; y: number; size: number }
-interface Side { x: number; side: 0 | 1; steps: { pieces: Piece[]; stacks: Placed[] }[] }
+interface Side { x: number; side: 0 | 1; steps: { pieces: Piece[]; stacks: Placed[]; fit: number }[] }
 
 /** The open book at the game's own size; its transform is where that lies on the screen. */
 class OpenBook extends BasePanel {
@@ -103,7 +103,7 @@ class OpenBook extends BasePanel {
           const shown = e.t === 'stack' ? shownOf(e.of) : null;
           return shown && e.t === 'stack' ? [{ shown, x: e.x, y: e.y, size: 16 * e.k }] : [];
         });
-        return { pieces, stacks };
+        return { pieces, stacks, fit: fitOf(pieces, env.lines) };
       });
       this.sides.push({ x: pair && side ? SIDE.w : 0, side, steps });
     }
@@ -124,8 +124,8 @@ class OpenBook extends BasePanel {
   private at(mx: number, my: number): Hit | null {
     const [x, y] = this.local(mx, my);
     for (const s of this.sides) {
-      const px = x - s.x - CORNER[s.side].x, py = y - CORNER[s.side].y;
-      const on = this.step(s).stacks.find((p) => px >= p.x && px < p.x + p.size && py >= p.y && py < p.y + p.size);
+      const { stacks, fit } = this.step(s), px = (x - s.x - CORNER[s.side].x) / fit, py = (y - CORNER[s.side].y) / fit;
+      const on = stacks.find((p) => px >= p.x && px < p.x + p.size && py >= p.y && py < p.y + p.size);
       if (on) return hitOf(on.shown.what);
     }
     const d = this.arrowAt(x, y);
@@ -155,11 +155,12 @@ class OpenBook extends BasePanel {
       }
     }
     for (const s of this.sides) {
-      const { pieces, stacks } = this.step(s), corner = CORNER[s.side];
+      const { pieces, stacks, fit } = this.step(s), corner = CORNER[s.side];
       if (s.steps.length > 1) animating();
       gfx.push();
       gfx.translate(s.x + corner.x, corner.y);
-      const px = x - s.x - corner.x, py = y - corner.y;
+      gfx.scale(fit);
+      const px = (x - s.x - corner.x) / fit, py = (y - corner.y) / fit;
       for (const p of pieces) {
         if (p.t === 'art') {
           const img = gui(p.name), [sx, sy, sw, sh] = p.from;
