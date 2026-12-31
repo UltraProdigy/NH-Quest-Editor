@@ -33,7 +33,7 @@ export const loadQuestTexts = (code: string) => load<LangQuests>(`${code}/quests
 export const loadGuideIndex = (code: string) => load<LangGuide>(`${code}/guide/index.json`);
 /** A chunk the language's guide index names: its pages, whose files are found from the English guide's dir. */
 export const loadGuideChunk = (code: string, name: string) => load<{ pages: Record<string, unknown> }>(`${code}/guide/${name}`).then((c) => c.pages);
-export const loadBook = (code: string, book: 'thaum' | 'lexica') => load<LangBook>(`${code}/${book}/index.json`);
+export const loadBook = (code: string, book: 'thaum' | 'lexica' | 'tinker') => load<LangBook>(`${code}/${book}/index.json`);
 /** The page texts for an English chunk of the book; null when none of its pages is translated. */
 export async function loadBookPages(code: string, book: 'thaum' | 'lexica', englishChunk: string): Promise<PagePatches | null> {
   const name = (await loadBook(code, book)).chunks[englishChunk];

@@ -15,13 +15,20 @@ export const BOOKS: Record<BookId, { name: string; short: string }> = {
   guide: { name: 'GuideNH', short: 'Guide' },
   thaumonomicon: { name: 'Thaumonomicon', short: 'Thaum' },
   lexica: { name: 'Lexica Botania', short: 'Lexica' },
+  tinkers: { name: 'Tinkers\' Construct', short: 'Tinkers\'' },
+  opencomputers: { name: 'OpenComputers', short: 'OC' },
   draconic: { name: 'Draconic Evolution', short: 'Draconic' },
+  hee: { name: 'Ender Compendium', short: 'Ender' },
+  witchery: { name: 'Witchery', short: 'Witchery' },
+  binnie: { name: 'Genetics', short: 'Genetics' },
 };
 
 /** The Thaumonomicon's own item. */
 export const isThaumonomicon = (key: string) => /^thaumcraft:itemthaumonomicon(@|$)/i.test(key);
 /** The Lexica Botania's. */
 export const isLexica = (key: string) => /^botania:lexicon(@|$)/i.test(key);
+/** The Tinkers' Construct manuals', and Twilight Forest's of the same kind. */
+export const isTinkersManual = (key: string) => /^(tconstruct|twilightforest):manualbook(@|$)/i.test(key);
 /** The Draconic Evolution tablet's. */
 export const isDraconicTablet = (key: string) => /^draconicevolution:infotablet(@|$)/i.test(key);
 

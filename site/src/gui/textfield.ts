@@ -3,7 +3,7 @@
 // keyboards, paste, selection keys) works; the field draws its value, selection and cursor itself.
 
 import { BasePanel, contains, mouseButtons, softKeyboard, type Gfx, type GuiRect } from './core.ts';
-import { animating, invalidate } from './frame.ts';
+import { changesAt, invalidate, nextStep } from './frame.ts';
 import { tex, col } from './theme.ts';
 import { drawString, stringWidth, FONT_HEIGHT } from './font.ts';
 import { splitString, getFormatFromString } from './text.ts';
@@ -479,7 +479,7 @@ export class PanelTextField extends BasePanel {
       }
     }
     if (this.focused) {
-      animating();
+      changesAt(nextStep(performance.now(), 500));
       if (a === b && Math.floor(performance.now() / 500) % 2 === 0) {
         const [cx, cy] = this.caretXY();
         gfx.fill(ox + cx, oy + cy, 1, FONT_HEIGHT, hl);

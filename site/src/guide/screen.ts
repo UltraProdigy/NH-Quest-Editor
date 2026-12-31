@@ -154,6 +154,8 @@ function drawOp(gfx: Gfx, o: Op, mx: number, my: number, over?: GuideLink) {
   else if (o.kind === 'button') {
     if (mx >= o.x && mx < o.x + o.w && my >= o.y && my < o.y + o.h) gfx.fill(o.x, o.y, o.w, o.h, 0x20ffffff);
   } else if (o.kind === 'line' || o.kind === 'dot') {
+    const m = o.kind === 'line' ? o.thick : 1;
+    if (gfx.hidden(gfx.dx(o.x - m) - 1, gfx.dy(o.y - m) - 1, gfx.dx(o.x + o.w + m) + 1, gfx.dy(o.y + o.h + m) + 1)) return;
     const g = gfx.g;
     const X = (x: number) => gfx.ox + (o.x + x) * gfx.s, Y = (y: number) => gfx.oy + (o.y + y) * gfx.s;
     g.beginPath();

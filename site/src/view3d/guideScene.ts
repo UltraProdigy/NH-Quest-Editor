@@ -4,7 +4,7 @@
 
 import { pointer, type Gfx, type TouchView } from '../gui/core.ts';
 import { touchInput } from '../gui/screen.ts';
-import { animating, invalidate } from '../gui/frame.ts';
+import { invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { structureUrl } from '../neiStructures.ts';
 import type { GuideNode } from '../guide/model.ts';
@@ -308,7 +308,7 @@ export function draw(gfx: Gfx, op: SceneOp, mx: number, my: number, host: Host) 
   const k = Math.min(1, MAX_DPR / dpr);
   const rw = Math.max(1, Math.round(w * k)), rh = Math.max(1, Math.round(h * k));
   if (st.scene.animated) {
-    animating();
+    if (!gfx.moves(op.x, op.y, op.w, op.h, gfx.soon())) return;
     if (st.scene.animate(gl, gfx.now)) st.dirty = true;
   }
   if (st.dirty || st.drawnAt !== `${rw}x${rh}`) {
@@ -326,11 +326,13 @@ export function draw(gfx: Gfx, op: SceneOp, mx: number, my: number, host: Host) 
       withGpu.delete(old);
     }
   }
-  const g = gfx.g;
-  g.save();
-  g.imageSmoothingEnabled = k < 1;
-  g.drawImage(st.cache, 0, 0, rw, rh, x0, y0, w, h);
-  g.restore();
+  if (!gfx.hidden(x0, y0, x0 + w, y0 + h)) {
+    const g = gfx.g;
+    g.save();
+    g.imageSmoothingEnabled = k < 1;
+    g.drawImage(st.cache, 0, 0, rw, rh, x0, y0, w, h);
+    g.restore();
+  }
   gfx.clip(op.x, op.y, op.w, op.h);
   notes(gfx, st, op);
   if (op.plan.label) drawString(gfx, op.plan.label, op.x + 4, op.y + op.h - 12, 0xffffffff, true);

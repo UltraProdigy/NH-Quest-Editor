@@ -37,7 +37,8 @@ const metaOf = (key: string) => /@(\d+)/.exec(key)?.[1] ?? '0';
 let byId: Map<string, number[]> | null = null;
 /** Every variant of an item, those with a tag only when there are no others. */
 function variants(key: string): number[] {
-  if (!byId) {
+  // Not kept from before the items have loaded.
+  if (!byId?.size) {
     byId = new Map();
     for (let i = 0; i < itemCount(); i++) {
       const id = itemKeyAt(i).toLowerCase().replace(/@.*$/, '');

@@ -185,7 +185,7 @@ test('the saved versions\' cache key covers every file that builds them', () => 
   }
   assert.ok(seen.has('scripts/build-time.ts') && seen.has('src/lib/questbook.ts'));
   // The books and the structures are built apart: their scripts must not rebuild every saved version.
-  const books = ['build-guide.ts', 'build-thaum.ts', 'thaum-match.ts', 'thaum-quests.ts', 'build-lexica.ts', 'build-draconic.ts', 'lexica-match.ts', 'lexica-quests.ts', 'book-data.ts', 'book-match.ts', 'book-quests.ts', 'build-structures.ts', 'build-lang.ts'];
+  const books = ['build-guide.ts', 'build-thaum.ts', 'thaum-match.ts', 'thaum-quests.ts', 'build-lexica.ts', 'build-tinker.ts', 'build-opencomputers.ts', 'build-hee.ts', 'build-witchery.ts', 'build-binnie.ts', 'build-draconic.ts', 'lexica-match.ts', 'lexica-quests.ts', 'book-data.ts', 'book-match.ts', 'book-quests.ts', 'build-structures.ts', 'build-lang.ts'];
   for (const f of books) assert.ok(!covered(`scripts/${f}`) && existsSync(join(site, 'scripts', f)), f);
   assert.match(step('build-site.yml', 'Build saved versions'), /^ +run: bash scripts\/build-saved\.sh$/m);
 });
@@ -445,6 +445,12 @@ test('the Lexica Botania is published apart from the other two books', () => {
   assert.deepEqual(publish(FULL, MASTER, [PROD], {}, pack('lexica')).writes, ['upload game-data', 'edit game-data', ...two]);
   const books = (env: Record<string, string>, ...names: string[]) => publish(STAGES, MASTER, [PROD], { DATA: 'false', BOOKS: 'false', ...env }, pack(...names));
   assert.deepEqual(books({ LEXICA: 'true' }, 'lexica').writes, two);
+  assert.deepEqual(books({ TINKER: 'true' }, 'tinker').writes, two);
+  assert.equal(books({ TINKER: 'true' }).failures, 'books.tinker: the books stage wrote no Tinkers\' manuals.\n');
+  assert.deepEqual(books({ OPENCOMPUTERS: 'true' }, 'opencomputers').writes, two);
+  assert.deepEqual(books({ HEE: 'true' }, 'hee').writes, two);
+  assert.deepEqual(books({ WITCHERY: 'true' }, 'witchery').writes, two);
+  assert.deepEqual(books({ BINNIE: 'true' }, 'binnie').writes, two);
   assert.deepEqual(books({ BOOKS: 'true', THAUM: 'true', LEXICA: 'true' }, 'guide', 'thaum', 'lexica').writes, [...two, ...two, ...two]);
   assert.deepEqual(books({ BOOKS: 'true', THAUM: 'true', LEXICA: 'false' }, 'guide', 'thaum').writes, [...two, ...two]);
   const failed = books({ THAUM: 'true', LEXICA: 'true', FAIL_UPLOAD: 'books.lexica' }, 'thaum', 'lexica');
@@ -533,7 +539,7 @@ test('the structures are published apart, and a failed upload leaves the rest pu
 test('only the checked files of the Thaumonomicon and the Lexica Botania are packed, and only when they are done', () => {
   const root = mkdtempSync(join(tmpdir(), 'pack-'));
   try {
-    const files = ['books/guide/guide.json', 'books/guide/assets/a.png', 'books/thaum/thaum.json', 'books/thaum/NOTICE.txt', 'books/thaum/assets/b.png', 'books/lexica/lexica.json', 'books/lexica/assets/c.png', 'books/lexica/NOTICE.txt', 'books/lexica/pictures/botania/d.png'];
+    const files = ['books/guide/guide.json', 'books/guide/assets/a.png', 'books/thaum/thaum.json', 'books/thaum/NOTICE.txt', 'books/thaum/assets/b.png', 'books/lexica/lexica.json', 'books/lexica/assets/c.png', 'books/lexica/NOTICE.txt', 'books/lexica/pictures/botania/d.png', 'books/tinker/tinker.json', 'books/tinker/icons/e.png'];
     for (const f of files) {
       mkdirSync(join(root, 'oracle', dirname(f)), { recursive: true });
       writeFileSync(join(root, 'oracle', f), 'x');
@@ -551,6 +557,14 @@ test('only the checked files of the Thaumonomicon and the Lexica Botania are pac
     assert.deepEqual(packed('true', 'true', 'true'), [g, t, l]);
     assert.deepEqual(packed('true', 'false', 'true'), [g, null, l]);
     assert.deepEqual(packed('false', 'true', 'false'), [null, t, null]);
+    const tinker = (TINKER_DONE: string) => {
+      rmSync(join(root, 'books.tinker.tar.gz'), { force: true });
+      const r = spawnSync('bash', ['-e', '-c', script(step('export.yml', 'Package results'))], { encoding: 'utf8', env: { ...process.env, WORK: root, ICONS: 'false', TINKER_DONE } });
+      assert.equal(r.status, 0, r.stderr);
+      const list = spawnSync('tar', ['-tzf', join(root, 'books.tinker.tar.gz')], { encoding: 'utf8' });
+      return list.status === 0 ? list.stdout.split('\n').filter((l) => l && !l.endsWith('/')).sort() : null;
+    };
+    assert.deepEqual([tinker('true'), tinker('false')], [['books/tinker/icons/e.png', 'books/tinker/tinker.json'], null]);
     for (const f of ['NOTICE.txt', 'pictures']) rmSync(join(root, 'oracle/books/lexica', f), { recursive: true });
     rmSync(join(root, 'oracle/books/thaum/NOTICE.txt'));
     assert.deepEqual(packed('false', 'true', 'true'), [null, ['books/thaum/thaum.json'], ['books/lexica/lexica.json']]);
@@ -603,6 +617,11 @@ test('the outcome step reads which stages finished from stages.json', () => {
   assert.deepEqual([lexica.guide, lexica.thaum, lexica.lexica, lexica.failures, lexica.parts], ['true', 'true', 'false', '1', '1']);
   assert.match(lexica.log, /::error title=Export of a book failed \(books: lexica\)::a page/);
   assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/lexica/'] } }, 'false').lexica, 'true');
+  assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/tinker/'] } }, 'false').tinker, 'true');
+  assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/opencomputers/'] } }, 'false').opencomputers, 'true');
+  assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/hee/'] } }, 'false').hee, 'true');
+  assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/witchery/'] } }, 'false').witchery, 'true');
+  assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/binnie/'] } }, 'false').binnie, 'true');
 
   // The game stopped during items: data alone, as a partial publish.
   const stopped = outcome(all, { stages: ['data'] });

@@ -37,6 +37,7 @@ export function lay(gfx: Gfx, name: string, x: number, y: number, paint: () => S
   const c = canvasOf(name, paint);
   if (!c) return;
   const { g } = gfx, x0 = gfx.dx(x), y0 = gfx.dy(y), w = gfx.dx(x + c.width) - x0, h = gfx.dy(y + c.height) - y0, was = g.imageSmoothingEnabled;
+  if (gfx.hidden(x0, y0, x0 + w, y0 + h)) return;
   // Smaller than it is, leaving pixels out would tear it.
   g.imageSmoothingEnabled = w < c.width;
   g.drawImage(c, x0, y0, w, h);
@@ -48,6 +49,7 @@ export function spread(gfx: Gfx, name: string, [x, y, w, h]: readonly number[], 
   const c = canvasOf(name, paint);
   if (!c) return;
   const W = Math.round(c.width * gfx.base), H = Math.round(c.height * gfx.base), x1 = gfx.dx(x + w), y1 = gfx.dy(y + h);
+  if (gfx.hidden(gfx.dx(x), gfx.dy(y), x1, y1)) return;
   const start = (off: number, size: number) => -(((Math.round(off * gfx.base) % size) + size) % size);
   for (let py = gfx.dy(y) + start(offY, H); py < y1; py += H) for (let px = gfx.dx(x) + start(offX, W); px < x1; px += W) gfx.g.drawImage(c, px, py, W, H);
 }

@@ -7,7 +7,35 @@
 // nine-slice textures seamless at any zoom, like GL does.
 
 import { drawTinted } from './assets.ts';
-import { animating } from './frame.ts';
+import { animating, ANIMATION_FRAME_MS, nextStep, overlaps, redraw, type Box, type Mover, type Sorting } from './frame.ts';
+
+const seenParts = new WeakMap<object, Map<string, Box>>();
+/** The part of a region of an image that isn't empty, in the region's pixels. */
+export function seenPart(img: CanvasImageSource, sx: number, sy: number, sw: number, sh: number): Box {
+  let of = seenParts.get(img);
+  if (!of) seenParts.set(img, (of = new Map()));
+  const key = `${sx},${sy},${sw},${sh}`;
+  let box = of.get(key);
+  if (box) return box;
+  const c = document.createElement('canvas');
+  c.width = sw;
+  c.height = sh;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+  const px = g.getImageData(0, 0, sw, sh).data;
+  let l = sw, t = sh, r = 0, b = 0;
+  for (let i = 3; i < px.length; i += 4) {
+    if (!px[i]) continue;
+    const x = ((i - 3) / 4) % sw, y = Math.floor((i - 3) / 4 / sw);
+    l = Math.min(l, x);
+    r = Math.max(r, x + 1);
+    t = Math.min(t, y);
+    b = y + 1;
+  }
+  box = r > l ? [l, t, r, b] : [0, 0, 0, 0];
+  of.set(key, box);
+  return box;
+}
 
 export class Gfx {
   g: CanvasRenderingContext2D;
@@ -21,6 +49,11 @@ export class Gfx {
   now = 0;
   private stack: [number, number, number][] = [];
   private clipDepth = 0;
+  /** Whether this draws the screen itself, not a picture kept for later. */
+  screen = false;
+  /** Only these places are being painted; null for everything. */
+  only: Box[] | null = null;
+  private clips: Box[] = [];
 
   constructor(g: CanvasRenderingContext2D) {
     this.g = g;
@@ -48,6 +81,79 @@ export class Gfx {
     return Math.round(this.oy + y * this.s);
   }
 
+  /** Sorting what is drawn into still and moving (frame.ts), not painting the screen. */
+  sorting: Sorting | null = null;
+  /** Drawing what moves alone, the rest of the screen being at rest. */
+  replaying = false;
+
+  /** Whether a place (device pixels) isn't painted now or is clipped away. Everything drawn asks once. */
+  hidden(x0: number, y0: number, x1: number, y1: number, tight?: () => Box): boolean {
+    const c = this.clips.at(-1);
+    const b: Box = c ? [Math.max(c[0], x0), Math.max(c[1], y0), Math.min(c[2], x1), Math.min(c[3], y1)] : [x0, y0, x1, y1];
+    if (b[0] >= b[2] || b[1] >= b[3]) return true;
+    if (this.sorting) return !this.sorting.still(b, tight);
+    return !!this.only && !this.only.some((o) => overlaps(b, o));
+  }
+
+  /**
+   * What is drawn in a GUI-space rectangle looks different from `at` on, following `now` alone.
+   * Returns whether to paint it now. `again` draws it alone later, this call included; `tight` is
+   * the part of the rectangle it stays in, as shares of it, asked when it matters.
+   */
+  moves(x: number, y: number, w: number, h: number, at: number, again?: () => void, tight?: () => Box): boolean {
+    if (!this.screen) {
+      animating();
+      return true;
+    }
+    const { width, height } = this.g.canvas, c = this.clips.at(-1) ?? [0, 0, width, height];
+    const box: Box = [
+      Math.max(c[0], 0, this.dx(x) - 1), Math.max(c[1], 0, this.dy(y) - 1),
+      Math.min(c[2], width, this.dx(x + w) + 1), Math.min(c[3], height, this.dy(y + h) + 1),
+    ];
+    if (box[0] >= box[2] || box[1] >= box[3]) return false;
+    redraw.changes.add(box, at);
+    if (this.sorting) {
+      let at = box;
+      if (tight) {
+        const [l, t, r, b] = tight();
+        at = [Math.max(box[0], this.dx(x + l * w) - 1), Math.max(box[1], this.dy(y + t * h) - 1), Math.min(box[2], this.dx(x + r * w) + 1), Math.min(box[3], this.dy(y + b * h) + 1)];
+      }
+      const clip = this.clips.at(-1);
+      const cut = clip && (this.dx(x) - 1 < clip[0] || this.dy(y) - 1 < clip[1] || this.dx(x + w) + 1 > clip[2] || this.dy(y + h) + 1 > clip[3]);
+      if (again) this.sorting.move({ box: at, draw: again, ox: this.ox, oy: this.oy, s: this.s, base: this.base, clip: cut ? clip : undefined, alpha: this.g.globalAlpha });
+      else this.sorting.failed = true;
+      return false;
+    }
+    return !this.only || this.only.some((o) => overlaps(box, o));
+  }
+
+  /** When continuous motion is drawn next. */
+  soon() {
+    return nextStep(this.now, ANIMATION_FRAME_MS);
+  }
+
+  /** Draws something that moves by itself again, as it was placed on the screen. */
+  replay(m: Mover) {
+    const g = this.g;
+    [this.ox, this.oy, this.s, this.base] = [m.ox, m.oy, m.s, m.base];
+    g.globalAlpha = m.alpha;
+    this.replaying = true;
+    if (!m.clip) {
+      m.draw();
+      this.replaying = false;
+      return;
+    }
+    g.save();
+    g.beginPath();
+    g.rect(m.clip[0], m.clip[1], m.clip[2] - m.clip[0], m.clip[3] - m.clip[1]);
+    g.clip();
+    this.clips.push(m.clip);
+    m.draw();
+    this.clips.pop();
+    this.replaying = false;
+    g.restore();
+  }
+
   /** Start clipping to a GUI-space rectangle (RenderUtils.startScissor). Always pair with endClip. */
   clip(x: number, y: number, w: number, h: number) {
     const x0 = this.dx(x), y0 = this.dy(y), x1 = this.dx(x + w), y1 = this.dy(y + h);
@@ -56,10 +162,13 @@ export class Gfx {
     this.g.rect(x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0));
     this.g.clip();
     this.clipDepth++;
+    const c = this.clips.at(-1);
+    this.clips.push(c ? [Math.max(c[0], x0), Math.max(c[1], y0), Math.min(c[2], x1), Math.min(c[3], y1)] : [x0, y0, x1, y1]);
   }
   endClip() {
     if (this.clipDepth > 0) {
       this.clipDepth--;
+      this.clips.pop();
       this.g.restore();
     }
   }
@@ -72,6 +181,7 @@ export class Gfx {
     argb = 0xffffffff,
   ) {
     const x0 = this.dx(x), y0 = this.dy(y), x1 = this.dx(x + w), y1 = this.dy(y + h);
+    if (this.hidden(x0, y0, x1, y1)) return;
     drawTinted(this.g, img, sx, sy, sw, sh, x0, y0, x1 - x0, y1 - y0, argb);
   }
 
@@ -90,6 +200,12 @@ export class Gfx {
   ) {
     const x0 = this.dx(x), y0 = this.dy(y), x1 = this.dx(x + w), y1 = this.dy(y + h);
     if (x1 <= x0 || y1 <= y0) return;
+    // Icons are drawn with a wide margin that is mostly empty.
+    const seen = (): Box => {
+      const [l, t, r, b] = seenPart(img, sx, sy, sw, sh), kx = (x1 - x0) / sw, ky = (y1 - y0) / sh;
+      return [Math.floor(x0 + l * kx), Math.floor(y0 + t * ky), Math.ceil(x0 + r * kx), Math.ceil(y0 + b * ky)];
+    };
+    if (this.hidden(x0, y0, x1, y1, seen)) return;
     const g = this.g;
     const prevA = g.globalAlpha;
     g.globalAlpha = prevA * alpha;
@@ -101,6 +217,7 @@ export class Gfx {
     const a = ((argb >>> 24) & 255) / 255;
     if (a <= 0 || w <= 0 || h <= 0) return;
     const x0 = this.dx(x), y0 = this.dy(y), x1 = this.dx(x + w), y1 = this.dy(y + h);
+    if (this.hidden(x0, y0, x1, y1)) return;
     this.g.fillStyle = `rgba(${(argb >>> 16) & 255},${(argb >>> 8) & 255},${argb & 255},${a})`;
     this.g.fillRect(x0, y0, x1 - x0, y1 - y0);
   }
@@ -108,7 +225,7 @@ export class Gfx {
   /** Vertical gradient (Gui.drawGradientRect). */
   gradient(x: number, y: number, w: number, h: number, top: number, bottom: number) {
     const x0 = this.dx(x), y0 = this.dy(y), x1 = this.dx(x + w), y1 = this.dy(y + h);
-    if (x1 <= x0 || y1 <= y0) return;
+    if (x1 <= x0 || y1 <= y0 || this.hidden(x0, y0, x1, y1)) return;
     const css = (c: number) =>
       `rgba(${(c >>> 16) & 255},${(c >>> 8) & 255},${c & 255},${((c >>> 24) & 255) / 255})`;
     const gr = this.g.createLinearGradient(0, y0, 0, y1);
@@ -122,6 +239,14 @@ export class Gfx {
   poly(pts: number[], argb: number) {
     const a = ((argb >>> 24) & 255) / 255;
     if (a <= 0) return;
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    for (let i = 0; i < pts.length; i += 2) {
+      l = Math.min(l, pts[i]);
+      r = Math.max(r, pts[i]);
+      t = Math.min(t, pts[i + 1]);
+      b = Math.max(b, pts[i + 1]);
+    }
+    if (this.hidden(this.dx(l) - 1, this.dy(t) - 1, this.dx(r) + 1, this.dy(b) + 1)) return;
     const g = this.g;
     g.beginPath();
     for (let i = 0; i < pts.length; i += 2) {
@@ -139,6 +264,8 @@ export class Gfx {
   line(x1: number, y1: number, x2: number, y2: number, widthPx: number, argb: number, dash?: number[]) {
     const a = ((argb >>> 24) & 255) / 255;
     if (a <= 0) return;
+    const m = Math.ceil(widthPx) + 1;
+    if (this.hidden(this.dx(Math.min(x1, x2)) - m, this.dy(Math.min(y1, y2)) - m, this.dx(Math.max(x1, x2)) + m, this.dy(Math.max(y1, y2)) + m)) return;
     const g = this.g;
     g.save();
     g.beginPath();

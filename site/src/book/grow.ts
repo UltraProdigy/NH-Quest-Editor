@@ -80,6 +80,7 @@ export function drawSheet(gfx: Gfx, img: CanvasImageSource, sheet: Sheet, { x, y
 function drawPiece(gfx: Gfx, img: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, x: number, y: number, w: number, h: number, backX: boolean, backY: boolean) {
   if (!backX && !backY) return gfx.image(img, sx, sy, sw, sh, x, y, w, h);
   const { g } = gfx, x0 = gfx.dx(x), y0 = gfx.dy(y), x1 = gfx.dx(x + w), y1 = gfx.dy(y + h);
+  if (gfx.hidden(x0, y0, x1, y1)) return;
   g.save();
   g.translate(backX ? x0 + x1 : 0, backY ? y0 + y1 : 0);
   g.scale(backX ? -1 : 1, backY ? -1 : 1);

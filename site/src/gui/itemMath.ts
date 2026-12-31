@@ -76,6 +76,13 @@ export function frameAt(ticks: number[], ms: number, bounce = false): number {
   return 0;
 }
 
+/** When the frame shown at `ms` gives way to another one. */
+export function frameEnd(ticks: number[], ms: number, bounce = false): number {
+  const shown = frameAt(ticks, ms, bounce);
+  let t = Math.floor(ms / 50) + 1;
+  for (let left = 2 * ticks.reduce((a, b) => a + b, 0); left > 0 && frameAt(ticks, t * 50, bounce) === shown; left--) t++;
+  return t * 50;
+}
 
 /** Sample shown for a randomly animated icon: a new one about every display frame (60 a second). */
 export function randomFrame(frames: number, ms: number): number {

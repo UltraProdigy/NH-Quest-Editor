@@ -6,7 +6,7 @@
 import { texture as loadTexture } from './assets.ts';
 import { type GuiColor, staticColor, pulseColor, sequenceColor, parseColorValue, WHITE } from './color.ts';
 import { Gfx, type GuiRect } from './core.ts';
-import { animating } from './frame.ts';
+import { changesAt, nextStep } from './frame.ts';
 import presets from './bq-presets.json';
 
 // ---------------------------------------------------------------- textures
@@ -62,6 +62,13 @@ function cachedTiles(key: string, w: number, h: number, paint: (g: CanvasRenderi
   return c;
 }
 
+/** The colour to paint a box in now; null to leave it, when it moves and isn't due. */
+function colorNow(gfx: Gfx, color: GuiColor, x: number, y: number, w: number, h: number, again: () => void): number | null {
+  const c = color.at?.(gfx.now);
+  if (!c) return color.argb();
+  return gfx.moves(x, y, w, h, c[1], again) ? c[0] : null;
+}
+
 export class SlicedTexture implements GuiTexture {
   private readonly id = ++sliceIds;
   constructor(
@@ -76,7 +83,8 @@ export class SlicedTexture implements GuiTexture {
     const img = loadTexture(this.atlas);
     if (!img) return;
     const { kx, ky } = atlasScale(img);
-    const argb = color.argb();
+    const argb = colorNow(gfx, color, x, y, width, height, () => this.draw(gfx, x, y, width, height, color));
+    if (argb === null) return;
     const [u, v, tw, th] = this.bounds;
     const [l, t, r, b] = this.border;
     const quad = (dx: number, dy: number, dw: number, dh: number, su: number, sv: number, sw: number, sh: number) => {
@@ -108,7 +116,8 @@ export class SlicedTexture implements GuiTexture {
         const ch = h - t - b;
         const xPasses = Math.floor(cw / fw), remW = cw % fw;
         const yPasses = Math.floor(ch / fh), remH = ch % fh;
-        if (xPasses * yPasses >= TILE_CACHE_MIN_QUADS && !paintingTiles) {
+        // At rest, a pulsing frame comes back in the same few colours again and again.
+        if ((xPasses * yPasses >= TILE_CACHE_MIN_QUADS || gfx.replaying) && !paintingTiles) {
           // Draw the same quads into a canvas the size of the device rectangle. Offsetting by whole
           // device pixels keeps every snapped edge exactly where it would be on screen.
           const px = gfx.ox + x * gfx.s, py = gfx.oy + y * gfx.s;
@@ -129,7 +138,7 @@ export class SlicedTexture implements GuiTexture {
                 paintingTiles = false;
               }
             });
-            gfx.g.drawImage(c, x0, y0);
+            if (!gfx.hidden(x0, y0, x1, y1)) gfx.g.drawImage(c, x0, y0);
             return;
           }
         }
@@ -193,7 +202,8 @@ export class SimpleTexture implements GuiTexture {
       dy += ((sy - sa) * th) / 2;
       sx = sy = sa;
     }
-    gfx.image(img, u * kx, v * ky, tw * kx, th * ky, dx, dy, tw * sx, th * sy, color.argb());
+    const argb = colorNow(gfx, color, x, y, width, height, () => this.draw(gfx, x, y, width, height, color));
+    if (argb !== null) gfx.image(img, u * kx, v * ky, tw * kx, th * ky, dx, dy, tw * sx, th * sy, argb);
   }
 }
 
@@ -235,7 +245,7 @@ export class SlideShowTexture implements GuiTexture {
   constructor(public interval: number, public slides: GuiTexture[]) {}
   current(now = performance.now()): GuiTexture | null {
     if (!this.slides.length) return null;
-    if (this.slides.length > 1) animating();
+    if (this.slides.length > 1) changesAt(nextStep(now, this.interval * 1000));
     return this.slides[Math.floor(((now / 1000) % (this.slides.length * this.interval)) / this.interval)];
   }
   draw(gfx: Gfx, x: number, y: number, w: number, h: number, color?: GuiColor) {
@@ -297,7 +307,14 @@ export class DirectionalLine implements GuiLine {
     const len = Math.sqrt(ddx * ddx + ddy * ddy);
     const cos = len > 0 ? ddx / len : 1, sin = len > 0 ? ddy / len : 0;
     const P = (x: number, y: number) => [sx + x * cos - y * sin, sy + x * sin + y * cos];
-    const argb = color.argb();
+    const moving = color.at?.(gfx.now), arrows = animate && showDependencyArrows && len > 0;
+    const argb = moving ? moving[0] : color.argb();
+    if (moving || arrows) {
+      // However it is turned, the box holds the line's width and the arrows' tips.
+      const out = w / 2 + w * (this.arrowSize + this.arrowWidth);
+      const again = () => this.draw(gfx, a, b, width, color, animate);
+      if (!gfx.moves(Math.min(sx, sx + ddx) - out, Math.min(sy, sy + ddy) - out, Math.abs(ddx) + 2 * out, Math.abs(ddy) + 2 * out, arrows ? gfx.soon() : moving![1], again)) return;
+    }
     gfx.poly([...P(0, w / 2), ...P(len, w / 2), ...P(len, -w / 2), ...P(0, -w / 2)], argb);
     if (showDependencyArrows && len > 0) {
       const alpha = Math.max(0, Math.min(255, Math.round(this.arrowOpacity * ((argb >>> 24) & 255))));
@@ -309,9 +326,8 @@ export class DirectionalLine implements GuiLine {
       for (let i = 0; i <= n; i++) {
         let p = i / (n + 1) + off;
         if (animate) {
-          animating();
           const period = len * 50;
-          p = (p + (performance.now() % period) / period) % 1;
+          p = (p + (gfx.now % period) / period) % 1;
         }
         const ax = len * p;
         const left = ax - aw / 2, right = ax + aw / 2;
@@ -495,6 +511,7 @@ export const tex = (key: string): GuiTexture => ({
 });
 export const col = (key: string): GuiColor => ({
   argb: () => (lookup<GuiColor>('colors', key) ?? WHITE).argb(),
+  at: (now) => lookup<GuiColor>('colors', key)?.at?.(now),
 });
 export const line = (key: string): GuiLine => ({
   draw: (gfx, a, b, w, c, anim) => lookup<GuiLine>('lines', key)?.draw(gfx, a, b, w, c, anim),

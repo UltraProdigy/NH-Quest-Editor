@@ -7,10 +7,10 @@ import {
 } from './core.ts';
 import { drawString, stringWidth, FONT_HEIGHT } from './font.ts';
 import { splitString } from './text.ts';
-import { redraw } from './frame.ts';
+import { overlaps, redraw, Sorting, type Box, type Mover } from './frame.ts';
 
-/** Frame interval while only animations change the picture (input still redraws at once). */
-const ANIMATION_FRAME_MS = 1000 / 30;
+/** How long nothing but what moves on its own has to change before the rest is kept as a picture. */
+const REST_MS = 150;
 
 /** Touch: how far (CSS pixels) a finger moves before a press becomes a drag. */
 const TOUCH_SLOP = 10;
@@ -265,7 +265,14 @@ export class Host {
   private lastSize = '';
   private frameQueued = false;
   private animTimer = 0;
-  private lastFrame = 0;
+  /** Something other than what moves on its own changed: paint everything. */
+  private all = true;
+  /** What moves on the screen shown; the rest is in `layers`. Null while it has to be drawn whole. */
+  private movers: Mover[] | null = null;
+  private layers: CanvasRenderingContext2D[] = [];
+  /** Keeping it was tried since the last whole frame. */
+  private tried = false;
+  private lastWhole = 0;
   /** Whether tooltips show: always with a mouse; with touch only after a long press. */
   private tips = true;
   /** CSS pixels the canvas is moved up (down if negative) to keep a text field above the on-screen keyboard. */
@@ -282,6 +289,7 @@ export class Host {
     this.canvas = canvas;
     const g = canvas.getContext('2d', { alpha: false })!;
     this.gfx = new Gfx(g);
+    this.gfx.screen = true;
     this.bind();
     const resized = () => {
       // Only a real size change rebuilds the screen (Minecraft re-inits GUIs on resize).
@@ -297,6 +305,11 @@ export class Host {
 
   /** Draw a frame at the next display refresh. */
   invalidate() {
+    this.all = true;
+    this.queue();
+  }
+
+  private queue() {
     if (this.frameQueued) return;
     this.frameQueued = true;
     requestAnimationFrame(this.tick);
@@ -308,18 +321,36 @@ export class Host {
       clearTimeout(this.animTimer);
       this.animTimer = 0;
     }
-    redraw.animating = redraw.smooth = false;
-    this.frame();
-    this.lastFrame = performance.now();
+    let only: Box[] | null = null;
+    if (!this.all && !this.dirty && this.deviceSize() === this.lastSize) {
+      only = redraw.changes.take(performance.now(), this.canvas.width, this.canvas.height);
+    }
+    if (!only) {
+      redraw.changes.clear();
+      this.movers = null;
+      this.tried = this.all = redraw.smooth = false;
+      this.frame(null);
+      this.lastWhole = performance.now();
+    } else if (only.length) {
+      const now = performance.now();
+      if (!this.tried && now - this.lastWhole > REST_MS && redraw.changes.all - now > REST_MS) {
+        this.tried = true;
+        if (this.keepStill()) only = [[0, 0, this.canvas.width, this.canvas.height]];
+      }
+      if (this.movers) this.move(this.movers, only);
+      else this.frame(only);
+    }
     // Motion the viewer drives (zooming, trays) gets the next display frame.
-    if (redraw.smooth) this.invalidate();
-    // Something on screen moves on its own: draw again, but no faster than the animation rate.
-    else if (redraw.animating) {
-      const wait = Math.max(0, ANIMATION_FRAME_MS - (performance.now() - this.lastFrame));
+    if (redraw.smooth) return this.invalidate();
+    const wait = redraw.changes.next() - performance.now();
+    if (wait === Infinity) return;
+    // Timers may be late: wake up a little early and wait for the display.
+    if (wait < 20) this.queue();
+    else {
       this.animTimer = window.setTimeout(() => {
         this.animTimer = 0;
-        this.invalidate();
-      }, wait);
+        this.queue();
+      }, wait - 8);
     }
   };
 
@@ -798,20 +829,95 @@ export class Host {
     }
   }
 
-  private frame() {
-    redraw.frame++;
-    if (this.dirty || this.deviceSize() !== this.lastSize) this.relayout();
-    const gfx = this.gfx;
+  /** Draws what stands still on the screen into `layers` and notes what moves. */
+  private keepStill(): boolean {
+    const gfx = this.gfx, screen = gfx.g, { width, height } = this.canvas;
+    let count = 1, due = 0, movers: Mover[] = [];
+    for (let i = 0; i < count; i++) {
+      const g = (this.layers[i] ??= document.createElement('canvas').getContext('2d')!);
+      if (g.canvas.width !== width || g.canvas.height !== height) {
+        g.canvas.width = width;
+        g.canvas.height = height;
+      } else g.clearRect(0, 0, width, height);
+      const sorting = (gfx.sorting = new Sorting(i));
+      redraw.changes.clear();
+      gfx.g = g;
+      try {
+        this.start(gfx);
+        this.paint(gfx);
+      } finally {
+        gfx.g = screen;
+        gfx.sorting = null;
+      }
+      // Something changed between the layers: they don't belong together.
+      if (sorting.failed || redraw.smooth || this.all || (i && (due !== redraw.changes.all || count !== sorting.layers))) return false;
+      due = redraw.changes.all;
+      ({ layers: count, movers } = sorting);
+    }
+    // Pictures no longer needed are let go.
+    this.layers.length = count;
+    this.movers = movers;
+    return true;
+  }
+
+  /** Paints these places again from what was kept and what moves. */
+  private move(movers: Mover[], only: Box[]) {
+    const gfx = this.gfx, g = gfx.g;
+    this.start(gfx);
+    this.within(only, () => {
+      // The movers drawn are those due; what they paint needn't ask again.
+      gfx.only = null;
+      const x0 = Math.min(...only.map((b) => b[0])), y0 = Math.min(...only.map((b) => b[1]));
+      const w = Math.max(...only.map((b) => b[2])) - x0, h = Math.max(...only.map((b) => b[3])) - y0;
+      for (let i = 0; i < this.layers.length; i++) {
+        g.globalAlpha = 1;
+        g.drawImage(this.layers[i].canvas, x0, y0, w, h, x0, y0, w, h);
+        for (const m of movers) if (m.layer === i && only.some((b) => overlaps(b, m.box))) gfx.replay(m);
+      }
+    });
+  }
+
+  private start(gfx: Gfx) {
     const g = gfx.g;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.imageSmoothingEnabled = false;
     gfx.now = performance.now();
     gfx.ox = gfx.oy = 0;
     gfx.s = gfx.base = this.scale;
+  }
+
+  private within(only: Box[] | null, draw: () => void) {
+    const gfx = this.gfx, g = gfx.g;
+    gfx.only = only;
+    if (only) {
+      g.save();
+      g.beginPath();
+      for (const [x0, y0, x1, y1] of only) g.rect(x0, y0, x1 - x0, y1 - y0);
+      g.clip();
+    }
+    draw();
+    if (only) g.restore();
+    gfx.only = null;
+  }
+
+  /** Draws the screen, or only these places of it. */
+  private frame(only: Box[] | null) {
+    redraw.frame++;
+    if (this.dirty || this.deviceSize() !== this.lastSize) this.relayout();
+    this.start(this.gfx);
+    this.within(only, () => this.paint(this.gfx));
+    this.canvas.style.cursor = 'default';
+    this.fitKeyboard();
+  }
+
+  private paint(gfx: Gfx) {
+    const g = gfx.g;
     // drawDefaultBackground over a world: a dark translucent gradient. There is no world here,
     // so it sits on a plain dark backdrop.
-    g.fillStyle = '#1b1b1f';
-    g.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    if (!gfx.hidden(0, 0, this.canvas.width, this.canvas.height)) {
+      g.fillStyle = '#1b1b1f';
+      g.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    }
     gfx.gradient(0, 0, this.w, this.h, 0xc0101010, 0xd0101010);
     this.onFrame();
     const s = this.screen;
@@ -821,8 +927,6 @@ export class Host {
     this.overlay?.draw(gfx, this.mx, this.my);
     const tt = this.mx >= 0 && this.tips ? this.tooltipAt(s, this.mx, this.my) : null;
     if (tt && tt.length) s.drawTooltip(gfx, tt, this.mx, this.my);
-    this.canvas.style.cursor = 'default';
-    this.fitKeyboard();
   }
 }
 

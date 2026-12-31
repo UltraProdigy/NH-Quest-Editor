@@ -182,6 +182,61 @@ jobs:
             echo "No Lexica Botania in the game data."
           fi
 
+      - name: Build Tinkers' Construct manuals data
+        # Like the Lexica: before the translations, and it can be missing or fail on its own.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        run: |
+          if [ -f ../game-data/books/tinker/tinker.json ]; then
+            node scripts/build-tinker.ts ../game-data/books/tinker public/data/latest/books/tinkers --nei public/data/latest/nei --summary
+          else
+            echo "No Tinkers' Construct manuals in the game data."
+          fi
+
+      - name: Build OpenComputers manual data
+        # After NEI's items, which its pictures are checked against. It can be missing or fail on its own.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        run: |
+          if [ -f ../game-data/books/opencomputers/oc.json ]; then
+            node scripts/build-opencomputers.ts ../game-data/books/opencomputers public/data/latest/books/opencomputers --nei public/data/latest/nei --summary
+          else
+            echo "No OpenComputers manual in the game data."
+          fi
+
+      - name: Build Ender Compendium data
+        # It can be missing or fail on its own.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        run: |
+          if [ -f ../game-data/books/hee/hee.json ]; then
+            node scripts/build-hee.ts ../game-data/books/hee public/data/latest/books/hee --summary
+          else
+            echo "No Ender Compendium in the game data."
+          fi
+
+      - name: Build Witchery books data
+        # It can be missing or fail on its own.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        run: |
+          if [ -f ../game-data/books/witchery/witchery.json ]; then
+            node scripts/build-witchery.ts ../game-data/books/witchery public/data/latest/books/witchery --summary
+          else
+            echo "No Witchery books in the game data."
+          fi
+
+      - name: Build Binnie databases data
+        # It can be missing or fail on its own.
+        if: steps.gamedata.outputs.found == 'true'
+        continue-on-error: true
+        run: |
+          if [ -f ../game-data/books/binnie/binnie.json ]; then
+            node scripts/build-binnie.ts ../game-data/books/binnie public/data/latest/books/binnie --nei public/data/latest/nei --summary
+          else
+            echo "No Binnie databases in the game data."
+          fi
+
       - name: Build Draconic Evolution tablet data
         # After NEI's items, which its pages are checked against. It can be missing or fail on its own.
         if: steps.gamedata.outputs.found == 'true'
@@ -268,7 +323,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: site/public/data/v
-          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/build-saved.sh', 'site/scripts/game-data.ts', 'site/scripts/deploy-target.ts', 'site/scripts/gtLookup.ts', 'site/scripts/aspect-items.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package.json', 'site/package-lock.json', '!site/scripts/build-guide.ts', '!site/scripts/build-thaum.ts', '!site/scripts/build-lexica.ts', '!site/scripts/build-draconic.ts', '!site/scripts/build-structures.ts', '!site/scripts/build-lang.ts', '!site/scripts/*.test.ts') }}
+          key: saved-${{ steps.saved.outputs.key }}-${{ hashFiles('site/scripts/build-*.ts', 'site/scripts/build-saved.sh', 'site/scripts/game-data.ts', 'site/scripts/deploy-target.ts', 'site/scripts/gtLookup.ts', 'site/scripts/aspect-items.ts', 'site/scripts/jsonStream.ts', 'site/src/lib/**', 'site/src/nei/**', 'site/package.json', 'site/package-lock.json', '!site/scripts/build-guide.ts', '!site/scripts/build-thaum.ts', '!site/scripts/build-lexica.ts', '!site/scripts/build-tinker.ts', '!site/scripts/build-opencomputers.ts', '!site/scripts/build-hee.ts', '!site/scripts/build-witchery.ts', '!site/scripts/build-binnie.ts', '!site/scripts/build-draconic.ts', '!site/scripts/build-structures.ts', '!site/scripts/build-lang.ts', '!site/scripts/*.test.ts') }}
 
       - name: Build saved versions
         id: saved-build

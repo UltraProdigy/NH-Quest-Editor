@@ -2,9 +2,9 @@
 // steps through several recipes on a page.
 
 import type { Gfx } from '../gui/core.ts';
-import { animating, invalidate } from '../gui/frame.ts';
+import { changesAt, invalidate } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
-import { cycleTime, preloadNeiItems } from '../nei/data.ts';
+import { cycleNext, cycleTime, preloadNeiItems } from '../nei/data.ts';
 import { inside } from '../nei/draw.ts';
 import { drawArrow } from './draw.ts';
 import { SLOT_GROUND } from './icons.ts';
@@ -208,7 +208,7 @@ export function takeTurns<P>(page: P, blocks: Block[], env: Room & { turns: Map<
   return {
     h: ROW + Math.max(...blocks.map((b) => b.h)),
     draw(gfx, mx, my) {
-      if (!turn.still) animating();
+      if (!turn.still) changesAt(cycleNext(performance.now(), PACE));
       preloadNeiItems(items);
       const i = now();
       for (const r of [back, on]) arrow(gfx, r.x, r.y, r.w, r.h, r === on, inside(r, mx, my));

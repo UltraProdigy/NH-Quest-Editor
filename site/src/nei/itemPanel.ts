@@ -11,7 +11,7 @@
 
 import { Gfx, type TipLine, type TouchView, keys as heldKeys, pointer, softKeyboard, SwipePager } from '../gui/core.ts';
 import { texture } from '../gui/assets.ts';
-import { animating, invalidate } from '../gui/frame.ts';
+import { changesAt, invalidate, nextStep } from '../gui/frame.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import {
   loadList, itemList, loadTooltips, tooltipData, itemName, englishName, itemMod, itemKeyAt, drawNeiItem, neiStillIcon, itemTooltipLines,
@@ -334,7 +334,7 @@ class IconCache {
       this.key = key;
       this.list = list;
     }
-    gfx.g.drawImage(this.canvas, X, Y);
+    if (!gfx.hidden(X, Y, X + W, Y + H)) gfx.g.drawImage(this.canvas, X, Y);
     slots.forEach((sl, i) => !still[i] && drawSlotIcons(gfx, sl));
   }
 }
@@ -614,7 +614,6 @@ export class ItemPanelOverlay {
     const sa = this.searchArea();
     const empty = !!list && s.items.length === 0;
     const color = empty ? (state.focused ? 0xffcc3300 : 0xff993300) : state.focused ? 0xffe0e0e0 : 0xff909090;
-    if (state.focused) animating();
     textBox(gfx, sa, state.search, word('nei.inventory.search.placeholder'), color, state.focused, state.cursor, state.selEnd, true);
   }
 
@@ -979,6 +978,7 @@ function textBox(
     const x0 = x + stringWidth(visible.slice(0, sa)), x1 = x + stringWidth(visible.slice(0, sb));
     gfx.fill(x0, y - 1, x1 - x0, 1 + 9 + 1, 0x800000ff);
   }
+  if (focused) changesAt(state.focusFrame + nextStep(performance.now() - state.focusFrame, 300));
   if (focused && Math.floor((performance.now() - state.focusFrame) / 300) % 2 === 0) {
     if (cursor < text.length) gfx.fill(cx - 1, y - 1, 1, 1 + 9 + 1, 0xffd0d0d0);
     else drawString(gfx, '_', cx, y, color, true);

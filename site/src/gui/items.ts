@@ -5,7 +5,7 @@
 
 import { image, dataUrl, siteUrl, fetchJson } from './assets.ts';
 import { type Gfx } from './core.ts';
-import { animating } from './frame.ts';
+import { changesAt, nextStep } from './frame.ts';
 import { drawString, stringWidth } from './font.ts';
 import { drawIcon } from './itemRender.ts';
 import type { ItemRef, FluidRef, ItemIndex, ItemInfo } from '../lib/model.ts';
@@ -79,8 +79,9 @@ export function currentVariant(ref: ItemRef, interval = 1): string {
   const v = variants(ref);
   if (v.length === 1) return v[0];
   preloadIcons(v);
-  animating();
-  return v[Math.floor(((performance.now() / 1000) % (v.length * interval)) / interval)];
+  const now = performance.now();
+  changesAt(nextStep(now, interval * 1000));
+  return v[Math.floor(((now / 1000) % (v.length * interval)) / interval)];
 }
 
 export function itemName(ref: ItemRef | string): string {

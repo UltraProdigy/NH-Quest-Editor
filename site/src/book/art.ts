@@ -62,7 +62,8 @@ export function drawKept(gfx: Gfx, name: string, { x, y, w, h }: { x: number; y:
     if (kept.size > 5) kept.delete(kept.keys().next().value!);
   } else kept.delete(key);
   kept.set(key, c);
-  gfx.g.drawImage(c, gfx.dx(x), gfx.dy(y));
+  const x0 = gfx.dx(x), y0 = gfx.dy(y);
+  if (!gfx.hidden(x0, y0, x0 + W, y0 + H)) gfx.g.drawImage(c, x0, y0);
 }
 
 /** The largest size up to `most` at which each of a picture's `pixels` covers whole ones of the screen, `s` of them to a unit; just `most` where the picture has more pixels than that. */

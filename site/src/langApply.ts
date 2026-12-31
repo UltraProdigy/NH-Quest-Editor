@@ -1,7 +1,7 @@
 // Puts the shown language's texts over the English data as each part loads (see language.ts and lang.ts).
 
 import {
-  languages, langCredit, loadBook, loadBookPages, loadGuideIndex, loadNames, loadNeiNames, loadQuestTexts, loadTooltips, loadWords, overlayPages,
+  languages, langCredit, loadBook, loadBookPages, loadGuideIndex, loadNames, loadNeiNames, loadQuestTexts, loadTooltips, loadWords, overlay, overlayPages,
   type LangNamed, type PagePatches,
 } from './lang.ts';
 import { language } from './language.ts';
@@ -101,10 +101,11 @@ type Raw = Record<string, unknown>;
 const list = (v: unknown) => (Array.isArray(v) ? (v as Raw[]) : []);
 
 /** A book's index with the language's names. */
-export async function bookIndex(part: 'thaum' | 'lexica', raw: unknown): Promise<unknown> {
+export async function bookIndex(part: 'thaum' | 'lexica' | 'tinker', raw: unknown): Promise<unknown> {
   if (!language.parts.includes(part) || !raw || typeof raw !== 'object') return raw;
   const t = await loadBook(code(), part);
   const r = raw as Raw;
+  if (part === 'tinker') return overlay(r, t.over);
   const over = <V extends object>(items: unknown, by: Record<string, V | string> | undefined) =>
     list(items).map((e) => {
       const o = by?.[String(e?.key)];
@@ -116,8 +117,9 @@ export async function bookIndex(part: 'thaum' | 'lexica', raw: unknown): Promise
 }
 
 /** A chunk of a book's pages with the language's texts. */
-export async function bookChunk(part: 'thaum' | 'lexica', file: string, raw: unknown): Promise<unknown> {
+export async function bookChunk(part: 'thaum' | 'lexica' | 'tinker', file: string, raw: unknown): Promise<unknown> {
   if (!language.parts.includes(part) || !raw || typeof raw !== 'object') return raw;
+  if (part === 'tinker') return raw;
   const r = raw as Raw;
   const [patches, t] = await Promise.all([loadBookPages(code(), part, file), loadBook(code(), part)]);
   if (part === 'lexica') return { ...r, entries: overlayPages((r.entries ?? {}) as Raw, patches) };

@@ -19,10 +19,10 @@
 //   textures/misc/enchanted_item_glint.png, tinted (0.5, 0.25, 0.8), added over the item.
 
 import { image, siteUrl } from './assets.ts';
-import { type Gfx } from './core.ts';
-import { animating } from './frame.ts';
+import { seenPart, type Gfx } from './core.ts';
+import { animating, nextStep } from './frame.ts';
 import type { ItemInfo } from '../lib/model.ts';
-import { lightScale, frameAt, randomFrame } from './itemMath.ts';
+import { lightScale, frameAt, frameEnd, randomFrame } from './itemMath.ts';
 
 // ---------------------------------------------------------------- lighting
 
@@ -171,7 +171,6 @@ function drawGlint(
 ) {
   const tex = glintTexture();
   if (!tex) return;
-  animating();
   const x0 = gfx.dx(x - size / 2), y0 = gfx.dy(y - size / 2);
   const w = gfx.dx(x + size * 1.5) - x0, h = gfx.dy(y + size * 1.5) - y0;
   if (w <= 0 || h <= 0) return;
@@ -210,6 +209,18 @@ function drawGlint(
   main.globalCompositeOperation = op;
 }
 
+/** The part of its canvas an icon uses in any of its frames, as shares of it. */
+function reach(img: HTMLImageElement, info: ItemInfo): [number, number, number, number] {
+  const { x, y, S } = stripOf(img, info);
+  let [l, t, r, b] = [S, S, 0, 0];
+  for (let i = 0; i < (info.f ?? 1); i++) {
+    const p = seenPart(img, x, y + i * S, S, S);
+    if (p[2] <= p[0]) continue;
+    [l, t, r, b] = [Math.min(l, p[0]), Math.min(t, p[1]), Math.max(r, p[2]), Math.max(b, p[3])];
+  }
+  return r > l ? [l / S, t / S, r / S, b / S] : [0, 0, 1, 1];
+}
+
 // ---------------------------------------------------------------- entry point
 
 /**
@@ -217,16 +228,19 @@ function drawGlint(
  * `size` at (x, y), with its animation frame, BetterQuesting's lighting and the glint.
  */
 export function drawIcon(gfx: Gfx, img: HTMLImageElement, info: ItemInfo, x: number, y: number, size: number) {
+  const frames = info.f && info.f > 1 ? info.f : 0;
+  const at = Math.min(
+    frames && info.r ? nextStep(gfx.now, 1000 / 60) : frames && info.t ? frameEnd(info.t, gfx.now, info.b === 1) : Infinity,
+    info.g ? gfx.soon() : Infinity,
+  );
+  // The whole canvas of the icon, which goes past its slot.
+  const x0 = x - size / 2, y0 = y - size / 2, w = size * 2;
+  if (at < Infinity) {
+    if (!gfx.moves(x0, y0, w, w, at, () => drawIcon(gfx, img, info, x, y, size), () => reach(img, info))) return;
+  } else if (!gfx.sorting && gfx.hidden(gfx.dx(x0), gfx.dy(y0), gfx.dx(x0 + w), gfx.dy(y0 + w))) return;
   const strip = stripOf(img, info);
   const S = strip.S;
-  let frame = 0;
-  if (info.f && info.f > 1 && info.r) {
-    animating(true);
-    frame = randomFrame(info.f, gfx.now);
-  } else if (info.f && info.f > 1 && info.t) {
-    animating();
-    frame = frameAt(info.t, gfx.now, info.b === 1);
-  }
+  const frame = frames && info.r ? randomFrame(frames, gfx.now) : frames && info.t ? frameAt(info.t, gfx.now, info.b === 1) : 0;
   let src: CanvasImageSource = img;
   let sx = strip.x, sy = strip.y + frame * S;
   if (info.l && strip.layers >= (info.f ?? 1) + info.l) {
@@ -234,6 +248,6 @@ export function drawIcon(gfx: Gfx, img: HTMLImageElement, info: ItemInfo, x: num
     src = relight(img, info, strip, frame, k, gfx.now);
     sx = sy = 0;
   }
-  gfx.icon(src, sx, sy, S, S, x - size / 2, y - size / 2, size * 2, size * 2);
+  gfx.icon(src, sx, sy, S, S, x0, y0, w, w);
   if (info.g) drawGlint(gfx, src, sx, sy, S, x, y, size);
 }

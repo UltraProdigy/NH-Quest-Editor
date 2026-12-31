@@ -3,7 +3,7 @@
 // two move and pinch, a tap picks.
 
 import { BasePanel, contains, type Gfx, type GuiRect, type TouchView } from '../gui/core.ts';
-import { animating, invalidate } from '../gui/frame.ts';
+import { invalidate } from '../gui/frame.ts';
 import type { Block } from './data.ts';
 import { Orbit, pick } from './camera.ts';
 import { Gl } from './gl.ts';
@@ -159,11 +159,12 @@ export class StructureView extends BasePanel implements TouchView {
     const rw = Math.max(1, Math.round(w * k)), rh = Math.max(1, Math.round(h * k));
     const size = `${rw}x${rh}`;
     if (this.scene.animated) {
-      animating();
+      if (!gfx.moves(r.x(), r.y(), r.w(), r.h(), gfx.soon(), () => this.draw(gfx, _mx, _my))) return;
       if (this.scene.animate(this.gl, gfx.now)) this.dirty = true;
     }
     if (this.dirty || size !== this.drawnAt) this.render(rw, rh);
     if (this.failed) return;
+    if (!this.scene.animated && gfx.hidden(x0, y0, x0 + w, y0 + h)) return;
     const g = gfx.g;
     g.save();
     g.imageSmoothingEnabled = k < 1;

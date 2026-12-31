@@ -159,6 +159,59 @@ export function lexicaTags(all: LexicaPreviews | null, [category = '', key = '']
   return { title: 'Lexica Botania', description: 'The book of Botania and its addons in GTNH: entries, recipes and mana costs.' };
 }
 
+/** What scripts/build-tinker.ts says of the Tinkers' Construct manuals: their names, and by "<book>/<page>" a page's name and the start of its text. */
+export type TinkersPreviews = { books?: Record<string, string>; pages?: Record<string, [name: string, text: string]> };
+
+export function tinkersTags(all: TinkersPreviews | null, [book = '', page = '1']: readonly string[]): BookTags | null {
+  const { books, pages } = all && typeof all === 'object' ? all : {};
+  if (!books || !pages || typeof books !== 'object' || typeof pages !== 'object') return null;
+  const name = Object.hasOwn(books, book) && typeof books[book] === 'string' ? books[book] : '';
+  if (!name) return { title: 'Tinkers\' Construct', description: 'The manuals of Tinkers\' Construct in GTNH: tools, materials, modifiers and the smeltery.' };
+  const key = `${book}/${page}`, p = page !== '1' && Object.hasOwn(pages, key) ? pages[key] : null;
+  if (Array.isArray(p) && p[0] && typeof p[0] === 'string') return { title: `${p[0]} · ${name}`, description: (typeof p[1] === 'string' && p[1]) || `A page of ${name}.`, key };
+  return { title: name, description: 'A manual of Tinkers\' Construct in GTNH.', key: book };
+}
+
+/** What scripts/build-opencomputers.ts says of the OpenComputers manual's pages, by address: name and the start of its text. */
+export type OpenComputersPreviews = { pages?: Record<string, [name: string, text: string]> };
+
+export function openComputersTags(all: OpenComputersPreviews | null, args: readonly string[]): BookTags | null {
+  const pages = all && typeof all === 'object' ? all.pages : null;
+  if (!pages || typeof pages !== 'object') return null;
+  const key = args.join('/'), p = key !== 'index' && Object.hasOwn(pages, key) ? pages[key] : null;
+  const about = 'The manual of OpenComputers in GTNH, with Computronics: computers, robots, cards and upgrades.';
+  if (Array.isArray(p) && p[0] && typeof p[0] === 'string') return { title: p[0], description: (typeof p[1] === 'string' && p[1]) || about, key };
+  return { title: 'OpenComputers', description: about };
+}
+
+/** What scripts/build-hee.ts says of the Ender Compendium's pages: name and the start of our own text. */
+export type HeePreviews = { pages?: Record<string, [name: string, text: string]> };
+
+export function heeTags(all: HeePreviews | null, [id = '']: readonly string[]): BookTags | null {
+  const pages = all && typeof all === 'object' ? all.pages : null;
+  if (!pages || typeof pages !== 'object') return null;
+  const p = Object.hasOwn(pages, id) ? pages[id] : null;
+  const about = 'The End of Hardcore Ender Expansion in GTNH: its places, creatures, blocks and items.';
+  if (Array.isArray(p) && p[0] && typeof p[0] === 'string') return { title: p[0], description: (typeof p[1] === 'string' && p[1]) || about, key: id };
+  return { title: 'Ender Compendium', description: about };
+}
+
+/** What scripts/build-witchery.ts says of the Witchery books and their pages, and build-binnie.ts of the databases: name and the start of our own text. */
+export type WitcheryPreviews = Record<'books' | 'pages', Record<string, [name: string, text: string]>>;
+
+export function witcheryTags(
+  all: WitcheryPreviews | null, [book = '', page = '']: readonly string[], name = 'Witchery', about = 'Rites, brews, plants, symbols and more from the books of Witchery in GTNH.',
+): BookTags | null {
+  if (!all || typeof all !== 'object' || !all.books || typeof all.books !== 'object') return null;
+  const of = (list: unknown, id: string) => {
+    const p = list && typeof list === 'object' && Object.hasOwn(list, id) ? (list as Record<string, unknown>)[id] : null;
+    return Array.isArray(p) && p[0] && typeof p[0] === 'string' ? { title: p[0], description: typeof p[1] === 'string' ? p[1] : '', key: id } : null;
+  };
+  const b = of(all.books, book), p = b && page ? of(all.pages, `${book}/${page}`) : null;
+  const found = p ?? b;
+  return found ? { ...found, description: found.description || b?.description || about } : { title: name, description: about };
+}
+
 /** What scripts/build-draconic.ts says of the Draconic Evolution tablet's entries: name and the start of its text. */
 export type DraconicPreviews = { entries?: Record<string, [name: string, text: string]> };
 
@@ -193,7 +246,12 @@ export const BOOK_PREVIEWS: readonly BookPreview[] = [
     id: 'lexica', name: 'Lexica Botania', item: 'Botania:lexicon@0',
     tags: (all, args) => lexicaTags(all as LexicaPreviews, args), blocks: (all, args) => lexicaBlocks(all as LexicaPreviews, args),
   },
+  { id: 'tinkers', name: 'Tinkers\' Construct', item: 'TConstruct:manualBook@0', tags: (all, args) => tinkersTags(all as TinkersPreviews, args) },
+  { id: 'opencomputers', name: 'OpenComputers', item: 'OpenComputers:case1@0', tags: (all, args) => openComputersTags(all as OpenComputersPreviews, args) },
   { id: 'draconic', name: 'Draconic Evolution', item: 'DraconicEvolution:infoTablet@0', tags: (all, args) => draconicTags(all as DraconicPreviews, args) },
+  { id: 'hee', name: 'Ender Compendium', item: 'HardcoreEnderExpansion:knowledge_note@0', tags: (all, args) => heeTags(all as HeePreviews, args) },
+  { id: 'witchery', name: 'Witchery', item: 'witchery:cauldronbook@0', tags: (all, args) => witcheryTags(all as WitcheryPreviews, args) },
+  { id: 'binnie', name: 'Genetics', item: 'extrabees:dictionary@0', tags: (all, args) => witcheryTags(all as WitcheryPreviews, args, 'Genetics', 'Every bee, tree, butterfly and flower of GTNH: how it is bred and what it gives.') },
 ];
 
 /** The book and the parts of its address; null for other addresses. */
