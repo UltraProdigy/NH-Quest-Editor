@@ -4,7 +4,7 @@
 // the site shows the new address. Kept free of browser and Workers types.
 
 /** The tabs of the site, in the order the switcher lists them. */
-export const BOOK_IDS = ['questbook', 'nei', 'guide', 'thaumonomicon', 'lexica', 'tinkers', 'draconic'] as const;
+export const BOOK_IDS = ['questbook', 'nei', 'guide', 'thaumonomicon', 'lexica', 'tinkers', 'opencomputers', 'draconic'] as const;
 export type BookId = (typeof BOOK_IDS)[number];
 
 /** The tabs a version has data for: the questbook and NEI always, a book once versions.json lists it. */
@@ -41,6 +41,8 @@ export const ROUTES = {
   lexica: { book: 'lexica', path: 'lexica' },
   // One of the Tinkers' Construct manuals and a page.
   tinkers: { book: 'tinkers', path: 'tinkers' },
+  // A page of the OpenComputers manual, by its folders.
+  opencomputers: { book: 'opencomputers', path: 'opencomputers' },
   // An entry of the Draconic Evolution tablet.
   draconic: { book: 'draconic', path: 'draconic' },
   compare: { book: null, path: 'compare' },
@@ -54,7 +56,7 @@ export type Page = keyof typeof ROUTES;
 /** The site's own host name; the hosts below (dev.<name>. too) only send people to it. */
 export const MAIN_HOST = 'questbook';
 /** Each other host name and the page its addresses go under: <name>.gtnh.app/<path> -> questbook.gtnh.app/<page>/<path>. */
-export const HOSTS: Readonly<Record<string, Page>> = { nei: 'nei', guide: 'guide', thaumonomicon: 'thaumonomicon', lexica: 'lexica', tinkers: 'tinkers', draconic: 'draconic' };
+export const HOSTS: Readonly<Record<string, Page>> = { nei: 'nei', guide: 'guide', thaumonomicon: 'thaumonomicon', lexica: 'lexica', tinkers: 'tinkers', opencomputers: 'opencomputers', draconic: 'draconic' };
 
 /** decodeURIComponent, leaving what isn't valid as it is. */
 export function safeDecode(s: string) {

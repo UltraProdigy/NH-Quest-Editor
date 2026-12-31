@@ -16,6 +16,7 @@ export const BOOKS: Record<BookId, { name: string; short: string }> = {
   thaumonomicon: { name: 'Thaumonomicon', short: 'Thaum' },
   lexica: { name: 'Lexica Botania', short: 'Lexica' },
   tinkers: { name: 'Tinkers\' Construct', short: 'Tinkers\'' },
+  opencomputers: { name: 'OpenComputers', short: 'OC' },
   draconic: { name: 'Draconic Evolution', short: 'Draconic' },
 };
 

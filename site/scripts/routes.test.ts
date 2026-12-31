@@ -42,6 +42,7 @@ const ADDRESSES: [string, string][] = [
   ['/lexica/mana', '#/lexica/mana'],
   ['/lexica/generationFlowers/tile.botania:flower.beegonia.name/2', '#/lexica/generationFlowers/tile.botania%3Aflower.beegonia.name/2'],
   ['/tinkers/diary/12', '#/tinkers/diary/12'],
+  ['/opencomputers/computronics/item/tape', '#/opencomputers/computronics/item/tape'],
   ['/draconic', '#/draconic'],
   ['/draconic/energy-storage-multiblock', '#/draconic/energy-storage-multiblock'],
 ];
@@ -220,7 +221,7 @@ test('a tab shows only when its version has data for it', () => {
   assert.deepEqual(booksWithData(), ['questbook', 'nei']);
   assert.deepEqual(booksWithData([]), ['questbook', 'nei']);
   assert.deepEqual(booksWithData(['lexica', 'guide', 'nope']), ['questbook', 'nei', 'guide', 'lexica']);
-  assert.deepEqual(booksWithData(['draconic', 'tinkers', 'lexica']), ['questbook', 'nei', 'lexica', 'tinkers', 'draconic']);
+  assert.deepEqual(booksWithData(['draconic', 'opencomputers', 'tinkers', 'lexica']), ['questbook', 'nei', 'lexica', 'tinkers', 'opencomputers', 'draconic']);
 });
 
 test('the Worker sends nei.gtnh.app and the books\' hosts on to their page on the questbook, files and pictures staying put', async () => {
@@ -243,6 +244,7 @@ test('the Worker sends nei.gtnh.app and the books\' hosts on to their page on th
     ['https://thaumonomicon.gtnh.app/TB/The%20One%20Ring/2', 'https://questbook.gtnh.app/thaumonomicon/TB/The%20One%20Ring/2'],
     ['https://lexica.gtnh.app/basics/pureDaisy/1?q=a%26b', 'https://questbook.gtnh.app/lexica/basics/pureDaisy/1?q=a%26b'],
     ['https://tinkers.gtnh.app/smeltery/3', 'https://questbook.gtnh.app/tinkers/smeltery/3'],
+    ['https://opencomputers.gtnh.app/block/adapter', 'https://questbook.gtnh.app/opencomputers/block/adapter'],
     ['https://draconic.gtnh.app/comets', 'https://questbook.gtnh.app/draconic/comets'],
   ];
   for (const [from, to] of cases) {

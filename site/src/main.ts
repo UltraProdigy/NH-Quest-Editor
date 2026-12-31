@@ -243,6 +243,7 @@ async function start() {
   const thaumReader = () => import('./thaum/screen.ts');
   const lexicaReader = () => import('./lexica/screen.ts');
   const tinkersReader = () => import('./tinkers/screen.ts');
+  const openComputersReader = () => import('./opencomputers/screen.ts');
   const draconicReader = () => import('./draconic/screen.ts');
   installBooks({
     questbook: (from) => host.show(new QuestLinesScreen(from)),
@@ -276,6 +277,13 @@ async function start() {
         },
         () => location.assign(addressFor('#/tinkers')),
       ),
+    opencomputers: (from) =>
+      void openComputersReader().then(
+        ({ OpenComputersScreen }) => {
+          if (host.screen === from) host.show(new OpenComputersScreen(from));
+        },
+        () => location.assign(addressFor('#/opencomputers')),
+      ),
     draconic: (from) =>
       void draconicReader().then(
         ({ DraconicScreen }) => {
@@ -306,8 +314,9 @@ async function start() {
       }
       // An item without a page of the guide's has the Lexica's entry.
       if (books.includes('lexica')) await (await lexicaReader()).openItem(from, key);
-      // Then a page of the Tinkers' Construct manuals, then the Draconic Evolution tablet's entry.
+      // Then a page of the Tinkers' Construct manuals, then of OpenComputers', then the Draconic Evolution tablet's entry.
       if (books.includes('tinkers') && host.screen === from) await (await tinkersReader()).openItem(from, key);
+      if (books.includes('opencomputers') && host.screen === from) await (await openComputersReader()).openItem(from, key);
       if (books.includes('draconic') && host.screen === from) await (await draconicReader()).openItem(from, key);
     })().catch((e) => console.warn('G:', e));
   };
@@ -447,6 +456,9 @@ async function start() {
     tinkers: async (args) => shownBooks().includes('tinkers') && withReader(tinkersReader, ({ tinkersAt }) => {
       if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(tinkersAt(host.screen, map, args), false);
     }, () => (sorry = 'The Tinkers\' Construct manuals could not load. Try their tab again in a moment.')),
+    opencomputers: async (args) => shownBooks().includes('opencomputers') && withReader(openComputersReader, ({ openComputersAt }) => {
+      if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(openComputersAt(host.screen, map, args), false);
+    }, () => (sorry = 'The OpenComputers manual could not load. Try its tab again in a moment.')),
     draconic: async (args) => shownBooks().includes('draconic') && withReader(draconicReader, ({ draconicAt }) => {
       if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(draconicAt(host.screen, map, args), false);
     }, () => (sorry = 'The Draconic Evolution tablet could not load. Try its tab again in a moment.')),

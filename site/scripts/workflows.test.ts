@@ -185,7 +185,7 @@ test('the saved versions\' cache key covers every file that builds them', () => 
   }
   assert.ok(seen.has('scripts/build-time.ts') && seen.has('src/lib/questbook.ts'));
   // The books and the structures are built apart: their scripts must not rebuild every saved version.
-  const books = ['build-guide.ts', 'build-thaum.ts', 'thaum-match.ts', 'thaum-quests.ts', 'build-lexica.ts', 'build-tinker.ts', 'build-draconic.ts', 'lexica-match.ts', 'lexica-quests.ts', 'book-data.ts', 'book-match.ts', 'book-quests.ts', 'build-structures.ts', 'build-lang.ts'];
+  const books = ['build-guide.ts', 'build-thaum.ts', 'thaum-match.ts', 'thaum-quests.ts', 'build-lexica.ts', 'build-tinker.ts', 'build-opencomputers.ts', 'build-draconic.ts', 'lexica-match.ts', 'lexica-quests.ts', 'book-data.ts', 'book-match.ts', 'book-quests.ts', 'build-structures.ts', 'build-lang.ts'];
   for (const f of books) assert.ok(!covered(`scripts/${f}`) && existsSync(join(site, 'scripts', f)), f);
   assert.match(step('build-site.yml', 'Build saved versions'), /^ +run: bash scripts\/build-saved\.sh$/m);
 });
@@ -447,6 +447,7 @@ test('the Lexica Botania is published apart from the other two books', () => {
   assert.deepEqual(books({ LEXICA: 'true' }, 'lexica').writes, two);
   assert.deepEqual(books({ TINKER: 'true' }, 'tinker').writes, two);
   assert.equal(books({ TINKER: 'true' }).failures, 'books.tinker: the books stage wrote no Tinkers\' manuals.\n');
+  assert.deepEqual(books({ OPENCOMPUTERS: 'true' }, 'opencomputers').writes, two);
   assert.deepEqual(books({ BOOKS: 'true', THAUM: 'true', LEXICA: 'true' }, 'guide', 'thaum', 'lexica').writes, [...two, ...two, ...two]);
   assert.deepEqual(books({ BOOKS: 'true', THAUM: 'true', LEXICA: 'false' }, 'guide', 'thaum').writes, [...two, ...two]);
   const failed = books({ THAUM: 'true', LEXICA: 'true', FAIL_UPLOAD: 'books.lexica' }, 'thaum', 'lexica');
@@ -614,6 +615,7 @@ test('the outcome step reads which stages finished from stages.json', () => {
   assert.match(lexica.log, /::error title=Export of a book failed \(books: lexica\)::a page/);
   assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/lexica/'] } }, 'false').lexica, 'true');
   assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/tinker/'] } }, 'false').tinker, 'true');
+  assert.equal(outcome('books', { stages: ['books'], outputs: { books: ['books/opencomputers/'] } }, 'false').opencomputers, 'true');
 
   // The game stopped during items: data alone, as a partial publish.
   const stopped = outcome(all, { stages: ['data'] });

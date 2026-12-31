@@ -172,6 +172,18 @@ export function tinkersTags(all: TinkersPreviews | null, [book = '', page = '1']
   return { title: name, description: 'A manual of Tinkers\' Construct in GTNH.', key: book };
 }
 
+/** What scripts/build-opencomputers.ts says of the OpenComputers manual's pages, by address: name and the start of its text. */
+export type OpenComputersPreviews = { pages?: Record<string, [name: string, text: string]> };
+
+export function openComputersTags(all: OpenComputersPreviews | null, args: readonly string[]): BookTags | null {
+  const pages = all && typeof all === 'object' ? all.pages : null;
+  if (!pages || typeof pages !== 'object') return null;
+  const key = args.join('/'), p = key !== 'index' && Object.hasOwn(pages, key) ? pages[key] : null;
+  const about = 'The manual of OpenComputers in GTNH, with Computronics: computers, robots, cards and upgrades.';
+  if (Array.isArray(p) && p[0] && typeof p[0] === 'string') return { title: p[0], description: (typeof p[1] === 'string' && p[1]) || about, key };
+  return { title: 'OpenComputers', description: about };
+}
+
 /** What scripts/build-draconic.ts says of the Draconic Evolution tablet's entries: name and the start of its text. */
 export type DraconicPreviews = { entries?: Record<string, [name: string, text: string]> };
 
@@ -207,6 +219,7 @@ export const BOOK_PREVIEWS: readonly BookPreview[] = [
     tags: (all, args) => lexicaTags(all as LexicaPreviews, args), blocks: (all, args) => lexicaBlocks(all as LexicaPreviews, args),
   },
   { id: 'tinkers', name: 'Tinkers\' Construct', item: 'TConstruct:manualBook@0', tags: (all, args) => tinkersTags(all as TinkersPreviews, args) },
+  { id: 'opencomputers', name: 'OpenComputers', item: 'OpenComputers:case1@0', tags: (all, args) => openComputersTags(all as OpenComputersPreviews, args) },
   { id: 'draconic', name: 'Draconic Evolution', item: 'DraconicEvolution:infoTablet@0', tags: (all, args) => draconicTags(all as DraconicPreviews, args) },
 ];
 
