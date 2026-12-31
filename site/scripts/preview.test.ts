@@ -98,7 +98,7 @@ test('every book with a route has a link preview, found by its address with or w
     [['lexica'], ['lexica', 'wet', 'a:b.name', '2'], ['lexica', 'wet'], ['thaumonomicon', 'essentia', 'ignis'], ['guide', 'gregtech', 'a.md'], null, null],
   );
   assert.deepEqual(BOOK_PREVIEWS.map((b) => b.id), BOOK_IDS.filter((id) => id !== 'questbook' && id !== 'nei'));
-  assert.deepEqual(BOOK_PREVIEWS.map((b) => siteName(b.id, '2.10')), ['GTNH 2.10 Guide', 'GTNH 2.10 Thaumonomicon', 'GTNH 2.10 Lexica Botania', 'GTNH 2.10 Tinkers\' Construct', 'GTNH 2.10 OpenComputers', 'GTNH 2.10 Draconic Evolution', 'GTNH 2.10 Ender Compendium', 'GTNH 2.10 Witchery']);
+  assert.deepEqual(BOOK_PREVIEWS.map((b) => siteName(b.id, '2.10')), ['GTNH 2.10 Guide', 'GTNH 2.10 Thaumonomicon', 'GTNH 2.10 Lexica Botania', 'GTNH 2.10 Tinkers\' Construct', 'GTNH 2.10 OpenComputers', 'GTNH 2.10 Draconic Evolution', 'GTNH 2.10 Ender Compendium', 'GTNH 2.10 Witchery', 'GTNH 2.10 Genetics']);
 });
 
 test('the guide\'s tags: a page with its picture, a page without, an unknown page, the front page', () => {

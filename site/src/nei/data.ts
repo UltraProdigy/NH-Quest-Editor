@@ -198,6 +198,11 @@ export const nbtFluidOf = { get: (_key: string): string | undefined => undefined
 /** The species of a Forestry individual among the quest stacks, by key. Installed by main.ts. */
 export const nbtSpeciesOf = { get: (_key: string): string | undefined => undefined };
 
+/** The species of a Forestry individual, whichever form of it. */
+export function speciesOf(key: string): string | undefined {
+  const i = itemIndexOf(key);
+  return i === undefined ? undefined : speciesByKey.get(itemKeyAt(i));
+}
 /**
  * Where an item's recipes are indexed: bees, saplings and butterflies by species, as NEI's
  * breeding handlers match them; anything else by registry name and meta.

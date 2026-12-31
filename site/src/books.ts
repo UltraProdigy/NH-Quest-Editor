@@ -20,6 +20,7 @@ export const BOOKS: Record<BookId, { name: string; short: string }> = {
   draconic: { name: 'Draconic Evolution', short: 'Draconic' },
   hee: { name: 'Ender Compendium', short: 'Ender' },
   witchery: { name: 'Witchery', short: 'Witchery' },
+  binnie: { name: 'Genetics', short: 'Genetics' },
 };
 
 /** The Thaumonomicon's own item. */

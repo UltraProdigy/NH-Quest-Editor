@@ -246,6 +246,7 @@ async function start() {
   const openComputersReader = () => import('./opencomputers/screen.ts');
   const heeReader = () => import('./hee/screen.ts');
   const witcheryReader = () => import('./witchery/screen.ts');
+  const binnieReader = () => import('./binnie/screen.ts');
   const draconicReader = () => import('./draconic/screen.ts');
   installBooks({
     questbook: (from) => host.show(new QuestLinesScreen(from)),
@@ -300,6 +301,13 @@ async function start() {
         },
         () => location.assign(addressFor('#/witchery')),
       ),
+    binnie: (from) =>
+      void binnieReader().then(
+        ({ BinnieScreen }) => {
+          if (host.screen === from) host.show(new BinnieScreen(from));
+        },
+        () => location.assign(addressFor('#/binnie')),
+      ),
     draconic: (from) =>
       void draconicReader().then(
         ({ DraconicScreen }) => {
@@ -335,6 +343,7 @@ async function start() {
       if (books.includes('opencomputers') && host.screen === from) await (await openComputersReader()).openItem(from, key);
       if (books.includes('hee') && host.screen === from) await (await heeReader()).openItem(from, key);
       if (books.includes('witchery') && host.screen === from) await (await witcheryReader()).openItem(from, key);
+      if (books.includes('binnie') && host.screen === from) await (await binnieReader()).openItem(from, key);
       if (books.includes('draconic') && host.screen === from) await (await draconicReader()).openItem(from, key);
     })().catch((e) => console.warn('G:', e));
   };
@@ -483,6 +492,9 @@ async function start() {
     witchery: async (args) => shownBooks().includes('witchery') && withReader(witcheryReader, ({ witcheryAt }) => {
       if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(witcheryAt(host.screen, map, args), false);
     }, () => (sorry = 'The Witchery books could not load. Try its tab again in a moment.')),
+    binnie: async (args) => shownBooks().includes('binnie') && withReader(binnieReader, ({ binnieAt }) => {
+      if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(binnieAt(host.screen, map, args), false);
+    }, () => (sorry = 'The databases could not load. Try its tab again in a moment.')),
     draconic: async (args) => shownBooks().includes('draconic') && withReader(draconicReader, ({ draconicAt }) => {
       if (!host.screen || normRoute(host.screen.route()) !== currentRoute()) host.show(draconicAt(host.screen, map, args), false);
     }, () => (sorry = 'The Draconic Evolution tablet could not load. Try its tab again in a moment.')),
