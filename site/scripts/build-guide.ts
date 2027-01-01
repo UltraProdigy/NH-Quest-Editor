@@ -112,6 +112,13 @@ export function eachFileNode(node: unknown, fn: (n: Node) => void) {
   for (const v of Object.values(n)) if (v && typeof v === 'object') eachFileNode(v, fn);
 }
 
+/** Items told apart by their NBT only (Thaumcraft's aspects) get its hash in their key, as in NEI's data (build-recipes.ts). */
+function keyStacks(n: GuideNode) {
+  const ref = n.ref as { item?: string; nbt?: string } | undefined;
+  if (/^Item/.test(n.name ?? '') && ref?.item && !ref.item.includes('#') && ref.nbt && ref.nbt !== '{}') ref.item += `#${sha1(ref.nbt).slice(0, 8)}`;
+  for (const c of n.children ?? []) keyStacks(c);
+}
+
 /** The items and fluids a page says it is about, as it writes them: GuideNH reads them as patterns. */
 function idsOf(frontmatter: unknown): string[] {
   const { item_ids, fluid_ids } = (frontmatter ?? {}) as Node;
@@ -235,6 +242,7 @@ export async function buildGuide(src: string, out: string, edit = false, files?:
     }
     // A copy, so that the templates' own nodes stay as they are.
     if (page.tree?.children) page.tree = structuredClone({ ...page.tree, children: expandPage(page.tree.children, (name) => templates.get(name), { ...drawn, ...page.formulas }, warn) });
+    if (page.tree) keyStacks(page.tree as GuideNode);
     // A set: what a template is given may be in the page more than once.
     const nodes = new Set<Node>();
     eachFileNode(page.tree, (n) => nodes.add(n));

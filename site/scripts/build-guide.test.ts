@@ -41,6 +41,11 @@ function fixture(root: string, big: Buffer, small: Buffer) {
       { type: 'mdxJsxFlowElement', name: 'Latex', latex: { src: '_res/latex/f.png', width: 10, height: 5 }, children: [] },
       { type: 'mdxJsxFlowElement', name: 'ImportStructure', asset: 'assets/s.snbt', children: [] },
       { type: 'mdxJsxFlowElement', name: 'ImportPonder', asset: 'assets/p.json', children: [] },
+      { type: 'mdxJsxFlowElement', name: 'p', children: [
+        { type: 'mdxJsxTextElement', name: 'ItemImage', ref: { item: 'aspectrecipeindex:aspect@1', nbt: '{Aspect:"aer"}' }, children: [] },
+        { type: 'mdxJsxTextElement', name: 'ItemImage', ref: { item: 'x:empty', nbt: '{}' }, children: [] },
+        { type: 'mdxJsxTextElement', name: 'RecipeFor', ref: { item: 'x:y', nbt: '{a:1}' }, children: [] },
+      ] },
     ] }),
     'pages/gregtech/a.md.json': page('gregtech:a.md', { type: 'root', children: [
       { type: 'mdxJsxFlowElement', name: 'img', asset: 'assets/big.png', children: [] },
@@ -96,7 +101,9 @@ test('build: index, chunks, pictures by content, LaTeX kept, scenes and unused f
   assert.equal(index.pages[0].nav, undefined);
   assert.equal(index.chunks.length, 1);
   const chunk = JSON.parse(readFileSync(join(out, index.chunks[index.pages[1].chunk]), 'utf8'));
-  const [img, latex, scene, ponder] = chunk.pages['gregtech:b.md'].tree.children;
+  const [img, latex, scene, ponder, items] = chunk.pages['gregtech:b.md'].tree.children;
+  const aer = createHash('sha1').update('{Aspect:"aer"}').digest('hex').slice(0, 8);
+  assert.deepEqual(items.children.map((n: { ref: { item: string } }) => n.ref.item), [`aspectrecipeindex:aspect@1#${aer}`, 'x:empty', 'x:y']);
   assert.match(img.asset, /^img\/[0-9a-f]{20}\.webp$/);
   assert.deepEqual(img.assetSize, [1500, 300]);
   assert.match(latex.latex.src, /^latex\/[0-9a-f]{20}\.png$/);

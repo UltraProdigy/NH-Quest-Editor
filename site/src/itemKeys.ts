@@ -28,7 +28,9 @@ export function neiKey(key: string): string {
   const low = key.toLowerCase();
   const plain = low.replace(/#.*$/, '');
   const at = plain.includes('@') ? plain : `${plain}@0`;
-  return keys?.get(low) ?? keys?.get(at) ?? keys?.get(plain) ?? keys?.get(plain.replace(/@\d+$/, '')) ?? key;
+  // An item whose meta means nothing (an aspect) may be written with any; NEI has it at 0.
+  const nbt = low.includes('#') ? keys?.get(low.replace(/(@\d+)?#/, '@0#')) : undefined;
+  return keys?.get(low) ?? nbt ?? keys?.get(at) ?? keys?.get(plain) ?? keys?.get(plain.replace(/@\d+$/, '')) ?? key;
 }
 
 export function neiName(key: string): string | undefined {

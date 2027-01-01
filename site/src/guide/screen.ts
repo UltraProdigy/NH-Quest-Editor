@@ -16,6 +16,7 @@ import { drawMultilineTip, hotkeyLines, LINESPACE } from '../nei/draw.ts';
 import { bookmarkHotkeys } from '../nei/itemPanel.ts';
 import { openLookup } from '../nei/recipeScreen.ts';
 import { offerCredits, creditsRow } from '../book/credits.ts';
+import { drawAsNei } from '../book/draw.ts';
 import { Press } from '../book/parts.ts';
 import { canEditBook, describers, kit, locators, openers } from '../edit/mode.ts';
 import { loadEditData, type GuideEdit } from '../edit/editData.ts';
@@ -111,9 +112,12 @@ function arrow(gfx: Gfx, x: number, y: number, dir: 'right' | 'down' | 'left', c
 /** An item with the inventory's light at any size; BetterQuesting's changes with the scale an item is drawn at. */
 function drawItem(gfx: Gfx, key: string, x: number, y: number, size: number) {
   if (!itemsReady) return;
+  const own = neiKey(key);
+  // Told apart by NBT: the quest items' index, asked first, would give the plain item's icon.
+  if (own.includes('#')) return drawAsNei(gfx, own, x, y, size);
   const base = gfx.base;
   gfx.base = (gfx.s * size) / 16;
-  drawItemKey(gfx, neiKey(key), x, y, size);
+  drawItemKey(gfx, own, x, y, size);
   gfx.base = base;
 }
 
