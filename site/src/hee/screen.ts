@@ -78,6 +78,10 @@ export class HeeScreen extends Screen {
   route() {
     return ['#/hee', ...(this.book ? argsOf(this.page) : this.args).map(encodeURIComponent)].join('/');
   }
+  /** What is found stays above the keyboard. */
+  fitsKeyboard() {
+    return isPhone();
+  }
   title() {
     return this.book && this.page ? `${this.book.pages[this.page].name} · ${NAME}` : NAME;
   }

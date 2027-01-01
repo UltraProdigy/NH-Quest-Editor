@@ -259,6 +259,10 @@ export class TinkersScreen extends Screen {
   route() {
     return ['#/tinkers', ...(this.shelf ? argsOf(this.place) : this.args).map(encodeURIComponent)].join('/');
   }
+  /** What is found stays above the keyboard. */
+  fitsKeyboard() {
+    return isPhone();
+  }
   title() {
     return this.place ? `${this.place.book.name.replace(/§./g, '')} · ${NAME}` : NAME;
   }

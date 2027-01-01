@@ -133,6 +133,10 @@ export class WitcheryScreen extends Screen {
   route() {
     return ['#/witchery', ...(this.shelf ? argsOf(this.at) : this.args).map(encodeURIComponent)].join('/');
   }
+  /** What is found stays above the keyboard. */
+  fitsKeyboard() {
+    return isPhone();
+  }
   title() {
     const { book, page } = this.at;
     return page ? `${nameOf(page)} · ${NAME}` : book ? `${book.name} · ${NAME}` : NAME;

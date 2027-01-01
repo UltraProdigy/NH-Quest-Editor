@@ -173,6 +173,10 @@ export class LexicaScreen extends Screen {
   route() {
     return ['#/lexica', ...(this.book ? argsOf(this.book, this.place) : this.args).map(encodeURIComponent)].join('/');
   }
+  /** What is found stays above the keyboard. */
+  fitsKeyboard() {
+    return isPhone();
+  }
   title() {
     const { cat, entry } = this.place;
     return entry?.plain ?? (this.book && cat !== null ? `${this.book.categories[cat].name} · ${NAME}` : NAME);

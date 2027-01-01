@@ -107,6 +107,10 @@ export class DraconicScreen extends Screen {
   route() {
     return ['#/draconic', ...(this.book ? argsOf(this.entry) : this.args).map(encodeURIComponent)].join('/');
   }
+  /** What is found stays above the keyboard. */
+  fitsKeyboard() {
+    return isPhone();
+  }
   title() {
     return this.entry ? `${this.entry.plain} · ${NAME}` : NAME;
   }

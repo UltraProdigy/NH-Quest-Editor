@@ -286,6 +286,10 @@ export class ThaumScreen extends Screen {
     const args = this.book ? argsOf(this.book, { tab: this.tab, entry: this.entry?.pages ? null : this.entry, page: 0 }) : this.args;
     return ['#/thaumonomicon', ...args.map(encodeURIComponent)].join('/');
   }
+  /** What is found stays above the keyboard. */
+  fitsKeyboard() {
+    return isPhone();
+  }
   title() {
     if (this.entry && !this.entry.pages) return this.entry.plain;
     return this.book ? `${this.book.tabs[this.tab].name} · Thaumonomicon` : 'Thaumonomicon';

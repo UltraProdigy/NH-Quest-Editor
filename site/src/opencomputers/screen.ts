@@ -108,6 +108,10 @@ export class OpenComputersScreen extends Screen {
   route() {
     return ['#/opencomputers', ...(this.book ? argsOf(this.page) : this.args).map(encodeURIComponent)].join('/');
   }
+  /** What is found stays above the keyboard. */
+  fitsKeyboard() {
+    return isPhone();
+  }
   title() {
     return this.book && this.page !== HOME ? `${this.book.pages[this.page].title} · ${NAME}` : NAME;
   }

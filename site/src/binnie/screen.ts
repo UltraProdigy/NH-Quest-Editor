@@ -106,6 +106,10 @@ export class BinnieScreen extends Screen {
   route() {
     return ['#/binnie', ...(this.all ? argsOf(this.at) : this.args).map(encodeURIComponent)].join('/');
   }
+  /** What is found stays above the keyboard. */
+  fitsKeyboard() {
+    return isPhone();
+  }
   title() {
     const { base, page } = this.at;
     return page ? `${nameOf(page)} · ${NAME}` : base ? `${base.name} · ${NAME}` : NAME;

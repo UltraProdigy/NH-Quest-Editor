@@ -75,18 +75,20 @@ export class SearchScreen extends Screen {
   }
 
   build() {
-    const phone = isPhone(), fh = phone ? 26 : 16, bh = phone ? 24 : 16, bw = phone ? 160 : 200, top = 16 + fh;
+    const phone = isPhone(), fh = phone ? 26 : 16, bh = phone ? 24 : 16, bw = phone ? 160 : 200;
+    // Above a keyboard on a phone's side there is room for the results only; the touch bar goes back.
+    const short = phone && this.height < 170, head = short ? 0 : 16, top = head + fh, foot = short ? 0 : bh + 8;
     const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
     const inner = bg.add(new CanvasEmpty(new Transform(Align.FULL_BOX, [8, 8, 8, 8])));
-    inner.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -bw / 2, -bh, bw, bh), { text: tr('gui.back'), onClick: () => this.host.back() }));
-    inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 0, 0, -16]), tr('betterquesting.gui.search')).setAlignment(1).setColor(col('text_main')));
+    if (!short) inner.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -bw / 2, -bh, bw, bh), { text: tr('gui.back'), onClick: () => this.host.back() }));
+    if (!short) inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 0, 0, -16]), tr('betterquesting.gui.search')).setAlignment(1).setColor(col('text_main')));
 
-    const field = inner.add(new PanelTextField(new Transform(Align.TOP_EDGE, [0, 16, phone ? 0 : 8, -top]), prevSearch));
+    const field = inner.add(new PanelTextField(new Transform(Align.TOP_EDGE, [0, head, phone ? 0 : 8, -top]), prevSearch));
     if (phone) field.forTouch(1);
     field.watermark = 'Search...';
     field.lockFocus = true;
-    this.results = inner.add(new CanvasScrolling(new Transform(Align.FULL_BOX, [0, top, 8, bh + 8])));
-    const bar = inner.add(new PanelVScrollBar(new Transform(Align.RIGHT_EDGE, [-8, top, 0, bh + 8])));
+    this.results = inner.add(new CanvasScrolling(new Transform(Align.FULL_BOX, [0, top, 8, foot])));
+    const bar = inner.add(new PanelVScrollBar(new Transform(Align.RIGHT_EDGE, [-8, top, 0, foot])));
     this.results.scrollY = bar;
     field.onChange = (s) => {
       prevSearch = s;
