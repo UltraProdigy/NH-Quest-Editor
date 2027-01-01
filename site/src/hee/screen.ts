@@ -153,8 +153,9 @@ export class HeeScreen extends Screen {
   }
 
   private buildList(book: Book, r: Rect, phone: boolean) {
-    const fh = phone ? 22 : 16, searching = this.field.text.trim() !== '';
+    const fh = phone ? 30 : 16, searching = this.field.text.trim() !== '';
     this.field.transform = new Rect(r.rx, r.ry, r.rw, fh);
+    if (phone) this.field.forTouch(1.5);
     this.root.add(this.field);
     const at = new Rect(r.rx, r.ry + fh + 4, r.rw, r.rh - fh - 4), found = searching ? searchBook(book, this.field.text) : [];
     this.found = found.map((f) => f.id);

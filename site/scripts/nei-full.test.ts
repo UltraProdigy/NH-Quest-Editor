@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fullLayout, loadFull, neiFull, saveFull, toggleNeiFull } from '../src/nei/fullscreen.ts';
+import { fullLayout, phoneFullLayout, loadFull, neiFull, saveFull, toggleNeiFull } from '../src/nei/fullscreen.ts';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -72,3 +72,20 @@ test('the search is centred once the screen is wide enough', () => {
   assert.equal(Math.trunc(l.panel.w / 18), 47);
   assert.equal(Math.trunc((l.panel.h - 18) / 18), 23);
 });
+
+const PHONES: [string, number, number][] = [
+  ['SE', 250, 340], ['14', 260, 407], ['15 Pro Max', 286, 458], ['SE on its side', 409, 220], ['15 on its side', 440, 205], ['above a keyboard', 260, 190],
+];
+for (const [name, W, H] of PHONES) {
+  test(`phone layout, ${name}: everything on screen, nothing over anything else, room for a finger`, () => {
+    const l = phoneFullLayout(W, H), p = l.pages!;
+    const all = [l.panel, l.options, l.toggle, l.search, p.prev, p.next, p.groups];
+    all.forEach((a, i) => {
+      assert.ok(a.x >= 0 && a.y >= 0 && a.x + a.w <= W && a.y + a.h <= H, `${i} on screen`);
+      assert.ok(a.w >= 26 && a.h >= 26, `${i} big enough`);
+      all.slice(i + 1).forEach((b, j) => assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${i} and ${i + 1 + j} apart`));
+    });
+    assert.ok(l.search.w >= 100);
+    assert.ok(p.label[0] > p.prev.x + p.prev.w && p.label[0] < p.groups.x);
+  });
+}

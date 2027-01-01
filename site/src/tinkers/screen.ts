@@ -348,8 +348,9 @@ export class TinkersScreen extends Screen {
   }
 
   private buildShelf(all: Shelf, phone: boolean) {
-    const w = Math.min(this.width - (phone ? 8 : 24), 380), x = Math.floor((this.width - w) / 2), y = phone ? 4 : 12, fh = phone ? 22 : 16;
+    const w = Math.min(this.width - (phone ? 8 : 24), 380), x = Math.floor((this.width - w) / 2), y = phone ? 4 : 12, fh = phone ? 30 : 16;
     this.field.transform = new Rect(x, y, w, fh);
+    if (phone) this.field.forTouch(1.5);
     this.root.add(this.field);
     const searching = this.field.text.trim() !== '', at = { x, y: y + fh + 6, w, h: this.height - y - fh - 10 };
     this.found = searching ? searchShelf(all, this.field.text, itemsReady ? neiName : () => undefined) : [];

@@ -13,6 +13,7 @@ import { drawMultilineTip } from './draw.ts';
 import { itemKeyAt } from './data.ts';
 import { neiFull, toggleNeiFull } from './fullscreen.ts';
 import { word } from '../lib/gameWords.ts';
+import { phoneGui } from '../phoneMenu.ts';
 
 const X_SIZE = 176, Y_SIZE = 166;
 
@@ -29,6 +30,8 @@ export class NeiInventoryScreen extends Screen {
     () => {
       toggleNeiFull();
       this.build();
+      // The two have scales of their own on phones.
+      this.host.refresh();
       invalidate();
     },
   );
@@ -38,6 +41,14 @@ export class NeiInventoryScreen extends Screen {
   }
   title() {
     return 'Items';
+  }
+
+  ownScale(_W: number, _H: number, dpr: number) {
+    return neiFull() ? phoneGui(dpr) : null;
+  }
+  /** NEI's options button, where the site's settings are opened from. */
+  optionsButton() {
+    return this.overlay.options();
   }
 
   build() {

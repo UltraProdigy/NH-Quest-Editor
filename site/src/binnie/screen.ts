@@ -190,8 +190,9 @@ export class BinnieScreen extends Screen {
   }
 
   private buildList(all: Binnie, r: Rect, phone: boolean) {
-    const fh = phone ? 22 : 16, searching = this.field.text.trim() !== '', { base } = this.at;
+    const fh = phone ? 30 : 16, searching = this.field.text.trim() !== '', { base } = this.at;
     this.field.transform = new Rect(r.rx, r.ry, r.rw, fh);
+    if (phone) this.field.forTouch(1.5);
     this.root.add(this.field);
     const at = new Rect(r.rx, r.ry + fh + 4, r.rw, r.rh - fh - 4), found = searching ? searchBinnie(all, this.field.text, base?.id) : [];
     this.found = found;

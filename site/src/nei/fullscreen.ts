@@ -52,6 +52,31 @@ export interface FullLayout {
   quantity: Rect;
   /** The mode button on top (in the subsets button's place). */
   top: Rect;
+  /** On phones, the page buttons, beside the others and not over the items. */
+  pages?: { prev: Rect; next: Rect; groups: Rect; label: [number, number] };
+}
+
+const NOWHERE: Rect = { x: -1, y: -1, w: 0, h: 0 };
+
+/**
+ * The same for a phone: the search across the top, out of the keyboard's way, and the buttons in reach at
+ * the bottom; on its side, all in one row at the bottom. The quantity, for bookmarks, is away.
+ */
+export function phoneFullLayout(W: number, H: number): FullLayout {
+  const h = 26, y = H - h - MARGIN, arrow = 38;
+  const options = { x: MARGIN, y, w: h, h }, toggle = { x: MARGIN * 2 + h, y, w: h, h };
+  const next = { x: W - MARGIN - arrow, y, w: arrow, h }, groups = { x: next.x - MARGIN - h, y, w: h, h };
+  // By the width alone: a keyboard leaves an upright screen wider than tall.
+  const wide = W >= 340, label = 46;
+  const prev = { x: wide ? groups.x - label - arrow : toggle.x + toggle.w + MARGIN, y, w: arrow, h };
+  const left = toggle.x + toggle.w + MARGIN;
+  const search = wide ? { x: left, y, w: prev.x - MARGIN - left, h } : { x: MARGIN, y: MARGIN, w: W - MARGIN * 2, h };
+  const py = wide ? MARGIN : search.y + h + MARGIN;
+  return {
+    panel: { x: PADDING, y: py, w: W - PADDING * 2, h: y - MARGIN - py },
+    options, toggle, search, quantity: NOWHERE, top: NOWHERE,
+    pages: { prev, next, groups, label: [Math.trunc((prev.x + arrow + groups.x) / 2), y + 9] },
+  };
 }
 
 /**

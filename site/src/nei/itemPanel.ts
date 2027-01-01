@@ -22,7 +22,9 @@ import { Btn, type Rect, inside, neiButton, hotkeyLines, LINESPACE } from './dra
 import { word } from '../lib/gameWords.ts';
 import type { RecipeMode } from './recipeScreen.ts';
 import { BookmarkPanel, bookmarksHidden, toggleBookmarks, toggleItem } from './bookmarks.ts';
-import { fullLayout, type FullLayout } from './fullscreen.ts';
+import { fullLayout, phoneFullLayout, type FullLayout } from './fullscreen.ts';
+import { isPhone } from '../phoneMenu.ts';
+import { drawCross } from '../gui/textfield.ts';
 
 /** Open an item's recipes or usages; `rid` focuses a recipe saved with a bookmark. */
 export type PanelOpen = (key: string, mode: RecipeMode, rid?: string) => void;
@@ -380,7 +382,7 @@ export class ItemPanelOverlay {
     this.W = W;
     this.H = H;
     this.gui = gui;
-    this.full = full ? fullLayout(W, H) : null;
+    this.full = full ? (isPhone() ? phoneFullLayout : fullLayout)(W, H) : null;
     this.blocked = full ? [] : [gui, ...blocked];
     this.bookmarkPanel.off = full;
     // ItemPanel.calculateBounds (no extra padding configured).
@@ -392,7 +394,7 @@ export class ItemPanelOverlay {
     this.panel = this.full ? this.full.panel : { x: W - width - PADDING, y: PADDING, w: width, h: height };
     // Header: page buttons (16 high) and 2 px; footer: the quantity widget and 2 px, and above it
     // the history panel once something was looked up (ItemPanel.resizeFooter).
-    const header = 16 + 2;
+    const header = this.full?.pages ? 0 : 16 + 2;
     const qh = this.full ? 0 : BUTTON_SIZE;
     let footer = this.full ? 0 : BUTTON_SIZE + PADDING;
     this.laidOutHistory = state.history.length;
@@ -431,6 +433,7 @@ export class ItemPanelOverlay {
   }
 
   private pageButtons(): { prev: Rect; next: Rect; groups: Rect; label: [number, number] } {
+    if (this.full?.pages) return this.full.pages;
     const p = this.panel;
     const prev = { x: p.x, y: p.y, w: 16, h: 16 };
     const next = { x: p.x + p.w - 16, y: p.y, w: 16, h: 16 };
@@ -451,14 +454,17 @@ export class ItemPanelOverlay {
     const more = { x: p.x + p.w - BUTTON_SIZE, y, w: BUTTON_SIZE, h: BUTTON_SIZE };
     return { less, more, field: { x: less.x + less.w + 1, y, w: more.x - less.x - less.w - 2, h: BUTTON_SIZE } };
   }
-  private options(): Rect {
+  options(): Rect {
+    if (this.full) return this.full.options;
     return { x: MARGIN, y: this.H - BUTTON_SIZE - MARGIN, w: BUTTON_SIZE, h: BUTTON_SIZE };
   }
   private bookmarks(): Rect {
+    if (this.full) return this.full.toggle;
     return { x: MARGIN + BUTTON_SIZE + MARGIN, y: this.H - BUTTON_SIZE - MARGIN, w: BUTTON_SIZE, h: BUTTON_SIZE };
   }
   /** The mode button on top, in the subsets dropdown's place (shown when the GUI leaves more than 20 px above it). */
   private subsets(): Rect | null {
+    if (this.full?.pages) return null;
     if (this.full) return this.full.top;
     if (this.gui.y <= 20) return null;
     return { x: Math.trunc((this.W - 150) / 2), y: MARGIN, w: 150, h: 16 };
@@ -605,16 +611,26 @@ export class ItemPanelOverlay {
     }
 
     // Quantity widget.
-    const q = this.quantityArea();
-    neiButton(gfx, q.less, inside(q.less, mx, my) ? Btn.HOVER : Btn.NORMAL, '-');
-    neiButton(gfx, q.more, inside(q.more, mx, my) ? Btn.HOVER : Btn.NORMAL, '+');
-    textBox(gfx, q.field, state.quantity > 0 ? String(state.quantity) : '', word('nei.itempanel.quantity.default'), 0xff909090, false, 0, 0);
+    if (!this.full?.pages) this.drawQuantity(gfx, mx, my);
 
     // Search field.
     const sa = this.searchArea();
     const empty = !!list && s.items.length === 0;
     const color = empty ? (state.focused ? 0xffcc3300 : 0xff993300) : state.focused ? 0xffe0e0e0 : 0xff909090;
     textBox(gfx, sa, state.search, word('nei.inventory.search.placeholder'), color, state.focused, state.cursor, state.selEnd, true);
+    if (this.clears()) drawCross(gfx, sa.x + sa.w - sa.h / 2, sa.y + sa.h / 2, 0xffa0a0a0);
+  }
+
+  /** On phones, a cross at the field's end empties it. */
+  private clears() {
+    return !!this.full?.pages && !!state.search;
+  }
+
+  private drawQuantity(gfx: Gfx, mx: number, my: number) {
+    const q = this.quantityArea();
+    neiButton(gfx, q.less, inside(q.less, mx, my) ? Btn.HOVER : Btn.NORMAL, '-');
+    neiButton(gfx, q.more, inside(q.more, mx, my) ? Btn.HOVER : Btn.NORMAL, '+');
+    textBox(gfx, q.field, state.quantity > 0 ? String(state.quantity) : '', word('nei.itempanel.quantity.default'), 0xff909090, false, 0, 0);
   }
 
   /** What the mode button switches to. */
@@ -639,7 +655,8 @@ export class ItemPanelOverlay {
     return (
       inside(this.panel, mx, my) || inside(this.searchArea(), mx, my) || inside(this.options(), mx, my) ||
       inside(this.bookmarks(), mx, my) || (!!this.subsets() && inside(this.subsets()!, mx, my)) ||
-      this.bookmarkPanel.contains(mx, my) || (!!this.full && inside(this.full.quantity, mx, my))
+      this.bookmarkPanel.contains(mx, my) || (!!this.full && inside(this.full.quantity, mx, my)) ||
+      (!!this.full?.pages && my >= this.full.pages.prev.y)
     );
   }
 
@@ -649,7 +666,7 @@ export class ItemPanelOverlay {
     if (!inside(sa, mx, my)) this.setFocus(false);
     if (inside(sa, mx, my)) {
       this.setFocus(true);
-      if (b === 1) this.setSearch('');
+      if (b === 1 || (this.clears() && mx >= sa.x + sa.w - sa.h)) this.setSearch('');
       else state.cursor = state.selEnd = cursorAt(state.search, mx - (sa.x + 2 + 4));
       syncKeyboard();
       return true;

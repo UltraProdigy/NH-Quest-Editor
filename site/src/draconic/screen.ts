@@ -171,12 +171,13 @@ export class DraconicScreen extends Screen {
   }
 
   private buildIndex(book: Book, at: Box, phone: boolean) {
-    const strip = phone ? 24 : 18, y = at.y + Math.floor((strip - 16) / 2), w = at.w;
+    const strip = phone ? 36 : 18, fh = phone ? 30 : 16, y = at.y + Math.floor((strip - fh) / 2), w = at.w;
     this.root.add(new Paint(new Rect(at.x, at.y, at.w, strip), (gfx) => {
-      gfx.fill(at.x, y, w, 16, 0xff2c2c2c);
-      gfx.fill(at.x + 1, y + 1, w - 2, 14, this.field.focused ? 0xffd0d0d0 : 0xffb4b4b4);
+      gfx.fill(at.x, y, w, fh, 0xff2c2c2c);
+      gfx.fill(at.x + 1, y + 1, w - 2, fh - 2, this.field.focused ? 0xffd0d0d0 : 0xffb4b4b4);
     }));
-    this.field.transform = new Rect(at.x + 2, y, w - 4, 16);
+    this.field.transform = new Rect(at.x + 2, y, w - 4, fh);
+    if (phone) this.field.forTouch(1.5);
     this.root.add(this.field);
     this.found = this.searching ? searchBook(book, this.field.text, itemsReady ? neiName : () => undefined) : [];
     const rows: Found[] = this.searching ? this.found : book.entries.map((entry) => ({ entry }));

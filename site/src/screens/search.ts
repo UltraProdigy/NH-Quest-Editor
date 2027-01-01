@@ -12,6 +12,7 @@ import { quest as getQuest, line as getLine, shownLines } from '../store.ts';
 import type { ItemRef } from '../lib/model.ts';
 import { PanelButtonQuest } from './questCanvas.ts';
 import { QuestScreen } from './quest.ts';
+import { isPhone, phoneGui } from '../phoneMenu.ts';
 
 let prevSearch = '';
 
@@ -65,17 +66,27 @@ export class SearchScreen extends Screen {
     if (query !== undefined) prevSearch = query;
   }
 
+  ownScale(W: number, H: number, dpr: number) {
+    return W < H ? phoneGui(dpr) : null;
+  }
+  /** The results stay above the keyboard. */
+  fitsKeyboard() {
+    return isPhone();
+  }
+
   build() {
+    const phone = isPhone(), fh = phone ? 26 : 16, bh = phone ? 24 : 16, bw = phone ? 160 : 200, top = 16 + fh;
     const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
     const inner = bg.add(new CanvasEmpty(new Transform(Align.FULL_BOX, [8, 8, 8, 8])));
-    inner.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -100, -16, 200, 16), { text: tr('gui.back'), onClick: () => this.host.back() }));
+    inner.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -bw / 2, -bh, bw, bh), { text: tr('gui.back'), onClick: () => this.host.back() }));
     inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 0, 0, -16]), tr('betterquesting.gui.search')).setAlignment(1).setColor(col('text_main')));
 
-    const field = inner.add(new PanelTextField(new Transform(Align.TOP_EDGE, [0, 16, 8, -32]), prevSearch));
+    const field = inner.add(new PanelTextField(new Transform(Align.TOP_EDGE, [0, 16, phone ? 0 : 8, -top]), prevSearch));
+    if (phone) field.forTouch(1);
     field.watermark = 'Search...';
     field.lockFocus = true;
-    this.results = inner.add(new CanvasScrolling(new Transform(Align.FULL_BOX, [0, 32, 8, 24])));
-    const bar = inner.add(new PanelVScrollBar(new Transform(Align.RIGHT_EDGE, [-8, 32, 0, 24])));
+    this.results = inner.add(new CanvasScrolling(new Transform(Align.FULL_BOX, [0, top, 8, bh + 8])));
+    const bar = inner.add(new PanelVScrollBar(new Transform(Align.RIGHT_EDGE, [-8, top, 0, bh + 8])));
     this.results.scrollY = bar;
     field.onChange = (s) => {
       prevSearch = s;

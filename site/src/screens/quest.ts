@@ -21,6 +21,7 @@ import { QuestEditorScreen } from './editor/questEditor.ts';
 import { PanelFill } from './questCanvas.ts';
 import { reviewHooks, STATUS_COLOR, type QuestArea } from '../review/hooks.ts';
 import { addSideSwitch } from './sideSwitch.ts';
+import { isPhone, phoneGui } from '../phoneMenu.ts';
 import { questGuide } from '../books.ts';
 
 const mono = (s: string) => (forceMonochrome ? stripFormatting(s) : s);
@@ -62,6 +63,10 @@ export class QuestScreen extends Screen {
     return `#/quest/${shortId(this.questId)}`;
   }
 
+  ownScale(W: number, H: number, dpr: number) {
+    return W < H ? phoneGui(dpr, 1.25) : null;
+  }
+
   private pos() {
     let p = scrolls.get(this.questId);
     if (!p) scrolls.set(this.questId, (p = { task: 0, reward: 0, desc: 0 }));
@@ -77,7 +82,10 @@ export class QuestScreen extends Screen {
       return;
     }
     const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
-    bg.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 16, 0, -32]), mono(q.name)).setAlignment(1).setColor(col('text_header')));
+    // Upright on a phone, bigger buttons go over the name.
+    const phone = isPhone(), tall = phone && this.width < this.height, B = tall ? 28 : phone ? 22 : 16, down = tall ? 30 : 0;
+    const btnY = phone && !tall ? 8 : 10, low = tall ? 24 : phone ? 20 : 16;
+    bg.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [tall ? 12 : 0, 16 + down, tall ? 12 : 0, -32 - down * (tall ? 1.3 : 1)]), mono(q.name)).setAlignment(1).setColor(col('text_header')));
     const review = reviewHooks.active();
     let noLineAt = -16;
     const mark = (area: QuestArea, index?: number) => (review ? reviewHooks.areaMark(q.id, area, index) : null);
@@ -88,7 +96,7 @@ export class QuestScreen extends Screen {
       const nameMark = mark('name');
       if (nameMark !== null) {
         const w = stringWidth(q.name);
-        bg.add(new PanelFill(Transform.at(Align.TOP_CENTER, -Math.ceil(w / 2), 26, w, 2), nameMark));
+        bg.add(new PanelFill(Transform.at(Align.TOP_CENTER, -Math.ceil(w / 2), 26 + down, w, 2), nameMark));
       }
       const changes = reviewHooks.questTooltip(q.id, undefined, true);
       if (changes.length) {
@@ -109,15 +117,15 @@ export class QuestScreen extends Screen {
     if (!isInAnyLine(q.id)) {
       // Beside the name when there is room, else under it.
       const beside = stringWidth(q.name) / 2 + 108 - noLineAt <= this.width / 2;
-      bg.add(new PanelTextBox(beside ? Transform.at(Align.TOP_RIGHT, noLineAt - 100, 14, 100, 10) : new Transform(Align.TOP_EDGE, [0, 25, 0, -33]), '§oNo quest line')
+      bg.add(new PanelTextBox(beside ? Transform.at(Align.TOP_RIGHT, noLineAt - 100, 14, 100, 10) : new Transform(Align.TOP_EDGE, [0, 25 + down, 0, -33 - down]), '§oNo quest line')
         .setAlignment(beside ? 2 : 1).setColor(col('text_main')));
     }
 
     // The site acts like an editor's view: Back plus a (read-only) properties button, or in edit
     // mode BetterQuesting's Edit button.
-    bg.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -100, -16, 100, 16), { text: tr('gui.back'), onClick: () => this.host.back() }));
+    bg.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -100, -low, 100, low), { text: tr('gui.back'), onClick: () => this.host.back() }));
     bg.add(
-      new PanelButton(Transform.at(Align.BOTTOM_CENTER, 0, -16, 100, 16), canEdit()
+      new PanelButton(Transform.at(Align.BOTTOM_CENTER, 0, -low, 100, low), canEdit()
         ? { text: tr('betterquesting.btn.edit'), onClick: () => this.host.show(new QuestEditorScreen(this, this.questId)) }
         : { text: 'Properties', onClick: () => this.host.show(new PropertiesScreen(this, this.questId)) }),
     );
@@ -125,37 +133,37 @@ export class QuestScreen extends Screen {
     if (propMark !== null) bg.add(new PanelFill(Transform.at(Align.BOTTOM_CENTER, 2, -19, 96, 2), propMark));
 
     bg.add(
-      new PanelButton(Transform.at(Align.TOP_LEFT, 16, 10, 16, 16), {
+      new PanelButton(Transform.at(Align.TOP_LEFT, 16, btnY, B, B), {
         icon: icon('copy'),
         tooltip: [tr('betterquesting.btn.copy_description')],
         onClick: () => navigator.clipboard?.writeText(plainText(q.desc, (id) => getQuest(id)?.name ?? null)),
       }),
     );
-    let btnOffset = 34;
+    let btnOffset = 18 + B;
     const deps = this.dependencies();
     const preMark = mark('pre');
     if (deps.length || preMark !== null) {
       const b: PanelButton = bg.add(
-        new PanelButton(Transform.at(Align.TOP_LEFT, btnOffset, 10, 16, 16), {
+        new PanelButton(Transform.at(Align.TOP_LEFT, btnOffset, btnY, B, B), {
           icon: icon('left'),
           tooltip: [tr('betterquesting.btn.view_dependencies')],
           onClick: () => this.depPopup(b.transform, deps),
           active: deps.length > 0,
         }),
       );
-      if (preMark !== null) bg.add(new PanelFill(Transform.at(Align.TOP_LEFT, btnOffset + 2, 27, 12, 2), preMark));
-      btnOffset += 18;
+      if (preMark !== null) bg.add(new PanelFill(Transform.at(Align.TOP_LEFT, btnOffset + 2, btnY + 1 + B, B - 4, 2), preMark));
+      btnOffset += B + 2;
     }
     const dependants = this.dependants();
     if (dependants.length) {
       const b: PanelButton = bg.add(
-        new PanelButton(Transform.at(Align.TOP_LEFT, btnOffset, 10, 16, 16), {
+        new PanelButton(Transform.at(Align.TOP_LEFT, btnOffset, btnY, B, B), {
           icon: icon('right'),
           tooltip: [tr('betterquesting.btn.view_dependants')],
           onClick: () => this.depPopup(b.transform, dependants),
         }),
       );
-      btnOffset += 18;
+      btnOffset += B + 2;
     }
     for (const [pages, book, says] of [
       [questGuide.pages(q.id), 'minecraft:book', 'Read about it in the guide'],
@@ -164,7 +172,7 @@ export class QuestScreen extends Screen {
     ] as const) {
       if (!pages.length) continue;
       const b: PanelButton = bg.add(
-        new PanelButton(Transform.at(Align.TOP_LEFT, btnOffset, 10, 16, 16), {
+        new PanelButton(Transform.at(Align.TOP_LEFT, btnOffset, btnY, B, B), {
           icon: itemTexture({ id: book, dmg: 0, n: 1 }),
           iconPadding: 1,
           tooltip: [says, ...pages.map((p) => `§7${p.title}`)],
@@ -173,12 +181,12 @@ export class QuestScreen extends Screen {
             : pages[0].open(this)),
         }),
       );
-      btnOffset += 18;
+      btnOffset += B + 2;
     }
     // Review mode: the description with its changes marked, or as it is.
     if (review && reviewHooks.descDiff(q.id) !== null) {
       bg.add(
-        new PanelButton(Transform.at(Align.TOP_LEFT, btnOffset, 10, 16, 16), {
+        new PanelButton(Transform.at(Align.TOP_LEFT, btnOffset, btnY, B, B), {
           icon: icon('desc'),
           iconColor: staticColor(STATUS_COLOR.changed),
           tooltip: [showDescDiff ? 'Showing the description\'s changes' : 'Showing the description as it is', '§7Click to switch'],
@@ -190,7 +198,7 @@ export class QuestScreen extends Screen {
       );
     }
 
-    const cvInner = bg.add(new CanvasEmpty(new Transform(Align.FULL_BOX, [16, 32, 16, 24])));
+    const cvInner = bg.add(new CanvasEmpty(new Transform(Align.FULL_BOX, [16, 32 + down, 16, tall ? 30 : 24])));
 
     // A screen taller than wide (a phone held upright) has no room for two columns: the
     // description and rewards go above, the tasks below, each the full width.

@@ -33,6 +33,7 @@ import { pathFor } from '../address.ts';
 import { CompareScreen, compareUi } from './compare.ts';
 import { compareStart } from '../tabs.ts';
 import { addSideSwitch } from './sideSwitch.ts';
+import { isPhone, phoneGui } from '../phoneMenu.ts';
 
 const GRAY = staticColor(0xff444444);
 const WHITE = staticColor(0xffffffff);
@@ -89,7 +90,19 @@ export class QuestLinesScreen extends Screen {
     return this.selectedLine ? `#/line/${shortId(this.selectedLine.id)}` : '#/';
   }
 
+  ownScale(W: number, H: number, dpr: number) {
+    return W < H ? phoneGui(dpr) : null;
+  }
+
+  /** How tall a button of the side bar is: on phones, as tall as they all fit. */
+  private sideHeight() {
+    const edits = (canEdit() ? 1 : 0) + (editing.on ? 1 : 0);
+    const n = 6 + (reviewHooks.active() ? 1 : 0) + 2 + (canChange() ? 1 : 0) + (version.list.length > 1 ? 1 : 0) + edits;
+    return isPhone() ? Math.max(16, Math.min(26, Math.floor((this.height - 40) / n))) : 16;
+  }
+
   build() {
+    const B = this.sideHeight();
     // The questbook may have changed (edit mode): use the line as it is now.
     if (this.selectedLine) this.selectedLine = getLine(this.selectedLine.id) ?? null;
     // Keep the map position across rebuilds (window resizes).
@@ -106,14 +119,14 @@ export class QuestLinesScreen extends Screen {
 
     // Bottom-left: site settings (where the editor's buttons would be) and search.
     bg.add(
-      new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -24, 32, 16), {
+      new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -8 - B, 32, B), {
         icon: icon('gear'),
         tooltip: ['Site settings'],
         onClick: () => this.host.show(new SettingsScreen(this)),
       }),
     );
     bg.add(
-      new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -40, 32, 16), {
+      new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -8 - B * 2, 32, B), {
         icon: icon('zoom'),
         tooltip: [tr('betterquesting.gui.search')],
         onClick: () => this.host.show(new SearchScreen(this)),
@@ -121,7 +134,7 @@ export class QuestLinesScreen extends Screen {
     );
     // Reviewing a modpack pull request.
     if (canChange()) bg.add(
-      new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -56, 32, 16), {
+      new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -8 - B * 3, 32, B), {
         icon: icon('notice'),
         iconColor: reviewHooks.active() ? pulseColor(staticColor(0xff2f7cf6), WHITE, 2, 0) : null,
         tooltip: reviewHooks.active()
@@ -134,7 +147,7 @@ export class QuestLinesScreen extends Screen {
     // its place in edit mode, so there it shares a row with the edits.
     const compares = version.list.length > 1, shared = compares && canEdit();
     if (compares) bg.add(
-      new PanelButton(shared ? Transform.at(Align.BOTTOM_LEFT, 24, -88, 16, 16) : Transform.at(Align.BOTTOM_LEFT, 8, canChange() ? -72 : -56, 32, 16), {
+      new PanelButton(shared ? Transform.at(Align.BOTTOM_LEFT, 24, -8 - B * 5, 16, B) : Transform.at(Align.BOTTOM_LEFT, 8, -8 - B * (canChange() ? 4 : 3), 32, B), {
         icon: icon('books'),
         iconColor: version.vs && reviewHooks.active() ? pulseColor(staticColor(0xff2f7cf6), WHITE, 2, 0) : null,
         tooltip: version.vs && reviewHooks.active()
@@ -151,14 +164,14 @@ export class QuestLinesScreen extends Screen {
     if (editing.on) {
       if (canEdit()) {
         bg.add(
-          new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -72, 16, 16), {
+          new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -8 - B * 4, 16, B), {
             icon: icon('gear'),
             tooltip: [tr('betterquesting.btn.edit')],
             onClick: () => this.host.show(new QuestLinesEditorScreen(this, isUnlisted(this.selectedLine?.id) ? undefined : this.selectedLine?.id)),
           }),
         );
         bg.add(
-          new PanelButton(Transform.at(Align.BOTTOM_LEFT, 24, -72, 16, 16), {
+          new PanelButton(Transform.at(Align.BOTTOM_LEFT, 24, -8 - B * 4, 16, B), {
             icon: icon('sort'),
             tooltip: isUnlisted(this.selectedLine?.id) ? [tr('betterquesting.btn.designer'), '§7Not for quests in no line: add them to one in the quest line editor'] : [tr('betterquesting.btn.designer')],
             active: !isUnlisted(this.selectedLine?.id),
@@ -167,7 +180,7 @@ export class QuestLinesScreen extends Screen {
         );
       }
       bg.add(
-        new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -88, shared ? 16 : 32, 16), {
+        new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -8 - B * 5, shared ? 16 : 32, B), {
           icon: icon('paint'),
           tooltip: ['Edits', '§7Undo, redo and download your changes'],
           onClick: () => this.host.show(new EditsScreen(this)),
@@ -269,8 +282,8 @@ export class QuestLinesScreen extends Screen {
     // Left side bar.
     let yOff = 24;
     const side = (o: ConstructorParameters<typeof PanelButton>[1]) => {
-      const b = bg.add(new PanelButton(Transform.at(Align.TOP_LEFT, 8, yOff, 32, 16, -2), o));
-      yOff += 16;
+      const b = bg.add(new PanelButton(Transform.at(Align.TOP_LEFT, 8, yOff, 32, B, -2), o));
+      yOff += B;
       return b;
     };
     const btnTray = side({
@@ -417,10 +430,11 @@ export class QuestLinesScreen extends Screen {
     // (cvLines has 8+16 padding).
     const listW = this.cvChapterTray.openWidth - 24;
     const panels: Panel[] = [];
+    const h = isPhone() ? 26 : 16;
     let row = 0;
     for (const l of this.visibleLines()) {
-      if (l.icon) panels.push(new PanelGeneric(new Rect(0, row * 16, 16, 16, 0), itemTexture(l.icon)));
-      const btn = new PanelButton(new Rect(16, row * 16, listW - 16, 16, 0), {
+      if (l.icon) panels.push(new PanelGeneric(new Rect(0, row * h + (h - 16) / 2, 16, 16, 0), itemTexture(l.icon)));
+      const btn = new PanelButton(new Rect(16, row * h, listW - 16, h, 0), {
         text: mono(l.name),
         align: 0,
         active: l !== this.selectedLine,
@@ -430,7 +444,7 @@ export class QuestLinesScreen extends Screen {
       this.lineButtons.push({ btn, line: l });
       const changes = reviewHooks.active() ? reviewHooks.lineCount(l.id) : 0;
       if (changes) {
-        const t = new PanelTextBox(new Rect(16, row * 16 + 4, listW - 20, 12, -1), `§b${changes}`);
+        const t = new PanelTextBox(new Rect(16, row * h + h / 2 - 4, listW - 20, 12, -1), `§b${changes}`);
         t.setAlignment(2);
         t.shadow = true;
         panels.push(t);
@@ -441,7 +455,7 @@ export class QuestLinesScreen extends Screen {
     this.cvLines.addAll(panels);
     this.cvLines.refreshScrollBounds();
     const viewH = this.cvLines.transform.h();
-    const contentH = row * 16;
+    const contentH = row * h;
     const scrollable = contentH > viewH;
     this.scLines.enabled = scrollable;
     if (scrollable) this.scLines.handleSize = Math.max(16, Math.floor((viewH * viewH) / contentH));
@@ -463,7 +477,8 @@ export class QuestLinesScreen extends Screen {
     this.txCompletion.setText(
       reviewHooks.active()
         ? `§9${reviewHooks.label()}§r: ${review} change${review === 1 ? '' : 's'} here`
-        : tr('betterquesting.title.completion', 0, total, '0.00'),
+        // Nothing is completed here: upright on a phone the title has its room.
+        : isPhone() && this.upright() ? '' : tr('betterquesting.title.completion', 0, total, '0.00'),
     );
   }
 

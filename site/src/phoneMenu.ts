@@ -52,6 +52,9 @@ const rowsOf = (s: Screen | null): MenuRow[] => (s as { menuRows?(): MenuRow[] }
 /** Whether the menu stands in for the tab bar. */
 export const isPhone = () => document.body.classList.contains('phone');
 
+/** The GUI scale for a screen of text and buttons on a phone: `css` pixels to a GUI pixel. */
+export const phoneGui = (dpr: number, css = 1.5) => (isPhone() ? Math.ceil(css * dpr) : null);
+
 /** Opens the menu, for the touch bar's button: browsers may take the swipe for their own Back. */
 export const phoneMenu = { open: () => {} };
 

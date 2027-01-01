@@ -4,7 +4,7 @@
 import { Screen } from '../gui/screen.ts';
 import { CanvasEmpty, Transform, Align, Rect } from '../gui/core.ts';
 import { tex, col, themeList, currentTheme, setTheme } from '../gui/theme.ts';
-import { PanelButton, PanelTextBox, CanvasTextured } from '../gui/widgets.ts';
+import { PanelButton, PanelTextBox, CanvasTextured, CanvasScrolling, PanelVScrollBar } from '../gui/widgets.ts';
 import { tr } from '../gui/lang.ts';
 import { itemIndexSource, hasItemIndex } from '../gui/items.ts';
 import { book, view, type QuestState } from '../store.ts';
@@ -21,6 +21,7 @@ import { compareStart } from '../tabs.ts';
 import { version, isSnapshot, isDevSite, canChange, versionLabel, switchVersion } from '../version.ts';
 import { dataUrl, fetchJson } from '../gui/assets.ts';
 import { language } from '../language.ts';
+import { isPhone, phoneGui } from '../phoneMenu.ts';
 
 const STATES: [QuestState, string][] = [
   ['UNLOCKED', 'Unlocked'],
@@ -52,7 +53,12 @@ export class SettingsScreen extends Screen {
     return book === 'questbook' ? '#/settings' : `#/settings/${book}`;
   }
 
+  ownScale(W: number, H: number, dpr: number) {
+    return W < H ? phoneGui(dpr) : null;
+  }
+
   build() {
+    const phone = isPhone();
     const questbook = bookOf(this.parent) === 'questbook';
     const prefs = loadPrefs();
     const save = () => savePrefs(prefs);
@@ -60,15 +66,23 @@ export class SettingsScreen extends Screen {
     const inner = bg.add(new CanvasEmpty(new Transform(Align.FULL_BOX, [16, 16, 16, 16])));
     inner.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [0, 0, 0, -16]), '§lSite settings').setAlignment(1).setColor(col('text_header')));
 
-    let y = 24;
+    // On phones the buttons are taller, and scroll.
+    let y = phone ? 0 : 24;
+    const list = phone ? inner.add(new CanvasScrolling(new Transform(Align.FULL_BOX, [0, 20, 0, 30]))) : null;
+    const below = (b: PanelButton): [number, number] => {
+      const t = b.transform;
+      return list ? [list.transform.x() + t.x(), list.transform.y() + t.y() + t.h() - list.getScrollY()] : [t.x(), t.y() + t.h()];
+    };
     const row = (label: () => string, onClick: (b: PanelButton) => void) => {
-      const b = inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, -100, y, 200, 20), { text: label() }));
+      const b = list
+        ? list.add(new PanelButton(new Rect(0, y, list.transform.w() - 10, 26), { text: label() }))
+        : inner.add(new PanelButton(Transform.at(Align.TOP_CENTER, -100, y, 200, 20), { text: label() }));
       b.onClick = () => {
         onClick(b);
         b.text = label();
         save();
       };
-      y += 24;
+      y += phone ? 30 : 24;
       return b;
     };
 
@@ -77,7 +91,7 @@ export class SettingsScreen extends Screen {
         () => `Version: ${versionLabel()}`,
         (b) => {
           const t = b.transform;
-          const menu = new PopContextMenu(new Rect(t.x(), t.y() + t.h(), t.w(), version.list.length * 16), true, () => this.closePopup());
+          const menu = new PopContextMenu(new Rect(...below(b), t.w(), version.list.length * 16), true, () => this.closePopup());
           for (const v of version.list) menu.addButton(v.id === version.id ? `§l${v.label}` : v.label, null, v.id === version.id ? null : () => switchVersion(v.id, questbook ? undefined : this.parent?.route()));
           this.openPopup(menu);
         },
@@ -108,7 +122,7 @@ export class SettingsScreen extends Screen {
         (b) => {
           const t = b.transform;
           const codes = [null, ...languages];
-          const menu = new PopContextMenu(new Rect(t.x(), t.y() + t.h(), t.w(), codes.length * 16), true, () => this.closePopup());
+          const menu = new PopContextMenu(new Rect(...below(b), t.w(), codes.length * 16), true, () => this.closePopup());
           for (const c of codes) {
             const here = c === language.wanted;
             menu.addButton(here ? `§l${languageName(c)}` : languageName(c), null, here && !asked ? null : () => {
@@ -132,7 +146,8 @@ export class SettingsScreen extends Screen {
         prefs.theme = next.id;
       },
     );
-    const scales = row(
+    // A phone's screens choose their own.
+    const scales = phone ? null : row(
       () => `GUI scale: ${this.host.scaleSetting === 0 ? `Auto (${this.host.scale})` : this.host.scale}`,
       () => {
         const min = this.host.minScale(), max = this.host.maxScale();
@@ -142,7 +157,7 @@ export class SettingsScreen extends Screen {
         prefs.scale = next;
       },
     );
-    scales.active = this.host.scaleSetting !== 0 || this.host.minScale() < this.host.maxScale();
+    if (scales) scales.active = this.host.scaleSetting !== 0 || this.host.minScale() < this.host.maxScale();
     if (questbook) row(
       () => `Show quests as: ${STATES.find((s) => s[0] === view.state)?.[1]}`,
       () => {
@@ -188,8 +203,13 @@ export class SettingsScreen extends Screen {
       ...(questbook ? ['§7Hidden and secret quests are shown to everyone here, marked with an eye.'] : []),
       '§7Questbook textures from BetterQuesting (MIT). Minecraft assets belong to Mojang.',
     ].join('\n');
-    inner.add(new PanelTextBox(new Transform(Align.FULL_BOX, [0, y + 8, 0, 24]), info).setColor(col('text_main')));
+    if (list) {
+      list.add(new PanelTextBox(new Rect(0, y + 4, list.transform.w() - 10, 0), info, true).setColor(col('text_main')));
+      const bar = inner.add(new PanelVScrollBar(new Transform(Align.RIGHT_EDGE, [-8, 20, 0, 30])));
+      list.scrollY = bar;
+      bar.enabled = list.scrollBounds.rh > 0;
+    } else inner.add(new PanelTextBox(new Transform(Align.FULL_BOX, [0, y + 8, 0, 24]), info).setColor(col('text_main')));
 
-    inner.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -100, -16, 200, 16), { text: tr('gui.done'), onClick: () => this.host.back() }));
+    inner.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, phone ? -80 : -100, phone ? -24 : -16, phone ? 160 : 200, phone ? 24 : 16), { text: tr('gui.done'), onClick: () => this.host.back() }));
   }
 }

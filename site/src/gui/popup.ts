@@ -6,8 +6,12 @@ import { tex } from './theme.ts';
 import { PanelButton, CanvasScrolling, PanelVScrollBar, PanelGeneric, CanvasTextured, PanelTextBox, PanelItemSlot } from './widgets.ts';
 import { ColorTexture, col } from './theme.ts';
 import { staticColor } from './color.ts';
+import { isPhone } from '../phoneMenu.ts';
 import type { ItemRef } from '../lib/model.ts';
 import type { GuiTexture } from './theme.ts';
+
+/** How tall a menu's rows are: as in game, or for a finger. */
+const rowHeight = () => (isPhone() ? 24 : 16);
 
 interface Entry {
   text: string;
@@ -55,8 +59,8 @@ export class PopContextMenu extends CanvasEmpty {
 
   init() {
     this.children = [];
-    const listH = Math.min(this.entries.length * 16, this.rect.rh);
-    const par = this.rect.parent;
+    const row = rowHeight(), par = this.rect.parent;
+    const listH = Math.min(this.entries.length * row, Math.trunc((this.rect.rh * row) / 16), par ? par.h() : Infinity);
     if (par) {
       // Shift back on screen if hanging off the edge.
       this.rect.rx += Math.min(0, par.x() + par.w() - (this.rect.x() + this.rect.rw));
@@ -69,8 +73,8 @@ export class PopContextMenu extends CanvasEmpty {
     scroll.scrollY = bar;
     const panels: Panel[] = [];
     this.entries.forEach((e, i) => {
-      if (e.icon) panels.push(new PanelGeneric(new Rect(0, i * 16, 16, 16), e.icon));
-      const b = new PanelButton(new Rect(e.icon ? 16 : 0, i * 16, e.icon ? w - 24 : w - 8, 16), {
+      if (e.icon) panels.push(new PanelGeneric(new Rect(0, i * row + (row - 16) / 2, 16, 16), e.icon));
+      const b = new PanelButton(new Rect(e.icon ? 16 : 0, i * row, e.icon ? w - 24 : w - 8, row), {
         text: e.text,
         active: !!e.action,
         onClick: () => e.action?.(),
@@ -78,12 +82,13 @@ export class PopContextMenu extends CanvasEmpty {
       panels.push(b);
     });
     scroll.addAll(panels);
-    bar.enabled = this.entries.length * 16 > listH;
+    bar.enabled = this.entries.length * row > listH;
   }
 
   mouseDown(mx: number, my: number, b: number) {
     const used = super.mouseDown(mx, my, b);
-    if (this.autoClose && !used && !contains(this.rect, mx, my)) {
+    const r = this.rect, list = new Rect(r.x(), r.y(), r.w(), Math.min(this.entries.length * rowHeight(), Math.trunc((r.h() * rowHeight()) / 16)));
+    if (this.autoClose && !used && !contains(list, mx, my)) {
       this.close();
       return true;
     }

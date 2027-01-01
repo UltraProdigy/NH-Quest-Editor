@@ -157,8 +157,9 @@ export class OpenComputersScreen extends Screen {
         void this.load();
       } : undefined, INK);
     }
-    const fh = phone ? 20 : 14;
+    const fh = phone ? 30 : 14;
     this.field.transform = new Rect(inner.x, inner.y, inner.w, fh);
+    if (phone) this.field.forTouch(1.5);
     this.root.add(this.field);
     this.found = this.searching ? searchBook(book, this.field.text) : [];
     // The view reaches over the window's groove, where its bar goes.

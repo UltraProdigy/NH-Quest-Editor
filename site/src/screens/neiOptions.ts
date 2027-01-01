@@ -17,7 +17,8 @@ export class NeiOptions implements HostOverlay {
   private button(): Rect | null {
     const s = this.screen;
     if ((s as { coversOptions?: boolean } | null)?.coversOptions) return null;
-    return s && { x: 2, y: s.height - 22, w: 20, h: 20 };
+    const own = (s as { optionsButton?(): Rect } | null)?.optionsButton?.();
+    return own ?? (s && { x: 2, y: s.height - 22, w: 20, h: 20 });
   }
 
   covers(mx: number, my: number) {

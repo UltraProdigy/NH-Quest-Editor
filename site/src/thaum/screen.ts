@@ -378,7 +378,7 @@ export class ThaumScreen extends Screen {
     const box = new Rect(before, 3, W - before - after, H - 6);
     const tab = book?.tabs[this.tab];
     // The search field goes under the name where both have no room beside each other.
-    const fit = phone ? SMALL : WIDE, low = phone && box.rw < 330, bar = phone ? 28 : 27, head = low ? bar + 21 : bar, side = phone ? 6 : 10;
+    const fit = phone ? SMALL : WIDE, low = phone && box.rw < 330, bar = phone ? 28 : 27, fh = phone ? 26 : 16, head = low ? bar + fh + 5 : bar, side = phone ? 6 : 10;
     const inner = new Rect(box.rx + side, box.ry + head, box.rw - side * 2, box.rh - head - side);
     this.root.add(new Paint(box, (gfx) => drawFrame(gfx, box.rx, box.ry, box.rw, box.rh, [side, head, inner.rw, inner.rh], fit)));
     if (!book || !tab) return this.buildMessage(box);
@@ -399,27 +399,28 @@ export class ThaumScreen extends Screen {
     // ---- the header
     const clear = phone ? 10 : 18;
     // Essentia sources on the left, as wide as the search field on the right; under the name, it takes what it needs.
-    const fieldY = low ? box.ry + bar - 2 : box.ry + Math.floor((bar - 16) / 2);
+    const fieldY = low ? box.ry + bar - 2 : box.ry + Math.floor((bar - fh) / 2);
     // Beside the name, both leave room for the longest tab's name, so they stay put from tab to tab.
     const longest = Math.max(...book.tabs.map((t) => stringWidth(t.name))) + 16 + PLATE_PAD * 2 + (phone ? 52 : 0);
     const beside = Math.max(64, Math.min(150, Math.round(box.rw * 0.38), Math.floor((box.rw - clear * 2 - longest) / 2) - 4));
     const sourcesW = low ? stringWidth(ESSENTIA) + 24 : beside;
-    const sources = new Rect(low ? box.rx + side + 4 : box.rx + clear, fieldY, sourcesW, 16);
+    const sources = new Rect(low ? box.rx + side + 4 : box.rx + clear, fieldY, sourcesW, fh);
     const fieldW = low ? box.rw - side * 2 - 12 - sourcesW : sourcesW;
     const fieldX = low ? sources.rx + sourcesW + 4 : box.rx + box.rw - fieldW - clear;
-    const field = new Rect(fieldX, fieldY, fieldW, 16);
+    const field = new Rect(fieldX, fieldY, fieldW, fh);
     const words = stringWidth(ESSENTIA) <= sourcesW - 22 ? ESSENTIA : trim(ESSENTIA.split(' ')[0], sourcesW - 22);
-    this.root.add(new Press(phone ? new Rect(sources.rx, fieldY - 3, sourcesW, 22) : sources, (gfx, mx, my) => {
+    this.root.add(new Press(sources, (gfx, mx, my) => {
       const over = contains(sources, mx, my);
-      drawSlip(gfx, sources.rx, sources.ry, sourcesW, 16, over);
+      drawSlip(gfx, sources.rx, sources.ry, sourcesW, fh, over);
       const tx = sources.rx + Math.floor((sourcesW - stringWidth(words) - 14) / 2);
-      drawPicture(gfx, DROP, tx + 2, sources.ry + 4, 7, over ? INK.lit : INK.link);
-      drawString(gfx, words, tx + 14, sources.ry + 4, over ? INK.lit : INK.link);
+      const ty = sources.ry + Math.floor((fh - 8) / 2);
+      drawPicture(gfx, DROP, tx + 2, ty, 7, over ? INK.lit : INK.link);
+      drawString(gfx, words, tx + 14, ty, over ? INK.lit : INK.link);
     }, () => this.host.show(new EssentiaScreen(this, this, book))));
     this.field.transform = field;
+    if (phone) this.field.forTouch(1.25);
     const lit = () => this.field.focused;
-    // A finger that misses the field by a little still reaches it.
-    this.root.add(new Press(phone ? new Rect(fieldX, field.ry - 3, fieldW, 22) : field, (gfx) => drawSlip(gfx, field.rx, field.ry, field.rw, field.rh, lit()), () => this.field.focus()));
+    this.root.add(new Press(field, (gfx) => drawSlip(gfx, field.rx, field.ry, field.rw, field.rh, lit()), () => this.field.focus()));
     const room = { x: box.rx + clear + (low ? 0 : sourcesW + 4), w: box.rw - clear * 2 - (low ? 0 : (fieldW + 4) * 2) };
     if (phone) {
       const step = (x: number, right: boolean) => {

@@ -168,6 +168,8 @@ export class PanelTextField extends BasePanel {
   /** Moves with the vertical scroll position in wrapped mode (0..1). */
   scrollDriver: { value: number; write(v: number): void; read(): number } | null = null;
   active = true;
+  /** On phones: the size of the text, in the middle of a tall field with a button that clears it. */
+  private touch = 0;
   /** Cursor and selection anchor (source indexes). */
   private caret = 0;
   private anchor = 0;
@@ -184,6 +186,16 @@ export class PanelTextField extends BasePanel {
   constructor(t: GuiRect, text = '') {
     super(t);
     this.text = text;
+  }
+
+  /** A field for fingers, its text `size` times as big. */
+  forTouch(size: number) {
+    this.touch = size;
+    this.caret = this.anchor = this.text.length;
+    return this;
+  }
+  private clearW() {
+    return this.touch && this.text ? this.transform.h() : 0;
   }
 
   // ---------------------------------------------------------------- state
@@ -330,7 +342,7 @@ export class PanelTextField extends BasePanel {
   // ---------------------------------------------------------------- layout
 
   private innerW() {
-    return this.transform.w() - 8;
+    return this.touch ? (this.transform.w() - 8 - this.clearW()) / this.touch : this.transform.w() - 8;
   }
   private innerH() {
     return this.transform.h() - 8;
@@ -401,6 +413,7 @@ export class PanelTextField extends BasePanel {
   private indexAt(mx: number, my: number): number {
     const r = this.transform;
     const d = this.shown();
+    if (this.touch) return sourceIndex(d, cursorPos(d.text, (mx - r.x() - 4) / this.touch + this.scrollX));
     if (!this.wrap) return sourceIndex(d, cursorPos(d.text, mx - (r.x() + 4) + this.scrollX));
     const lines = this.visualLines();
     const row = Math.min(Math.max(Math.floor((my - (r.y() + 4) + this.currentScrollY()) / FONT_HEIGHT), 0), lines.length - 1);
@@ -444,6 +457,7 @@ export class PanelTextField extends BasePanel {
       this.onScreen = [x0 / gfx.base, y0 / gfx.base, (gfx.dx(r.x() + r.w()) - x0) / gfx.base, (gfx.dy(r.y() + r.h()) - y0) / gfx.base];
     }
     if (this.background) tex(`text_box_${state}`).draw(gfx, r.x(), r.y(), r.w(), r.h());
+    if (this.touch) return this.drawTouch(gfx);
     const d = this.shown();
     gfx.clip(r.x(), r.y(), r.w(), r.h());
     const ox = r.x() + 4 - (this.wrap ? 0 : this.scrollX);
@@ -488,7 +502,33 @@ export class PanelTextField extends BasePanel {
     gfx.endClip();
   }
 
+  private drawTouch(gfx: Gfx) {
+    const r = this.transform, k = this.touch, d = this.shown(), w = this.innerW(), dim = this.colors?.watermark ?? col('text_watermark').argb();
+    gfx.push();
+    gfx.translate(r.x() + 4, r.y() + Math.trunc((r.h() - 8 * k) / 2));
+    gfx.scale(k);
+    gfx.clip(0, -2, w + 1, FONT_HEIGHT + 3);
+    if (!d.text && !this.focused) drawString(gfx, this.watermark, 0, 0, dim, false);
+    drawString(gfx, d.text, -this.scrollX, 0, this.colors?.text ?? col('text_aux_0').argb(), false);
+    if (this.focused) {
+      const hl = col('text_highlight').argb(), a = displayIndex(d, this.selectionStart), b = displayIndex(d, this.selectionEnd);
+      const x = stringWidth(d.text.slice(0, a)) - this.scrollX;
+      changesAt(nextStep(performance.now(), 500));
+      if (a !== b) highlight(gfx, x, 0, stringWidth(d.text.slice(a, b)), FONT_HEIGHT, hl);
+      else if (Math.floor(performance.now() / 500) % 2 === 0) gfx.fill(x, -1, 1, FONT_HEIGHT + 1, hl);
+    }
+    gfx.endClip();
+    gfx.pop();
+    if (this.clearW()) drawCross(gfx, r.x() + r.w() - r.h() / 2, r.y() + r.h() / 2, dim);
+  }
+
   mouseDown(mx: number, my: number, b: number) {
+    if (this.active && this.clearW() && contains(this.transform, mx, my) && mx >= this.transform.x() + this.transform.w() - this.clearW()) {
+      this.scrollX = 0;
+      this.setText('');
+      this.onChange?.('');
+      return true;
+    }
     if (this.active && contains(this.transform, mx, my)) {
       if (b === 1 && !this.wrap) {
         this.setText('');
@@ -517,6 +557,14 @@ export class PanelTextField extends BasePanel {
     if (!this.wrap || !contains(this.transform, mx, my) || this.scrollHeight() <= 0) return false;
     this.setScrollY(this.currentScrollY() + d * FONT_HEIGHT * 2);
     return true;
+  }
+}
+
+/** The cross that clears a field, around a point. */
+export function drawCross(gfx: Gfx, x: number, y: number, argb: number) {
+  for (let i = -3; i <= 3; i++) {
+    gfx.fill(x + i - 1, y + i - 0.5, 2, 1, argb);
+    gfx.fill(x - i - 1, y + i - 0.5, 2, 1, argb);
   }
 }
 

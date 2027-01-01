@@ -321,14 +321,15 @@ export class LexicaScreen extends Screen {
 
   /** The search field, and under it the entries, or what was found. */
   private buildIndex(book: Book, box: Layout, at: Box, phone: boolean) {
-    const strip = phone ? 24 : SEARCH_H;
-    const y = at.y + Math.floor((strip - 16) / 2), w = at.w - 4;
+    const strip = phone ? 36 : SEARCH_H, fh = phone ? 30 : 16;
+    const y = at.y + Math.floor((strip - fh) / 2), w = at.w - 4;
     this.root.add(new Press(new Rect(at.x, at.y, at.w, strip), (gfx) => {
-      gfx.fill(at.x, y, w, 16, INK.line);
-      gfx.fill(at.x + 1, y + 1, w - 2, 14, this.field.focused ? 0xc0ffffff : 0x80ffffff);
-      drawLens(gfx, book, at.x + w - 15, y + 2);
+      gfx.fill(at.x, y, w, fh, INK.line);
+      gfx.fill(at.x + 1, y + 1, w - 2, fh - 2, this.field.focused ? 0xc0ffffff : 0x80ffffff);
+      drawLens(gfx, book, at.x + w - 15, y + Math.floor(fh / 2) - 6);
     }, () => this.field.focus()));
-    this.field.transform = new Rect(at.x, y, w - 17, 16);
+    this.field.transform = new Rect(at.x, y, w - 17, fh);
+    if (phone) this.field.forTouch(1.5);
     this.root.add(this.field);
     this.found = this.searching ? searchBook(book, this.field.text, itemsReady ? neiName : () => undefined) : [];
     const rows = this.searching ? foundRows(book, this.found) : indexRows(book, this.listed, box.mode === 'wide');
