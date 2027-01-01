@@ -25,7 +25,7 @@ import { isPhone, phoneGui } from '../phoneMenu.ts';
 import { questGuide } from '../books.ts';
 
 const mono = (s: string) => (forceMonochrome ? stripFormatting(s) : s);
-const IMG = /\[img height=([1-9]\d*)\] *(.*?:.*?) *\[\/img\]/g;
+export const IMG = /\[img height=([1-9]\d*)\] *(.*?:.*?) *\[\/img\]/g;
 
 /** " - changed" / " - new" / " - removed" after a task or reward title in review mode. */
 const changeWord = (m: number | null) =>

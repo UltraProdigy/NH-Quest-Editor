@@ -1,8 +1,8 @@
 // The questbook's main screen: quest line list, quest map and quest line description
 // (betterquesting.client.gui2.GuiQuestLines).
 
-import { Screen } from '../gui/screen.ts';
-import { Transform, Align, Rect, type GuiRect, type Panel } from '../gui/core.ts';
+import { Screen, touchInput } from '../gui/screen.ts';
+import { Transform, Align, Rect, contains, type GuiRect, type Panel } from '../gui/core.ts';
 import { staticColor, pulseColor } from '../gui/color.ts';
 import { tex, col, icon, setShowDependencyArrows, showDependencyArrows } from '../gui/theme.ts';
 import {
@@ -18,6 +18,8 @@ import { stringWidth, stripFormatting } from '../gui/font.ts';
 import type { Quest, QuestLine } from '../lib/model.ts';
 import { CanvasQuestLine, mapSettings, highlightColor } from './questCanvas.ts';
 import { QuestScreen } from './quest.ts';
+import { QuestSheet, sheetRect } from './questSheet.ts';
+import type { Spots } from '../lastPlace.ts';
 import { canChange } from '../version.ts';
 import { SettingsScreen } from './settings.ts';
 import { SearchScreen } from './search.ts';
@@ -63,6 +65,8 @@ export class QuestLinesScreen extends Screen {
   private lineButtons: { btn: PanelButton; line: QuestLine }[] = [];
   private view: { zoom: number; center: [number, number] } | null = null;
   private pendingFocus: string | null = null;
+  /** The view to show once laid out, from the last visit. */
+  private spotView: Spots['map'] | null = null;
 
   constructor(parent: Screen | null, lineId?: string, focusQuest?: string) {
     super(parent);
@@ -111,9 +115,10 @@ export class QuestLinesScreen extends Screen {
     this.view =
       this.cvQuest?.questLine && this.cvQuest.userMoved
         ? { zoom: this.cvQuest.zoom.read(), center: this.cvQuest.center() }
-        : null;
+        : this.spotView && this.spotView.line === this.selectedLine?.id ? this.spotView : null;
+    this.spotView = null;
     const firstQuestView = this.firstView && !this.selectedLine && this.selectFirstLine();
-    const preOpen = (ui.trayLock && !this.upright()) || firstQuestView;
+    const preOpen = (ui.trayLock && !this.narrow()) || firstQuestView;
 
     const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
 
@@ -309,7 +314,16 @@ export class QuestLinesScreen extends Screen {
     side({
       icon: icon('box_fit'),
       tooltip: [tr('betterquesting.btn.zoom_fit')],
-      onClick: () => this.cvQuest.questLine && this.cvQuest.fitToWindow(),
+      onClick: () => {
+        if (!this.cvQuest.questLine) return;
+        // A list over the whole map gives way to it.
+        if (this.narrow()) {
+          this.cvChapterTray.setTrayState(false, 200);
+          this.cvDescTray.setTrayState(false, 200);
+          this.cvFrame.setTrayState(true, 200);
+        }
+        this.cvQuest.fitToWindow();
+      },
     });
     const toggle = (
       iconKey: string,
@@ -367,7 +381,7 @@ export class QuestLinesScreen extends Screen {
 
     // The quest map.
     this.cvQuest = new CanvasQuestLine(new Transform(Align.FULL_BOX, [0, 0, 0, 0]));
-    this.cvQuest.onOpen = (q) => this.openQuest(q);
+    this.cvQuest.onOpen = (q) => (isPhone() && !reviewHooks.active() && !editing.on ? this.openSheet(q) : this.openQuest(q));
     this.cvQuest.onContextMenu = (q, mx, my) => this.questMenu(q, mx, my);
     this.cvFrame.add(this.cvQuest);
 
@@ -409,6 +423,11 @@ export class QuestLinesScreen extends Screen {
    */
   private upright() {
     return this.width < this.height;
+  }
+
+  /** Too narrow to keep the list open: upright, or a phone either way. */
+  private narrow() {
+    return this.upright() || isPhone();
   }
 
   private selectFirstLine() {
@@ -507,7 +526,7 @@ export class QuestLinesScreen extends Screen {
     this.icoChapter.texture = l.icon ? itemTexture(l.icon) : null;
     this.txTitle.setText(mono(l.name));
     this.refreshCompletion();
-    if (!ui.trayLock || this.upright()) {
+    if (!ui.trayLock || this.narrow()) {
       this.cvFrame.setTrayState(true, 200);
       this.cvChapterTray.setTrayState(false, 200);
       this.cvQuest.fitToWindow();
@@ -568,6 +587,58 @@ export class QuestLinesScreen extends Screen {
       return m;
     };
     this.openPopup(main());
+  }
+
+  spot(): Spots {
+    const l = this.cvQuest?.questLine;
+    return l && this.cvQuest.userMoved ? { map: { line: l.id, zoom: this.cvQuest.zoom.read(), center: this.cvQuest.center() } } : {};
+  }
+  toSpot({ map }: Spots) {
+    if (!map) return;
+    if (!this.selectedLine) {
+      this.selectedLine = getLine(map.line) ?? null;
+      this.firstView = !this.selectedLine;
+    }
+    this.spotView = map;
+    if (this.host.screen === this) this.host.refresh();
+  }
+
+  /** The quest in a panel over the map, and the map moved so that the quest shows beside it. */
+  private openSheet(q: Quest) {
+    this.closePopup();
+    const map = this.cvQuest, b = map.buttonFor(q.id);
+    this.openPopup(new QuestSheet(q, {
+      open: (x) => this.openQuest(x),
+      close: () => this.closePopup(),
+      beside: (mx, my) => {
+        const next = contains(map.transform, mx, my) ? map.buttonAt(mx, my)?.q : null;
+        if (next) this.openSheet(next);
+        else this.closePopup();
+      },
+      drag: (mx, my, pinch) => this.root.touchDrag(mx, my, pinch),
+    }));
+    touchInput.changed();
+    if (!b) return;
+    b.highlight = highlightColor();
+    const s = sheetRect(this.width, this.height), r = map.transform, z = map.zoom.read();
+    const x = (b.rect.rx + b.rect.rw / 2 - map.getScrollX()) * z, y = (b.rect.ry + b.rect.rh / 2 - map.getScrollY()) * z;
+    // What the panel leaves of the map.
+    const w = (this.upright() ? r.w() : s.x - r.x()), h = (this.upright() ? s.y - r.y() : r.h());
+    const edge = Math.min(20, w / 2, h / 2);
+    const dx = Math.min(0, x - edge) + Math.max(0, x - (w - edge)), dy = Math.min(0, y - edge) + Math.max(0, y - (h - edge));
+    if (!dx && !dy) return;
+    map.setScrollX(map.getScrollX() + dx / z);
+    map.setScrollY(map.getScrollY() + dy / z);
+    map.userMoved = true;
+  }
+
+  closePopup() {
+    if (this.popup instanceof QuestSheet) {
+      const b = this.cvQuest.buttonFor(this.popup.q.id);
+      if (b) b.highlight = null;
+    }
+    super.closePopup();
+    touchInput.changed();
   }
 
   private openQuest(q: Quest) {

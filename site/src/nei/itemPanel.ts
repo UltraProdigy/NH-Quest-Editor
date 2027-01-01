@@ -122,6 +122,14 @@ function applySearch(s: string) {
   invalidate();
 }
 
+/** NEI's search and page, to come back to. */
+export const neiSpot = () => ({ search: state.search, page: state.page });
+export function toNeiSpot(s: { search: string; page: number }) {
+  applySearch(s.search);
+  state.cursor = state.selEnd = state.search.length;
+  state.page = Math.max(0, Math.trunc(s.page));
+}
+
 const HISTORY_ROWS = 2; // inventory.history.useRows
 const HISTORY_COLOR = 0xee555555; // inventory.history.historyColor
 

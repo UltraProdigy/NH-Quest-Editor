@@ -37,6 +37,9 @@ import { startReview } from './review/session.ts';
 import { installTouchBar } from './touchbar.ts';
 import { currentRoute, addressFor, showsRoute, normRoute, routeParts, previewMode } from './address.ts';
 import { neiPageUnder, type HistoryState } from './tabs.ts';
+import { loadPlace, placeOf, savePlace, type Spotted } from './lastPlace.ts';
+import { neiSpot, toNeiSpot } from './nei/itemPanel.ts';
+import { isPhone } from './phoneMenu.ts';
 import { loadItemKeys, neiKey } from './itemKeys.ts';
 import type { BookId, Page } from './routes.ts';
 import { recipeOfPage } from './routes.ts';
@@ -553,7 +556,24 @@ async function start() {
     }
     void openRoute();
   });
-  await openRoute();
+  // A phone opens the site where it was left: its front page gives way to the page last open.
+  const place = isPhone() && !previewMode ? loadPlace() : null;
+  if (place && currentRoute() === '#/' && !location.search && !history.state) {
+    history.replaceState(null, '', addressFor(place.route));
+  }
+  if (place && normRoute(place.route) === currentRoute()) {
+    if (place.spots.nei) toNeiSpot(place.spots.nei);
+    await openRoute();
+    for (let s: Screen | null = host.screen; s; s = s.parent) (s as Spotted).toSpot?.(place.spots);
+  } else await openRoute();
+  const keepPlace = () => {
+    if (!isPhone() || previewMode) return;
+    const now = placeOf(host.screen, neiSpot());
+    // From another tab, the map's spot is still the last one.
+    if (now) savePlace({ ...now, spots: { ...loadPlace()?.spots, ...now.spots } });
+  };
+  document.addEventListener('visibilitychange', () => document.hidden && keepPlace());
+  window.addEventListener('pagehide', keepPlace);
   if (previewMode) installPreview(host);
   status.remove();
 }
