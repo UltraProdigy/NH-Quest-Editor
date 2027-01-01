@@ -22,6 +22,7 @@ import { texture } from '../gui/assets.ts';
 import { animating, invalidate } from '../gui/frame.ts';
 import { PanelTextField } from '../gui/textfield.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
+import { splitString } from '../gui/text.ts';
 import { word, hotkey } from '../lib/gameWords.ts';
 import {
   handlerList, recipe as getRecipe, recipesFor, usagesFor, slotItem, slotItems, slotObj, slotAmount, drawNeiItem, drawStackSize,
@@ -36,6 +37,8 @@ import {
   Btn, type Rect, inside, nineSlice, guiButton, neiButton, drawMultilineTip, hotkeyLines, LINESPACE,
   drawSprite, skinButton, recipeTex, OPTION_ICON_COLORS, ICON_COLORS, FAVORITE_ICON_COLORS,
 } from './draw.ts';
+import { isPhone } from '../phoneMenu.ts';
+import { barHeight, phoneLayout, phoneScale, type PhoneLayout } from './phoneRecipe.ts';
 import { ItemPanelOverlay, addToHistory, bookmarkHotkeys, searchItemOf } from './itemPanel.ts';
 import { toggleItem, toggleRecipe, recipeAmount, recipeIdOf, parseRecipeId, isRecipeBookmarked, type RecipeStack } from './bookmarks.ts';
 import { favoriteOf, setFavorite, favoritesFirst, favoritesFirstOn, toggleFavoritesFirst, allFavorites } from './favorites.ts';
@@ -55,6 +58,9 @@ const BORDER = 5, TRANSPARENCY = 4;
 // NEI 2.9.19+: tab size and spacing, header height, nav button size.
 const TAB2_H = 27, TAB2_STEP = 23, HEADER2 = 33, NAV = 12;
 
+/** On phones: the room for an arrow beside the tabs, and how far a swipe goes before it turns a page. */
+const TAB_ARROW = 15, PHONE_SWIPE = 16;
+
 /** Where a recipe widget sits on the current page. */
 interface Placed { recipe: number; x: number; y: number; h: number }
 
@@ -64,6 +70,13 @@ function outline(gfx: Gfx, x: number, y: number, w: number, h: number, color: nu
   gfx.fill(x, y + h - 1, w, 1, color);
   gfx.fill(x, y + 1, 1, h - 2, color);
   gfx.fill(x + w - 1, y + 1, 1, h - 2, color);
+}
+
+/** A vanilla button of any size. */
+function plainButton(gfx: Gfx, r: Rect, label: string, state: Btn) {
+  const img = texture('minecraft:textures/gui/widgets.png');
+  if (img) nineSlice(gfx, img, 0, 46 + state * 20, 200, 20, img.width / 256, r.x, r.y, r.w, r.h, 3);
+  drawString(gfx, label, r.x + Math.trunc((r.w - stringWidth(label)) / 2), r.y + Math.trunc((r.h - 8) / 2), state === Btn.DISABLED ? 0xffa0a0a0 : state === Btn.HOVER ? 0xffffffa0 : 0xffe0e0e0, true);
 }
 
 /** NEIClientUtils.cropText. */
@@ -85,12 +98,20 @@ export class RecipeScreen extends Screen {
   useMargins = false;
   /** An NEI screen: the E key closes all of them at once. */
   readonly neiScreen = true;
+  /** On phones the window covers the place of NEI's options button. */
+  get coversOptions() {
+    return !!this.phone;
+  }
   /** Index into `list` of the open handler, and the page within it. */
   type = 0;
   page = 0;
   private tabPage = -1;
   private gl = 0;
   private gt = 0;
+  private xSize = X_SIZE;
+  /** Where everything is on a phone; null elsewhere. */
+  private phone: PhoneLayout | null = null;
+  private catPage = 0;
   private ySize = 0;
   private pages: number[][] = [];
   /** Space above the first recipe and between recipes, per page (RecipePageManager.buildSpreadGaps). */
@@ -201,6 +222,12 @@ export class RecipeScreen extends Screen {
 
   /** RecipeSearchBar.place: the field after the toggle, leaving 40 px of the plate for the page count. */
   private searchBox(): Rect {
+    if (this.phone) {
+      const { page, search, sort, wide } = this.phone;
+      if (wide) return page;
+      const x = search.x + search.w + 1, end = sort ? sort.x + sort.w : page.x + page.w;
+      return { x, y: page.y + Math.trunc((page.h - 14) / 2), w: end - x, h: 14 };
+    }
     const sb = this.searchButton(), pa = this.pageArea();
     const x = sb.x + sb.w + 1;
     return { x, y: sb.y - 1, w: pa.x + pa.w - sb.x - sb.w - 40, h: 14 };
@@ -270,13 +297,35 @@ export class RecipeScreen extends Screen {
     const f = this.searchField, none = !!f.text.trim() && !!this.found && !this.found.size;
     f.colors = { text: none ? (f.focused ? 0xffcc3300 : 0xff993300) : f.focused ? 0xffe0e0e0 : 0xff909090, watermark: 0 };
     f.draw(gfx, mx, my);
+    if (this.phone) return;
     const count = cropText(`${this.page + 1}/${Math.max(1, this.pages.length)}`, 40 - 2);
     const sb = this.searchButton();
     drawString(gfx, count, r.x + r.w + 20 - Math.trunc(stringWidth(count) / 2), sb.y + Math.trunc((sb.h - 9) / 2) + 1, 0xffffffff, true);
   }
 
+  /** On phones, whatever shows the open handler's recipes best. */
+  ownScale(W: number, H: number, dpr: number) {
+    const h = this.handler();
+    if (!h || previewMode || !isPhone()) return null;
+    const tallest = h.heights && h.kind !== 'structure' ? this.allRecipes().reduce((n, r) => Math.max(n, recipeHeight(h, null, r)), 0) : h.height;
+    return phoneScale(W, H, dpr, Math.max(166, h.width ?? 166), tallest + h.yShift, this.catalystCount(h));
+  }
+
+  /** A multiblock's blocks aren't known until it has loaded: their place is kept. */
+  private catalystCount(h: NeiHandler) {
+    return h.kind === 'structure' ? 99 : h.catalysts.length;
+  }
+
   build() {
-    const W = this.width, H = this.height;
+    const W = this.width, H = this.height, h = this.handler();
+    this.phone = null;
+    if (h && !previewMode && isPhone()) {
+      this.phone = phoneLayout(W, H, barHeight(this.host.scale, window.devicePixelRatio || 1), this.catalystCount(h), this.modern);
+      ({ x: this.gl, y: this.gt, w: this.xSize, h: this.ySize } = this.phone.window);
+      this.tabPage = -1;
+      return this.paginate();
+    }
+    this.xSize = X_SIZE;
     this.gl = Math.floor((W - X_SIZE) / 2);
     if (this.modern) {
       // GuiRecipe.initGui (2.9): the subset widget above, the centred search field below.
@@ -322,6 +371,7 @@ export class RecipeScreen extends Screen {
    * catalysts or the recipe container, which a wide handler (Avaritia's) makes wider than the window.
    */
   private layoutOverlay() {
+    if (this.phone) return;
     const cat = this.catalysts();
     const c = this.container();
     const cw = Math.max(c.w, this.handler()?.width ?? 166);
@@ -331,7 +381,7 @@ export class RecipeScreen extends Screen {
       { x: this.gl, y: this.gt - tabs, w: X_SIZE, h: this.ySize + tabs },
       { x: c.x, y: c.y, w: cw, h: c.h },
       ...(cat ? [cat.rect] : []),
-      ...(opts ? [opts.panel] : []),
+      ...(opts?.panel ? [opts.panel] : []),
     ]);
   }
 
@@ -395,6 +445,9 @@ export class RecipeScreen extends Screen {
     this.target = null;
     this.scrollY = 0;
     this.found = null;
+    this.catPage = 0;
+    // Another handler's recipes may need another scale.
+    if (this.phone) this.host.refresh();
     this.tabPage = Math.floor(this.type / this.tabsPerPage());
     this.paginate();
     this.layoutOverlay();
@@ -417,6 +470,7 @@ export class RecipeScreen extends Screen {
     return { x: this.gl + BORDER, y: this.gt + 5 + row * (NAV + 2), w: X_SIZE - 2 * BORDER, h: NAV };
   }
   private navButtons(row: 0 | 1): [Rect, Rect] {
+    if (this.phone) return row ? this.phone.pages : this.phone.types;
     const b = this.navBar(row);
     return [
       { x: b.x, y: b.y, w: NAV, h: NAV },
@@ -425,13 +479,14 @@ export class RecipeScreen extends Screen {
   }
   /** 2.9: the bar's plate between its buttons, after the search toggle on the page bar. */
   private navPlate(row: 0 | 1): Rect {
+    if (this.phone) return row ? this.phone.page : this.phone.type;
     const b = this.navBar(row);
     const inset = row ? NAV + 2 : 0;
     return { x: b.x + NAV + 2 + inset, y: b.y, w: b.w - (NAV + 2) * 2 - inset, h: NAV };
   }
 
   private typeButtons(): [Rect, Rect] {
-    if (this.modern) return this.navButtons(0);
+    if (this.modern || this.phone) return this.navButtons(0);
     const y = this.gt + 3;
     return [
       { x: this.gl + BORDER, y, w: BUTTON_W, h: BUTTON_H },
@@ -439,7 +494,7 @@ export class RecipeScreen extends Screen {
     ];
   }
   private pageButtons(): [Rect, Rect] {
-    if (this.modern) return this.navButtons(1);
+    if (this.modern || this.phone) return this.navButtons(1);
     const y = this.gt + 17;
     return [
       { x: this.gl + BORDER, y, w: BUTTON_W, h: BUTTON_H },
@@ -447,16 +502,17 @@ export class RecipeScreen extends Screen {
     ];
   }
   private typeArea(): Rect {
-    if (this.modern) return this.navPlate(0);
+    if (this.modern || this.phone) return this.navPlate(0);
     const [p, n] = this.typeButtons();
     return { x: p.x + BUTTON_W, y: p.y, w: n.x - p.x - BUTTON_W - 1, h: BUTTON_H };
   }
   private pageArea(): Rect {
-    if (this.modern) return this.navPlate(1);
+    if (this.modern || this.phone) return this.navPlate(1);
     const [p, n] = this.pageButtons();
     return { x: p.x + BUTTON_W, y: p.y, w: n.x - p.x - BUTTON_W - 1, h: BUTTON_H };
   }
   private searchButton(): Rect {
+    if (this.phone) return this.phone.search;
     if (this.modern) {
       const b = this.navBar(1);
       return { x: b.x + NAV + 2, y: b.y, w: NAV, h: NAV };
@@ -464,6 +520,7 @@ export class RecipeScreen extends Screen {
     return { x: this.gl + BORDER + BUTTON_W, y: this.gt + 17, w: 12, h: 12 };
   }
   private container(): Rect {
+    if (this.phone) return this.phone.recipes;
     if (this.modern) return { x: this.gl + BORDER, y: this.gt + HEADER2, w: X_SIZE - 2 * BORDER, h: this.ySize - HEADER2 - BORDER };
     return { x: this.gl + 3, y: this.gt + 32, w: X_SIZE - 6, h: this.ySize - 32 - 4 };
   }
@@ -473,10 +530,20 @@ export class RecipeScreen extends Screen {
     return Math.min(this.width, X_SIZE);
   }
   private tabsPerPage() {
+    if (this.phone) {
+      const step = this.modern ? TAB2_STEP : TAB, w = this.phone.tabs.w;
+      const all = Math.floor(w / step);
+      return Math.max(1, this.list.length <= all ? all : Math.floor((w - 2 * TAB_ARROW) / step));
+    }
     if (this.modern) return Math.max(1, Math.floor((this.tabsWidth() - 4) / TAB2_STEP));
     return Math.max(1, Math.floor((X_SIZE - 4) / TAB));
   }
   private tabArea(): Rect {
+    if (this.phone) {
+      const { x, w: room } = this.phone.tabs, h = this.modern ? TAB2_H : TAB;
+      const w = this.tabsPerPage() * (this.modern ? TAB2_STEP : TAB);
+      return { x: x + Math.trunc((room - w) / 2), y: this.gt + (this.modern ? 4 : 3) - h, w, h };
+    }
     if (this.modern) {
       const w = this.tabsPerPage() * TAB2_STEP, tw = this.tabsWidth();
       const x = Math.trunc((this.width - tw) / 2) + Math.trunc((tw - w) / 2);
@@ -487,6 +554,13 @@ export class RecipeScreen extends Screen {
   private tabArrows(): [Rect, Rect] | null {
     if (this.list.length <= this.tabsPerPage()) return null;
     const a = this.tabArea();
+    if (this.phone) {
+      const y = this.gt - 23, w = TAB_ARROW - 1;
+      return [
+        { x: a.x - w, y, w, h: 22 },
+        { x: a.x + a.w + 1, y, w, h: 22 },
+      ];
+    }
     if (this.modern) {
       const y = this.gt - 20 + 1;
       return [
@@ -517,18 +591,33 @@ export class RecipeScreen extends Screen {
    * 2.9: GuiRecipeOptions, right of the window. Of its buttons only "favourites first" applies
    * here ("craftable first" needs an inventory), off as it starts.
    */
-  private options(): { panel: Rect; button: Rect } | null {
+  private options(): { panel: Rect | null; button: Rect } | null {
+    if (this.phone) return this.phone.sort && !(this.searching() && !this.phone.wide) ? { panel: null, button: this.phone.sort } : null;
     if (!this.modern || !this.handler()) return null;
     const x = this.gl + X_SIZE - BORDER, y = this.gt;
     return { panel: { x, y, w: 2 + 5 + 16, h: 5 * 2 + 16 }, button: { x: x + 2, y: y + 5, w: 16, h: 16 } };
   }
 
   /** GuiRecipeCatalyst: a grid of 16 px slots, filled column by column from the right. */
-  private catalysts(): { rect: Rect; slots: { x: number; y: number; slot: number; n: number }[] } | null {
+  private catalysts(): { rect: Rect; slots: { x: number; y: number; slot: number; n: number }[]; more?: Rect } | null {
     const h = this.handler();
     const sp = this.structurePage();
     const items = sp ? sp.catalysts() : (h?.catalysts ?? []).map((c) => ({ i: slotItems(c)[0], n: 1 })).filter(({ i }) => i !== undefined && i >= 0);
     if (!items.length) return null;
+    if (this.phone) {
+      const at = this.phone.catalysts;
+      if (!at) return null;
+      const { rect, cols, rows } = at;
+      const cell = (i: number) => ({ x: rect.x + Math.floor(i / rows) * 18 + 1, y: rect.y + (i % rows) * 18 + 1 });
+      // Those that don't fit are a page further, with a button for it in the last place.
+      const room = cols * rows, more = items.length > room, per = more ? room - 1 : room;
+      const page = this.catPage % Math.ceil(items.length / per);
+      return {
+        rect,
+        slots: items.slice(page * per, (page + 1) * per).map(({ i: slot, n }, i) => ({ ...cell(i), slot, n })),
+        ...(more ? { more: { ...cell(room - 1), w: 16, h: 16 } } : {}),
+      };
+    }
     const avail = this.ySize - 5;
     const perCol = Math.floor(Math.max(0, avail - 2 - 12) / 16);
     if (perCol <= 0) return null;
@@ -729,7 +818,7 @@ export class RecipeScreen extends Screen {
       { x: c.x, y: c.y, w: Math.max(c.w, this.handler()?.width ?? 0), h: c.h },
       ...(this.tabArrows() ?? []),
       ...(cat ? [cat.rect] : []),
-      ...(opts ? [opts.panel] : []),
+      ...(opts?.panel ? [opts.panel] : []),
     ];
     const x0 = Math.min(...rects.map((r) => r.x)) - 4, y0 = Math.min(...rects.map((r) => r.y)) - 4;
     const x1 = Math.max(...rects.map((r) => r.x + r.w)) + 4, y1 = Math.max(...rects.map((r) => r.y + r.h)) + 4;
@@ -742,7 +831,7 @@ export class RecipeScreen extends Screen {
     const now = gfx.now;
     if (this.modern) {
       // 2.9: the window and tabs, then the panels, recipes and navigation bars over them.
-      drawSprite(gfx, recipeTex.WINDOW, this.gl, this.gt, X_SIZE, this.ySize);
+      drawSprite(gfx, recipeTex.WINDOW, this.gl, this.gt, this.xSize, this.ySize);
       this.drawTabs(gfx, mx, my);
       this.drawCatalysts(gfx, mx, my);
       this.drawOptions(gfx, mx, my);
@@ -755,7 +844,7 @@ export class RecipeScreen extends Screen {
       this.drawRecipes(gfx, mx, my, now);
       this.drawCatalysts(gfx, mx, my);
     }
-    if (!previewMode) this.overlay.draw(gfx, mx, my);
+    if (!previewMode && !this.phone) this.overlay.draw(gfx, mx, my);
   }
 
   /** 2.9: NavigationBar and RecipeSearchBar. */
@@ -766,13 +855,14 @@ export class RecipeScreen extends Screen {
     const label = (text: string, r: Rect, hoverable: boolean) => {
       const t = cropText(text, r.w - 2);
       const tw = stringWidth(t);
-      const x = r.x + Math.trunc(r.w / 2) - Math.trunc(tw / 2), y = r.y + Math.trunc((NAV - 9) / 2) + 1;
+      const x = r.x + Math.trunc(r.w / 2) - Math.trunc(tw / 2), y = r.y + Math.trunc((r.h - 9) / 2) + 1;
       const hover = hoverable && inside({ x, y, w: tw, h: 9 }, mx, my);
       drawString(gfx, t, x, y, hover ? 0xffffff55 : 0xffffffff, true);
     };
     const h = this.handler();
-    if (h) label(this.structurePage()?.title() ?? h.name.trim(), ta, this.list.length > 1);
-    if (!this.searching()) label(word('nei.recipe.page', this.page + 1, Math.max(1, this.pages.length)), pa, false);
+    const name = h && (this.structurePage()?.title() ?? h.name.trim());
+    if (name && !this.drawLongName(gfx, name, ta)) label(name, ta, this.list.length > 1);
+    if (!this.searching()) label(this.pageText(pa), pa, false);
     const icons = [recipeTex.ICON_PREV, recipeTex.ICON_NEXT];
     const types = this.list.length > 1, paged = this.pages.length > 1;
     for (const [i, b] of this.typeButtons().entries()) skinButton(gfx, b, icons[i], types, inside(b, mx, my));
@@ -786,7 +876,7 @@ export class RecipeScreen extends Screen {
   private drawOptions(gfx: Gfx, mx: number, my: number) {
     const o = this.options();
     if (!o) return;
-    drawSprite(gfx, o.panel.h < this.ySize ? recipeTex.OPTIONS_TAB_JOINED : recipeTex.OPTIONS_TAB, o.panel.x, o.panel.y, o.panel.w, o.panel.h);
+    if (o.panel) drawSprite(gfx, o.panel.h < this.ySize ? recipeTex.OPTIONS_TAB_JOINED : recipeTex.OPTIONS_TAB, o.panel.x, o.panel.y, o.panel.w, o.panel.h);
     skinButton(gfx, o.button, recipeTex.SORT_FAVORITES, true, inside(o.button, mx, my), favoritesFirstOn(), OPTION_ICON_COLORS);
   }
 
@@ -796,7 +886,24 @@ export class RecipeScreen extends Screen {
     if (!img) return;
     const s = img.width / 256;
     nineSlice(gfx, img, 0, 0, 176 + 2 * TRANSPARENCY, 166 + 2 * TRANSPARENCY, s,
-      this.gl - TRANSPARENCY, this.gt - TRANSPARENCY, X_SIZE + 2 * TRANSPARENCY, this.ySize + 2 * TRANSPARENCY, BORDER + TRANSPARENCY);
+      this.gl - TRANSPARENCY, this.gt - TRANSPARENCY, this.xSize + 2 * TRANSPARENCY, this.ySize + 2 * TRANSPARENCY, BORDER + TRANSPARENCY);
+  }
+
+  /** On phones, a name too long for its plate goes on two lines where there is room. */
+  private drawLongName(gfx: Gfx, name: string, r: Rect) {
+    if (!this.phone || r.h < 20 || stringWidth(name) <= r.w - 2) return false;
+    const [first, ...rest] = splitString(name, r.w - 4, true);
+    for (const [i, line] of [first, rest.join(' ')].entries()) {
+      const t = cropText(line.trim(), r.w - 2);
+      drawString(gfx, t, r.x + Math.trunc((r.w - stringWidth(t)) / 2), r.y + Math.trunc((r.h - 18) / 2) + 1 + i * 9, 0xffffffff, true);
+    }
+    return true;
+  }
+
+  /** "Page n/m", or the numbers alone where that doesn't fit. */
+  private pageText(r: Rect) {
+    const n = this.page + 1, m = Math.max(1, this.pages.length), t = word('nei.recipe.page', n, m);
+    return this.phone && stringWidth(t) > r.w - 2 ? `${n}/${m}` : t;
   }
 
   private drawHeader(gfx: Gfx, mx: number, my: number) {
@@ -804,28 +911,31 @@ export class RecipeScreen extends Screen {
     gfx.fill(ta.x, ta.y, ta.w, ta.h, 0x30000000);
     gfx.fill(pa.x, pa.y, pa.w, pa.h, 0x30000000);
     const h = this.handler();
-    const textMiddle = Math.trunc((BUTTON_W - 9) / 2);
-    if (h) {
-      const title = cropText(this.structurePage()?.title() ?? h.name.trim(), ta.w - 2);
+    const middle = (r: Rect) => r.y + Math.trunc((r.h + 1 - 9) / 2);
+    const name = h && (this.structurePage()?.title() ?? h.name.trim());
+    if (name && !this.drawLongName(gfx, name, ta)) {
+      const title = cropText(name, ta.w - 2);
       const tw = stringWidth(title);
-      const tx = this.gl + Math.trunc((X_SIZE - tw) / 2), ty = ta.y + textMiddle;
+      const mid = this.phone ? ta.x + Math.trunc(ta.w / 2) : this.gl + X_SIZE / 2;
+      const tx = mid - Math.ceil(tw / 2), ty = middle(ta);
       const hover = inside({ x: tx, y: ty, w: tw, h: 9 }, mx, my);
-      drawString(gfx, title, this.gl + X_SIZE / 2 - Math.trunc(tw / 2), ty, hover ? 0xffffff55 : 0xffffffff, true);
+      drawString(gfx, title, mid - Math.trunc(tw / 2), ty, hover ? 0xffffff55 : 0xffffffff, true);
     }
     const sb = this.searchButton();
     neiButton(gfx, sb, !this.searchable() ? Btn.DISABLED : inside(sb, mx, my) || this.searching() ? Btn.HOVER : Btn.NORMAL);
     const sprites = texture('nei:textures/nei_sprites.png');
     if (sprites) {
       const k = sprites.width / 256;
-      gfx.image(sprites, 0, 76 * k, 10 * k, 10 * k, sb.x + 1, sb.y + 1, 10, 10);
+      gfx.image(sprites, 0, 76 * k, 10 * k, 10 * k, sb.x + Math.trunc((sb.w - 10) / 2), sb.y + Math.trunc((sb.h - 10) / 2), 10, 10);
     }
-    const pageText = word('nei.recipe.page', this.page + 1, Math.max(1, this.pages.length));
+    const pageText = this.pageText(pa), pageMid = this.phone ? pa.x + Math.trunc(pa.w / 2) : this.gl + X_SIZE / 2;
     if (this.searching()) this.drawSearch(gfx, mx, my);
-    else drawString(gfx, pageText, this.gl + X_SIZE / 2 - Math.trunc(stringWidth(pageText) / 2), pa.y + textMiddle, 0xffffffff, true);
+    else drawString(gfx, pageText, pageMid - Math.trunc(stringWidth(pageText) / 2), middle(pa), 0xffffffff, true);
 
-    for (const [i, b] of this.typeButtons().entries()) guiButton(gfx, b, i ? '>' : '<', inside(b, mx, my) ? Btn.HOVER : Btn.NORMAL);
+    const button = this.phone ? plainButton : guiButton;
+    for (const [i, b] of this.typeButtons().entries()) button(gfx, b, i ? '>' : '<', inside(b, mx, my) ? Btn.HOVER : Btn.NORMAL);
     const paged = this.pages.length > 1;
-    for (const [i, b] of this.pageButtons().entries()) guiButton(gfx, b, i ? '>' : '<', !paged ? Btn.DISABLED : inside(b, mx, my) ? Btn.HOVER : Btn.NORMAL);
+    for (const [i, b] of this.pageButtons().entries()) button(gfx, b, i ? '>' : '<', !paged ? Btn.DISABLED : inside(b, mx, my) ? Btn.HOVER : Btn.NORMAL);
   }
 
   private drawTabs(gfx: Gfx, mx: number, my: number) {
@@ -1109,7 +1219,17 @@ export class RecipeScreen extends Screen {
     const cat = this.catalysts();
     if (!cat) return;
     const { rect } = cat;
-    if (this.modern) {
+    if (this.phone) {
+      if (this.modern) drawSprite(gfx, recipeTex.CATALYST_SLOT, rect.x, rect.y, rect.w, rect.h);
+      else {
+        const fg = texture('nei:textures/slot.png');
+        if (fg) nineSlice(gfx, fg, 0, 0, fg.width, fg.height, fg.width / 18, rect.x, rect.y, rect.w, rect.h, 1);
+      }
+      if (cat.more) {
+        if (this.modern) skinButton(gfx, cat.more, recipeTex.ICON_NEXT, true, inside(cat.more, mx, my));
+        else neiButton(gfx, cat.more, Btn.NORMAL, '>');
+      }
+    } else if (this.modern) {
       drawSprite(gfx, rect.h < this.ySize ? recipeTex.CATALYST_TAB_JOINED : recipeTex.CATALYST_TAB, rect.x, rect.y, rect.w, rect.h);
       drawSprite(gfx, recipeTex.CATALYST_SLOT, rect.x + 6 - 1, rect.y + 6 - 1, rect.w - 6 - 3 + 2, rect.h - 12 + 2);
     } else {
@@ -1130,7 +1250,7 @@ export class RecipeScreen extends Screen {
   mouseDown(mx: number, my: number, b: number) {
     if (b === 0 && this.searchable() && inside(this.searchButton(), mx, my)) return this.toggleSearch(), true;
     if (this.searching() && this.searchField.mouseDown(mx, my, b)) return true;
-    if (this.overlay.mouseDown(mx, my, b)) return true;
+    if (!this.phone && this.overlay.mouseDown(mx, my, b)) return true;
     if (this.structurePage()?.mouseDown(mx, my, b)) return true;
     if (b !== 0 && b !== 1) return true;
     // BetterQuesting's tab: clicking a quest's name opens the quest (QuestRecipeHandler.mouseClicked).
@@ -1145,6 +1265,8 @@ export class RecipeScreen extends Screen {
       return true;
     }
     if (b === 0) {
+      const more = this.catalysts()?.more;
+      if (more && inside(more, mx, my)) return this.turnCatalysts(1), true;
       const fav = this.favoriteAt(mx, my);
       if (fav) return this.toggleFavorite(fav.recipe), true;
       const sh = this.shareAt(mx, my);
@@ -1164,9 +1286,8 @@ export class RecipeScreen extends Screen {
       for (const { i, r } of this.tabs()) if (inside(r, mx, my)) return this.setType(i), true;
       const arrows = this.tabArrows();
       if (arrows) {
-        const pages = Math.ceil(this.list.length / this.tabsPerPage());
-        if (inside(arrows[0], mx, my)) return (this.tabPage = (this.tabPage + pages - 1) % pages), true;
-        if (inside(arrows[1], mx, my)) return (this.tabPage = (this.tabPage + 1) % pages), true;
+        if (inside(arrows[0], mx, my)) return this.turnTabs(-1), true;
+        if (inside(arrows[1], mx, my)) return this.turnTabs(1), true;
       }
       const [p, n] = this.typeButtons();
       if (inside(p, mx, my)) return this.setType(this.type - 1), true;
@@ -1183,7 +1304,7 @@ export class RecipeScreen extends Screen {
     return true;
   }
   mouseUp(mx: number, my: number, b: number) {
-    this.overlay.mouseUp(mx, my, b);
+    if (!this.phone) this.overlay.mouseUp(mx, my, b);
     this.structurePage()?.mouseUp(mx, my, b);
     return true;
   }
@@ -1193,19 +1314,40 @@ export class RecipeScreen extends Screen {
     const opts = this.options();
     const tabs = this.modern ? TAB2_H - 4 : TAB;
     return (
-      inside({ x: this.gl - TRANSPARENCY, y: this.gt - tabs, w: X_SIZE + 2 * TRANSPARENCY, h: this.ySize + tabs + TRANSPARENCY }, mx, my) ||
+      inside({ x: this.gl - TRANSPARENCY, y: this.gt - tabs, w: this.xSize + 2 * TRANSPARENCY, h: this.ySize + tabs + TRANSPARENCY }, mx, my) ||
       (!!cat && inside(cat.rect, mx, my)) ||
-      (!!opts && inside(opts.panel, mx, my))
+      (!!opts?.panel && inside(opts.panel, mx, my))
     );
   }
 
+  private turnTabs(d: number) {
+    const pages = Math.ceil(this.list.length / this.tabsPerPage());
+    this.tabPage = (this.tabPage + pages + d) % pages;
+  }
+  private turnCatalysts(d: number) {
+    this.catPage = Math.max(0, this.catPage + d);
+  }
+
   private pager = new SwipePager((d) => this.changePage(d));
+  private phonePagers = {
+    page: new SwipePager((d) => this.changePage(d), PHONE_SWIPE),
+    type: new SwipePager((d) => this.list.length > 1 && this.setType(this.type + d), PHONE_SWIPE),
+    tabs: new SwipePager((d) => this.turnTabs(d), PHONE_SWIPE),
+    catalysts: new SwipePager((d) => this.turnCatalysts(d), PHONE_SWIPE),
+  };
 
   /** Touch: a swipe over the recipes turns their pages, one over NEI's item list that list's. */
   touchDrag(mx: number, my: number, pinch = false): TouchView | null | undefined {
     const st = this.structurePage()?.touchDrag(mx, my, pinch);
     if (st !== undefined) return st;
     if (pinch) return undefined;
+    if (this.phone) {
+      const { phonePagers: by, phone } = this, cat = this.catalysts();
+      if (my < this.gt) return by.tabs;
+      if (my < phone.recipes.y) return by.type;
+      if (cat?.more && inside(cat.rect, mx, my)) return by.catalysts;
+      return this.overflow() > 0 && inside(phone.recipes, mx, my) ? this.scroller : by.page;
+    }
     const v = this.overlay.touchDrag(mx, my);
     if (v) return v;
     if (!inside(this.container(), mx, my)) return undefined;
@@ -1213,7 +1355,7 @@ export class RecipeScreen extends Screen {
   }
 
   scroll(mx: number, my: number, d: number) {
-    if (this.overlay.scroll(mx, my, d)) return true;
+    if (!this.phone && this.overlay.scroll(mx, my, d)) return true;
     if (this.structurePage()?.scroll(mx, my, d)) return true;
     // GuiFavoriteButton.mouseScrolled: the wheel over the heart picks which result it stands for.
     const fav = this.favoriteAt(mx, my);
@@ -1255,7 +1397,7 @@ export class RecipeScreen extends Screen {
       else this.toggleSearch();
       return true;
     }
-    if (this.overlay.key(e, lmx, lmy)) return true;
+    if (!this.phone && this.overlay.key(e, lmx, lmy)) return true;
     const sp = this.structurePage();
     if (sp?.key(e, lmx, lmy)) return true;
     const k = e.key.toLowerCase();
@@ -1285,12 +1427,12 @@ export class RecipeScreen extends Screen {
     if ((k === 'r' || k === 'u') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const mode = k === 'r' ? 'recipe' : 'usage';
       const hit = this.lastMouse ? this.hovered(this.lastMouse[0], this.lastMouse[1]) : null;
-      const item = hit?.item ?? sp?.hovered(lmx, lmy) ?? this.overlay.hoveredItem(lmx, lmy);
+      const item = hit?.item ?? sp?.hovered(lmx, lmy) ?? (this.phone ? null : this.overlay.hoveredItem(lmx, lmy));
       if (item !== null && item !== undefined) {
         this.open(this, itemKeyAt(item), mode);
         return true;
       }
-      const bm = this.overlay.hoveredBookmark(lmx, lmy);
+      const bm = this.phone ? null : this.overlay.hoveredBookmark(lmx, lmy);
       if (bm) {
         this.open(this, bm.key, mode, bm.rid);
         return true;
@@ -1327,7 +1469,7 @@ export class RecipeScreen extends Screen {
 
   tooltip(mx: number, my: number): Tooltip {
     this.lastMouse = [mx, my];
-    const panelTip = this.overlay.tooltip(mx, my);
+    const panelTip = this.phone ? null : this.overlay.tooltip(mx, my);
     if (panelTip) return panelTip;
     const st = this.structurePage()?.tooltip(mx, my);
     if (st) return st;
@@ -1391,7 +1533,13 @@ export class RecipeScreen extends Screen {
   }
 
   drawTooltip(gfx: Gfx, lines: (string | TipLine)[], mx: number, my: number) {
-    drawMultilineTip(gfx, lines, mx + 12, my - 12, this.width, this.height);
+    // At a phone's scale the longest lines are wider than the screen.
+    const w = this.phone ? Math.max(...lines.map((l) => (typeof l === 'string' ? stringWidth(l) : l.width))) : 0;
+    const k = Math.min(1, (this.width - 4) / (w + 16));
+    gfx.push();
+    gfx.scale(k);
+    drawMultilineTip(gfx, lines, mx / k + 12, my / k - 12, this.width / k, this.height / k);
+    gfx.pop();
   }
 }
 

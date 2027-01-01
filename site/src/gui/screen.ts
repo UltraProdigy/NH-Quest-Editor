@@ -134,6 +134,10 @@ export abstract class Screen {
   fitsKeyboard() {
     return false;
   }
+  /** The GUI scale a screen is shown at whatever the setting, for a canvas of W x H device pixels. */
+  ownScale(_W: number, _H: number, _dpr: number): number | null {
+    return null;
+  }
   /** Called after the screen is shown again (returning from a child screen). */
   resumed() {}
   /** Called when another screen takes its place. */
@@ -441,7 +445,8 @@ export class Host {
     if (this.canvas.width !== W) this.canvas.width = W;
     if (this.canvas.height !== H) this.canvas.height = H;
     // ScaledResolution never goes past the largest scale that keeps at least 320x240 GUI pixels.
-    this.scale = this.scaleSetting > 0 ? Math.max(this.minScale(), Math.min(this.scaleSetting, this.maxScale())) : this.autoScale();
+    this.scale = this.screen?.ownScale(W, H, dpr)
+      ?? (this.scaleSetting > 0 ? Math.max(this.minScale(), Math.min(this.scaleSetting, this.maxScale())) : this.autoScale());
     this.w = Math.ceil(W / this.scale);
     this.h = Math.ceil(H / this.scale);
     this.gfx.g.imageSmoothingEnabled = false;
