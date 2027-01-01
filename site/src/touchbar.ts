@@ -1,16 +1,18 @@
 // The touch bar: buttons for what a keyboard and a right mouse button do, on phones and tablets.
 // Back (Backspace), the inventory key E (between NEI and the last book looked at) and a right
-// click for the next tap (an item's usages, the quest menu). It shows once the screen is touched,
+// click for the next tap (an item's usages, the quest menu); on phones also the menu (phoneMenu.ts). It shows once the screen is touched,
 // in a strip of its own beside the GUI (at the right in landscape, at the bottom in portrait), so
 // it never covers anything.
 
 import { touchInput, type Host, type Screen } from './gui/screen.ts';
 import { BOOKS, bookOf, eKey, eTarget } from './books.ts';
+import { phoneMenu } from './phoneMenu.ts';
 
 const svg = (body: string) =>
   `<svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" shape-rendering="crispEdges" fill="currentColor">${body}</svg>`;
 
 const ICONS = {
+  menu: svg('<path d="M2 3h12v2H2zM2 7h12v2H2zM2 11h12v2H2z"/>'),
   back: svg('<rect x="6" y="3" width="2" height="2"/><rect x="4" y="5" width="2" height="2"/><rect x="2" y="7" width="12" height="2"/><rect x="4" y="9" width="2" height="2"/><rect x="6" y="11" width="2" height="2"/>'),
   // A crafting grid: NEI's item list.
   items: svg('<path d="M2 2h12v12H2zM3 3v4h4V3zm6 0v4h4V3zM3 9v4h4V9zm6 0v4h4V9z"/>'),
@@ -37,6 +39,7 @@ export function installTouchBar(host: Host) {
     bar.appendChild(b);
     return b;
   };
+  const menu = button('menu', 'Menu', ICONS.menu);
   const back = button('act', 'Back', ICONS.back);
   const nei = button('act', 'Items (E)', ICONS.items);
   const right = button('act', 'Right click: the next tap is a right click (an item\'s uses)', ICONS.right);
@@ -51,6 +54,10 @@ export function installTouchBar(host: Host) {
   };
   const press = (s: Screen, key: string) => s.key(new KeyboardEvent('keydown', { key }));
 
+  menu.addEventListener('click', () => {
+    leaveField();
+    phoneMenu.open();
+  });
   back.addEventListener('click', () => {
     const s = screen();
     if (!s) return;

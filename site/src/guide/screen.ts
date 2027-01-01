@@ -1,5 +1,5 @@
 // The guide reader: GuideNH's screen, with its list of pages at the left and the page beside it. On narrow
-// screens the list is a strip that opens over the page. Loaded when the guide is first opened (main.ts).
+// screens the list is a strip (on phones a bar above the page) that opens over the page. Loaded when the guide is first opened (main.ts).
 
 import { Screen } from '../gui/screen.ts';
 import { withTranslation } from '../language.ts';
@@ -68,6 +68,8 @@ const WIDE = 420;
 const NAV_W = 150;
 const STRIP = 10;
 const HEAD = 16;
+/** The bar that opens the list on phones. */
+const PAGES_H = 18;
 const ROW = 12;
 const MAX_DOC = 640;
 const PAD = 8;
@@ -466,6 +468,34 @@ class NavHead extends BasePanel {
   }
 }
 
+/** On phones, in place of the strip: a bar above the page that opens the list, easy to see and to tap. */
+class PagesBar extends BasePanel {
+  private z: number;
+  private open: () => void;
+  constructor(r: Rect, z: number, open: () => void) {
+    super(r);
+    this.z = z;
+    this.open = open;
+  }
+  draw(gfx: Gfx) {
+    const r = this.transform, h = r.h() / this.z;
+    gfx.push();
+    gfx.translate(r.x(), r.y());
+    gfx.scale(this.z);
+    gfx.fill(0, 0, r.w() / this.z, h, 0xff202024);
+    gfx.fill(0, h - 1, r.w() / this.z, 1, 0xff5a5a5a);
+    const y = (h - 9) / 2;
+    for (let i = 0; i < 3; i++) gfx.fill(6, y + i * 3, 9, 1, 0xffffffff);
+    drawString(gfx, 'Guide pages', 20, y, 0xffffffff);
+    gfx.pop();
+  }
+  mouseDown(mx: number, my: number, b: number) {
+    if (b !== 0 || !contains(this.transform, mx, my)) return false;
+    this.open();
+    return true;
+  }
+}
+
 const text = (value: string): GuideNode => ({ type: 'text', value });
 const tag = (name: string, children: GuideNode[] = [], attrs: Record<string, string> = {}): GuideNode => ({
   type: /^(a|strong|Color)$/.test(name) ? 'mdxJsxTextElement' : 'mdxJsxFlowElement',
@@ -590,7 +620,7 @@ export class GuideScreen extends Screen {
   private content(g: Guide | null): GuideNode[] {
     const say = (s: string) => [tag('p', [text(s)])];
     if (this.state === 'loading') return say('Loading...');
-    if (this.state === 'missing') return [tag('h1', [text('Page not found')]), ...say('The guide has no page at this address. Pick one from the list at the left.')];
+    if (this.state === 'missing') return [tag('h1', [text('Page not found')]), ...say('The guide has no page at this address. Pick one from the list of pages.')];
     if (this.state === 'ready' && g && this.links) {
       return [
         tag('h1', [text(this.subject())]), ...say('The guide has several pages about this:'),
@@ -841,7 +871,8 @@ export class GuideScreen extends Screen {
     const wide = W / z >= WIDE;
     if (wide) this.overlay = false;
     const open = wide ? nav.open : this.overlay;
-    const strip = Math.round(STRIP * z);
+    const top = isPhone() && !(wide && open) ? Math.round(PAGES_H * z) : 0;
+    const strip = top ? 0 : Math.round(STRIP * z);
     const navW = Math.round(open ? Math.min(NAV_W * (wide ? 1 : 1.3) * z, W - 24) : strip);
     const x0 = wide ? navW : strip;
 
@@ -849,7 +880,7 @@ export class GuideScreen extends Screen {
     // At the right the credits' mark has its place, but on phones.
     const margin = wide ? 10 : 2, right = isPhone() ? margin : 10;
     const w = Math.min(Math.round(MAX_DOC * z), W - x0 - margin - right);
-    let box = new Rect(x0 + margin + Math.floor((W - x0 - margin - right - w) / 2), wide ? 6 : 2, w, H - (wide ? 12 : 4));
+    let box = new Rect(x0 + margin + Math.floor((W - x0 - margin - right - w) / 2), top + (wide ? 6 : 2), w, H - top - (wide ? 12 : 4));
     let src: Place | null = null;
     if (this.canEdit && (this.file || this.source)) {
       const narrow = box.rw < SPLIT, sh = Math.round(EDIT_H * z) * (narrow && this.source ? 2 : 1);
@@ -896,8 +927,9 @@ export class GuideScreen extends Screen {
       else this.overlay = !this.overlay;
       this.host.refresh();
     };
+    if (top) this.root.add(new PagesBar(new Rect(0, 0, W, top), z, toggle));
     if (!open) {
-      this.root.add(new NavHead(new Rect(0, 0, strip, H), false, toggle));
+      if (!top) this.root.add(new NavHead(new Rect(0, 0, strip, H), false, toggle));
       return src;
     }
     if (!wide) this.root.add(new Fill(new Rect(0, 0, W, H), 0x80000000, 0, toggle));

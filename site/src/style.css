@@ -123,6 +123,11 @@ body.touch #app {
   touch-action: none;
 }
 
+/* The phone menu's button: other screens have the tab bar. */
+body:not(.phone) #touchbar .menu {
+  display: none;
+}
+
 #touchbar button:active {
   background: #6e6e78;
 }

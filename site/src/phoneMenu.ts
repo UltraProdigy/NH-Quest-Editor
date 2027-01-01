@@ -1,6 +1,6 @@
 // The phone menu: on phone-sized touch screens the tab bar gives way to a menu under the page. A
-// swipe right from the left edge slides the page away to show it; a swipe left, a tap on the page
-// or Back closes it. A screen with tabs of its own (menuRows) has them listed under the site's.
+// swipe right from the left edge, or the touch bar's Menu button, slides the page away to show it; a
+// swipe left, a tap on the page or Back closes it. A screen with tabs of its own (menuRows) has them listed under the site's.
 
 import { Gfx } from './gui/core.ts';
 import type { Host, Screen } from './gui/screen.ts';
@@ -51,6 +51,9 @@ const rowsOf = (s: Screen | null): MenuRow[] => (s as { menuRows?(): MenuRow[] }
 
 /** Whether the menu stands in for the tab bar. */
 export const isPhone = () => document.body.classList.contains('phone');
+
+/** Opens the menu, for the touch bar's button: browsers may take the swipe for their own Back. */
+export const phoneMenu = { open: () => {} };
 
 type Row = { id: BookId | 'share' | 'settings' | MenuRow; y: number };
 
@@ -213,6 +216,12 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
     width = Math.min(Math.max(240, want), Math.round(window.innerWidth * 0.8));
     body.style.setProperty('--menu-w', `${width}px`);
     drawn = '';
+  };
+
+  phoneMenu.open = () => {
+    if (!phone || open) return;
+    prepare();
+    void settle(true);
   };
 
   /** Where a released drag goes: past 40% or a fast flick opens it. */
