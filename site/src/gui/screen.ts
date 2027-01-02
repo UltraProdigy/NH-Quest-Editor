@@ -61,8 +61,8 @@ export abstract class Screen {
     const popup = this.popup as (Panel & { stays?: boolean }) | null;
     this.popup = null;
     if (this.useMargins) {
-      const mx = 16, my = 16;
-      t.pad = [mx, my, mx, my];
+      const m = this.margin();
+      t.pad = [m, m, m, m];
     }
     this.root = new CanvasEmpty(t);
     this.build();
@@ -133,6 +133,10 @@ export abstract class Screen {
   /** Whether the screen is laid out again to the part above the on-screen keyboard, instead of moved up. */
   fitsKeyboard() {
     return false;
+  }
+  /** The space left around a screen that uses margins. */
+  margin() {
+    return 16;
   }
   /** The GUI scale a screen is shown at whatever the setting, for a canvas of W x H device pixels. */
   ownScale(_W: number, _H: number, _dpr: number): number | null {

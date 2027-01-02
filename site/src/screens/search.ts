@@ -6,13 +6,14 @@ import { tex, col } from '../gui/theme.ts';
 import { PanelButton, PanelTextBox, PanelGeneric, CanvasTextured, CanvasScrolling, PanelVScrollBar, itemTexture } from '../gui/widgets.ts';
 import { PanelTextField } from '../gui/textfield.ts';
 import { tr } from '../gui/lang.ts';
-import { stripFormatting } from '../gui/font.ts';
+import { stringWidth, stripFormatting } from '../gui/font.ts';
+import { splitString } from '../gui/text.ts';
 import { itemName } from '../gui/items.ts';
 import { quest as getQuest, line as getLine, shownLines } from '../store.ts';
 import type { ItemRef } from '../lib/model.ts';
 import { PanelButtonQuest } from './questCanvas.ts';
 import { QuestScreen } from './quest.ts';
-import { isPhone, phoneGui } from '../phoneMenu.ts';
+import { isPhone, phoneGui, PHONE_MARGIN } from '../phoneMenu.ts';
 
 let prevSearch = '';
 
@@ -50,6 +51,13 @@ function collect(): Entry[] {
   return entries;
 }
 
+/** The width to wrap a name at so that it fits `w`: the game's wrapping leaves out what bold adds. */
+function wrapAt(name: string, w: number) {
+  let at = w;
+  while (at > w / 2 && splitString(name, at).some((l) => stringWidth(l.trimEnd()) > w)) at -= 4;
+  return at;
+}
+
 export class SearchScreen extends Screen {
   private results!: CanvasScrolling;
   private timer = 0;
@@ -68,6 +76,9 @@ export class SearchScreen extends Screen {
 
   ownScale(W: number, H: number, dpr: number) {
     return W < H ? phoneGui(dpr) : null;
+  }
+  margin() {
+    return isPhone() ? PHONE_MARGIN : super.margin();
   }
   /** The results stay above the keyboard. */
   fitsKeyboard() {
@@ -107,7 +118,8 @@ export class SearchScreen extends Screen {
     const width = this.results.transform.w();
     const panels: Panel[] = [];
     const seen = new Set<string>();
-    let i = 0;
+    const phone = isPhone();
+    let y = 0;
     for (const e of collect()) {
       const match = !q || e.haystack.includes(q) || e.taskTexts.some((t) => t.toLowerCase().includes(q));
       if (!match) continue;
@@ -116,13 +128,16 @@ export class SearchScreen extends Screen {
       seen.add(key);
       const quest = getQuest(e.questId)!;
       const line = getLine(e.lineId)!;
-      const y = i * 32;
-      panels.push(new PanelButton(new Rect(0, y, width, 32), { onClick: () => this.host.navigateToQuestOnMap(this, e.questId, e.lineId) }));
-      panels.push(new PanelButtonQuest(new Rect(2, y + 2, 28, 28), quest, () => this.host.show(new QuestScreen(this, e.questId))));
+      // On phones a long name goes on as many lines as it needs.
+      const name = phone ? new PanelTextBox(new Rect(36, y + 20, wrapAt(quest.name, width - 40), 0), quest.name, true) : new PanelTextBox(new Rect(36, y + 20, width - 36, 16), quest.name);
+      const h = phone ? Math.max(32, 23 + name.transform.h()) : 32;
+      panels.push(new PanelButton(new Rect(0, y, width, h), { onClick: () => this.host.navigateToQuestOnMap(this, e.questId, e.lineId) }));
+      panels.push(new PanelButtonQuest(new Rect(2, y + Math.trunc(h / 2) - 14, 28, 28), quest, () => this.host.show(new QuestScreen(this, e.questId))));
       if (line.icon) panels.push(new PanelGeneric(new Rect(36, y + 2, 14, 14), itemTexture(line.icon)));
-      panels.push(new PanelTextBox(new Rect(56, y + 6, width - 56, 16), line.name));
-      panels.push(new PanelTextBox(new Rect(36, y + 20, width - 36, 16), quest.name));
-      i++;
+      const title = new PanelTextBox(new Rect(56, y + 6, width - 56, 16), line.name);
+      title.crop = phone;
+      panels.push(title, name);
+      y += h;
     }
     this.results.reset();
     this.results.addAll(panels);

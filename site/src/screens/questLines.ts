@@ -35,7 +35,7 @@ import { pathFor } from '../address.ts';
 import { CompareScreen, compareUi } from './compare.ts';
 import { compareStart } from '../tabs.ts';
 import { addSideSwitch } from './sideSwitch.ts';
-import { isPhone, phoneGui } from '../phoneMenu.ts';
+import { isPhone, phoneGui, PHONE_MARGIN } from '../phoneMenu.ts';
 
 const GRAY = staticColor(0xff444444);
 const WHITE = staticColor(0xffffffff);
@@ -98,15 +98,28 @@ export class QuestLinesScreen extends Screen {
     return W < H ? phoneGui(dpr) : null;
   }
 
+  margin() {
+    return isPhone() ? PHONE_MARGIN : super.margin();
+  }
+
+  private edge() {
+    return isPhone() ? 5 : 8;
+  }
+  private top() {
+    return isPhone() ? 22 : 24;
+  }
+
   /** How tall a button of the side bar is: on phones, as tall as they all fit. */
   private sideHeight() {
     const edits = (canEdit() ? 1 : 0) + (editing.on ? 1 : 0);
     const n = 6 + (reviewHooks.active() ? 1 : 0) + 2 + (canChange() ? 1 : 0) + (version.list.length > 1 ? 1 : 0) + edits;
-    return isPhone() ? Math.max(16, Math.min(26, Math.floor((this.height - 40) / n))) : 16;
+    return isPhone() ? Math.max(16, Math.min(26, Math.floor((this.height - PHONE_MARGIN * 2 - this.top() - this.edge()) / n))) : 16;
   }
 
   build() {
     const B = this.sideHeight();
+    // The edge around everything, and where the map starts.
+    const E = this.edge(), L = E + 32, T = this.top();
     // The questbook may have changed (edit mode): use the line as it is now.
     if (this.selectedLine) this.selectedLine = getLine(this.selectedLine.id) ?? null;
     // Keep the map position across rebuilds (window resizes).
@@ -124,14 +137,14 @@ export class QuestLinesScreen extends Screen {
 
     // Bottom-left: site settings (where the editor's buttons would be) and search.
     bg.add(
-      new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -8 - B, 32, B), {
+      new PanelButton(Transform.at(Align.BOTTOM_LEFT, E, -E - B, 32, B), {
         icon: icon('gear'),
         tooltip: ['Site settings'],
         onClick: () => this.host.show(new SettingsScreen(this)),
       }),
     );
     bg.add(
-      new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -8 - B * 2, 32, B), {
+      new PanelButton(Transform.at(Align.BOTTOM_LEFT, E, -E - B * 2, 32, B), {
         icon: icon('zoom'),
         tooltip: [tr('betterquesting.gui.search')],
         onClick: () => this.host.show(new SearchScreen(this)),
@@ -139,7 +152,7 @@ export class QuestLinesScreen extends Screen {
     );
     // Reviewing a modpack pull request.
     if (canChange()) bg.add(
-      new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -8 - B * 3, 32, B), {
+      new PanelButton(Transform.at(Align.BOTTOM_LEFT, E, -E - B * 3, 32, B), {
         icon: icon('notice'),
         iconColor: reviewHooks.active() ? pulseColor(staticColor(0xff2f7cf6), WHITE, 2, 0) : null,
         tooltip: reviewHooks.active()
@@ -152,7 +165,7 @@ export class QuestLinesScreen extends Screen {
     // its place in edit mode, so there it shares a row with the edits.
     const compares = version.list.length > 1, shared = compares && canEdit();
     if (compares) bg.add(
-      new PanelButton(shared ? Transform.at(Align.BOTTOM_LEFT, 24, -8 - B * 5, 16, B) : Transform.at(Align.BOTTOM_LEFT, 8, -8 - B * (canChange() ? 4 : 3), 32, B), {
+      new PanelButton(shared ? Transform.at(Align.BOTTOM_LEFT, E + 16, -E - B * 5, 16, B) : Transform.at(Align.BOTTOM_LEFT, E, -E - B * (canChange() ? 4 : 3), 32, B), {
         icon: icon('books'),
         iconColor: version.vs && reviewHooks.active() ? pulseColor(staticColor(0xff2f7cf6), WHITE, 2, 0) : null,
         tooltip: version.vs && reviewHooks.active()
@@ -169,14 +182,14 @@ export class QuestLinesScreen extends Screen {
     if (editing.on) {
       if (canEdit()) {
         bg.add(
-          new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -8 - B * 4, 16, B), {
+          new PanelButton(Transform.at(Align.BOTTOM_LEFT, E, -E - B * 4, 16, B), {
             icon: icon('gear'),
             tooltip: [tr('betterquesting.btn.edit')],
             onClick: () => this.host.show(new QuestLinesEditorScreen(this, isUnlisted(this.selectedLine?.id) ? undefined : this.selectedLine?.id)),
           }),
         );
         bg.add(
-          new PanelButton(Transform.at(Align.BOTTOM_LEFT, 24, -8 - B * 4, 16, B), {
+          new PanelButton(Transform.at(Align.BOTTOM_LEFT, E + 16, -E - B * 4, 16, B), {
             icon: icon('sort'),
             tooltip: isUnlisted(this.selectedLine?.id) ? [tr('betterquesting.btn.designer'), '§7Not for quests in no line: add them to one in the quest line editor'] : [tr('betterquesting.btn.designer')],
             active: !isUnlisted(this.selectedLine?.id),
@@ -185,7 +198,7 @@ export class QuestLinesScreen extends Screen {
         );
       }
       bg.add(
-        new PanelButton(Transform.at(Align.BOTTOM_LEFT, 8, -8 - B * 5, shared ? 16 : 32, B), {
+        new PanelButton(Transform.at(Align.BOTTOM_LEFT, E, -E - B * 5, shared ? 16 : 32, B), {
           icon: icon('paint'),
           tooltip: ['Edits', '§7Undo, redo and download your changes'],
           onClick: () => this.host.show(new EditsScreen(this)),
@@ -195,29 +208,29 @@ export class QuestLinesScreen extends Screen {
 
     // Upright, the count sits at the right edge and the title takes the room left, both cut to fit.
     const up = this.upright();
-    const row = new Transform([0, 0, 1, 0], [60, 12, 10, -24]);
+    const row = new Transform([0, 0, 1, 0], [L + 20, T - 12, 10, -T]);
     const left: GuiRect = {
       get parent() { return row.parent; },
       set parent(p) { row.parent = p; },
       x: () => row.x(), y: () => row.y(), h: () => row.h(), depth: () => row.depth(),
       w: () => Math.max(0, row.w() - stringWidth(this.txCompletion.text) - 8),
     };
-    this.txTitle = bg.add(new PanelTextBox(up ? left : new Transform([0, 0, 0.5, 0], [60, 12, 0, -24]), ''));
+    this.txTitle = bg.add(new PanelTextBox(up ? left : new Transform([0, 0, 0.5, 0], [L + 20, T - 12, 0, -T]), ''));
     this.txTitle.setColor(col('text_header'));
-    this.txCompletion = bg.add(new PanelTextBox(up ? row : new Transform([0, 0, 0.5, 0], [214, 12, -154, -24]), ''));
+    this.txCompletion = bg.add(new PanelTextBox(up ? row : new Transform([0, 0, 0.5, 0], [L + 174, T - 12, -154, -T]), ''));
     this.txCompletion.setColor(col('text_header'));
     if (up) {
       this.txTitle.crop = this.txCompletion.crop = true;
       this.txCompletion.setAlignment(2);
     }
-    this.icoChapter = bg.add(new PanelGeneric(Transform.at(Align.TOP_LEFT, 40, 8, 16, 16), null));
+    this.icoChapter = bg.add(new PanelGeneric(Transform.at(Align.TOP_LEFT, L, T - 16, 16, 16), null));
 
     // Upright, an open tray takes the whole width (the map is closed under it).
-    const trayOpen = () => (up ? new Transform(Align.FULL_BOX, [40, 24, 8, 8], -1) : new Transform(Align.LEFT_EDGE, [40, 24, -40 - 150 - 24, 8], -1));
+    const trayOpen = () => (up ? new Transform(Align.FULL_BOX, [L, T, E, E], -1) : new Transform(Align.LEFT_EDGE, [L, T, -L - 150 - 24, E], -1));
     this.cvFrame = bg.add(
       new CanvasHoverTray(
-        new Transform(Align.FULL_BOX, [up ? 40 : 40 + 150 + 24, 24, 8, 8]),
-        new Transform(Align.FULL_BOX, [40, 24, 8, 8]),
+        new Transform(Align.FULL_BOX, [up ? L : L + 150 + 24, T, E, E]),
+        new Transform(Align.FULL_BOX, [L, T, E, E]),
         tex('aux_frame_0'),
       ),
     );
@@ -229,7 +242,7 @@ export class QuestLinesScreen extends Screen {
     // Quest line list.
     this.cvChapterTray = bg.add(
       new CanvasHoverTray(
-        new Transform(Align.LEFT_EDGE, [40, 24, -24, 8], -1),
+        new Transform(Align.LEFT_EDGE, [L, T, 16 - L, E], -1),
         trayOpen(),
         tex('panel_inner'),
       ),
@@ -263,7 +276,7 @@ export class QuestLinesScreen extends Screen {
     // Quest line description.
     this.cvDescTray = bg.add(
       new CanvasHoverTray(
-        new Transform(Align.LEFT_EDGE, [40, 24, -24, 8], -1),
+        new Transform(Align.LEFT_EDGE, [L, T, 16 - L, E], -1),
         trayOpen(),
         tex('panel_inner'),
       ),
@@ -285,9 +298,9 @@ export class QuestLinesScreen extends Screen {
     };
 
     // Left side bar.
-    let yOff = 24;
+    let yOff = T;
     const side = (o: ConstructorParameters<typeof PanelButton>[1]) => {
-      const b = bg.add(new PanelButton(Transform.at(Align.TOP_LEFT, 8, yOff, 32, B, -2), o));
+      const b = bg.add(new PanelButton(Transform.at(Align.TOP_LEFT, E, yOff, 32, B, -2), o));
       yOff += B;
       return b;
     };
@@ -367,7 +380,7 @@ export class QuestLinesScreen extends Screen {
         icon: icon('refresh'),
         tooltip: [
           `Showing: the questbook ${reviewHooks.sideLong(reviewHooks.showingBefore())}`,
-          '§7Click or press B to switch',
+          isPhone() ? '§7Tap to switch' : '§7Click or press B to switch',
         ],
         onClick: () => reviewHooks.toggleBefore(),
       });

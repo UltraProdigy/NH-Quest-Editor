@@ -21,7 +21,7 @@ import { QuestEditorScreen } from './editor/questEditor.ts';
 import { PanelFill } from './questCanvas.ts';
 import { reviewHooks, STATUS_COLOR, type QuestArea } from '../review/hooks.ts';
 import { addSideSwitch } from './sideSwitch.ts';
-import { isPhone, phoneGui } from '../phoneMenu.ts';
+import { isPhone, phoneGui, PHONE_MARGIN } from '../phoneMenu.ts';
 import { questGuide } from '../books.ts';
 
 const mono = (s: string) => (forceMonochrome ? stripFormatting(s) : s);
@@ -67,6 +67,10 @@ export class QuestScreen extends Screen {
     return W < H ? phoneGui(dpr, 1.25) : null;
   }
 
+  margin() {
+    return isPhone() ? PHONE_MARGIN : super.margin();
+  }
+
   private pos() {
     let p = scrolls.get(this.questId);
     if (!p) scrolls.set(this.questId, (p = { task: 0, reward: 0, desc: 0 }));
@@ -84,7 +88,9 @@ export class QuestScreen extends Screen {
     const bg = this.root.add(new CanvasTextured(new Transform(Align.FULL_BOX, [0, 0, 0, 0]), tex('panel_main')));
     // Upright on a phone, bigger buttons go over the name.
     const phone = isPhone(), tall = phone && this.width < this.height, B = tall ? 28 : phone ? 22 : 16, down = tall ? 30 : 0;
-    const btnY = phone && !tall ? 8 : 10, low = tall ? 24 : phone ? 20 : 16;
+    // On its side, a phone has the description down the whole left half and the rest in the other.
+    const wide = phone && !tall, E = phone ? 10 : 16;
+    const btnY = phone ? 6 : 10, low = tall ? 24 : phone ? 20 : 16;
     bg.add(new PanelTextBox(new Transform(Align.TOP_EDGE, [tall ? 12 : 0, 16 + down, tall ? 12 : 0, -32 - down * (tall ? 1.3 : 1)]), mono(q.name)).setAlignment(1).setColor(col('text_header')));
     const review = reviewHooks.active();
     let noLineAt = -16;
@@ -104,7 +110,7 @@ export class QuestScreen extends Screen {
           new PanelButton(Transform.at(Align.TOP_RIGHT, -32, 10, 16, 16), {
             icon: icon('notice'),
             iconColor: staticColor(whole ?? STATUS_COLOR.changed),
-            tooltip: [...changes, '', `§7Showing the quest ${reviewHooks.sideLong(reviewHooks.showingBefore())}.`, '§7Click or press B to switch.'],
+            tooltip: [...changes, '', `§7Showing the quest ${reviewHooks.sideLong(reviewHooks.showingBefore())}.`, phone ? '§7Tap to switch.' : '§7Click or press B to switch.'],
             onClick: () => reviewHooks.toggleBefore(),
           }),
         );
@@ -123,23 +129,26 @@ export class QuestScreen extends Screen {
 
     // The site acts like an editor's view: Back plus a (read-only) properties button, or in edit
     // mode BetterQuesting's Edit button.
-    bg.add(new PanelButton(Transform.at(Align.BOTTOM_CENTER, -100, -low, 100, low), { text: tr('gui.back'), onClick: () => this.host.back() }));
+    const foot = (i: number) => (wide
+      ? new Transform([i / 4, 1, (i + 1) / 4, 1], [i % 4 ? 2 : E, -6 - low, i % 4 === 3 ? E : 2, 6])
+      : Transform.at(Align.BOTTOM_CENTER, i * 100 - 100, -low, 100, low));
+    bg.add(new PanelButton(foot(0), { text: tr('gui.back'), onClick: () => this.host.back() }));
     bg.add(
-      new PanelButton(Transform.at(Align.BOTTOM_CENTER, 0, -low, 100, low), canEdit()
+      new PanelButton(foot(1), canEdit()
         ? { text: tr('betterquesting.btn.edit'), onClick: () => this.host.show(new QuestEditorScreen(this, this.questId)) }
         : { text: 'Properties', onClick: () => this.host.show(new PropertiesScreen(this, this.questId)) }),
     );
     const propMark = mark('prop');
-    if (propMark !== null) bg.add(new PanelFill(Transform.at(Align.BOTTOM_CENTER, 2, -19, 96, 2), propMark));
+    if (propMark !== null) bg.add(new PanelFill(wide ? new Transform([0.25, 1, 0.5, 1], [4, -9 - low, 4, 7 + low]) : Transform.at(Align.BOTTOM_CENTER, 2, -19, 96, 2), propMark));
 
     bg.add(
-      new PanelButton(Transform.at(Align.TOP_LEFT, 16, btnY, B, B), {
+      new PanelButton(Transform.at(Align.TOP_LEFT, E, btnY, B, B), {
         icon: icon('copy'),
         tooltip: [tr('betterquesting.btn.copy_description')],
         onClick: () => navigator.clipboard?.writeText(plainText(q.desc, (id) => getQuest(id)?.name ?? null)),
       }),
     );
-    let btnOffset = 18 + B;
+    let btnOffset = E + 2 + B;
     const deps = this.dependencies();
     const preMark = mark('pre');
     if (deps.length || preMark !== null) {
@@ -198,7 +207,7 @@ export class QuestScreen extends Screen {
       );
     }
 
-    const cvInner = bg.add(new CanvasEmpty(new Transform(Align.FULL_BOX, [16, 32 + down, 16, tall ? 30 : 24])));
+    const cvInner = bg.add(new CanvasEmpty(new Transform(Align.FULL_BOX, [E, wide ? 31 : 32 + down, E, tall ? 30 : wide ? 32 : 24])));
 
     // A screen taller than wide (a phone held upright) has no room for two columns: the
     // description and rewards go above, the tasks below, each the full width.
@@ -207,29 +216,29 @@ export class QuestScreen extends Screen {
     // exchanges but no rewards still gets the reward column (without the Claim button).
     const hasClaim = q.rewards.length > 0;
     const hasReward = hasClaim || questTrades(q.id).length > 0;
-    this.descPanel(cvInner, hasReward, stacked);
+    this.descPanel(cvInner, hasReward && !wide, stacked);
     if (hasClaim) {
-      cvInner.add(
-        new PanelButton(stacked ? new Transform([0, 1, 0.5, 1], [0, -16, 4, 0]) : new Transform([0, 1, 0.5, 1], [0, -16, 8, 0]), {
+      (wide ? bg : cvInner).add(
+        new PanelButton(wide ? foot(2) : stacked ? new Transform([0, 1, 0.5, 1], [0, -16, 4, 0]) : new Transform([0, 1, 0.5, 1], [0, -16, 8, 0]), {
           text: tr('betterquesting.btn.claim'),
           active: false,
         }),
       );
     }
-    if (hasReward) {
+    if (hasReward && !wide) {
       const rectReward = stacked ? new Transform([0, 0.3, 1, 0.5], [0, 4, 0, 8]) : new Transform([0, 0.5, 0.5, 1], [0, 0, 8, 16]);
       rectReward.parent = cvInner.transform;
       this.rewardPanel(cvInner, rectReward, q);
     }
-    cvInner.add(
-      new PanelButton(stacked && hasClaim ? new Transform([0.5, 1, 1, 1], [4, -16, 0, 0]) : stacked ? new Transform(Align.BOTTOM_EDGE, [0, -16, 0, 0]) : new Transform([0.5, 1, 1, 1], [8, -16, 0, 0]), {
+    (wide ? bg : cvInner).add(
+      new PanelButton(wide ? (hasClaim ? foot(3) : new Transform([0.5, 1, 1, 1], [2, -6 - low, E, 6])) : stacked && hasClaim ? new Transform([0.5, 1, 1, 1], [4, -16, 0, 0]) : stacked ? new Transform(Align.BOTTOM_EDGE, [0, -16, 0, 0]) : new Transform([0.5, 1, 1, 1], [8, -16, 0, 0]), {
         text: tr('betterquesting.btn.detect_submit'),
         active: false,
       }),
     );
-    const rectTask = stacked ? new Transform(Align.HALF_BOTTOM, [0, 8, 0, 20]) : new Transform(Align.HALF_RIGHT, [8, 16, 0, 16]);
+    const rectTask = stacked ? new Transform(Align.HALF_BOTTOM, [0, 8, 0, 20]) : new Transform(Align.HALF_RIGHT, wide ? [8, 0, 0, 0] : [8, 16, 0, 16]);
     rectTask.parent = cvInner.transform;
-    this.taskPanel(cvInner, rectTask, q);
+    this.taskPanel(cvInner, rectTask, q, wide);
 
     const ls0 = Transform.at(stacked ? Align.MID_LEFT : Align.TOP_CENTER, 0, 0, 0, 0);
     ls0.parent = cvInner.transform;
@@ -366,7 +375,14 @@ export class QuestScreen extends Screen {
     const cs = (this.csReward = pn.add(new CanvasScrolling(new Transform(Align.FULL_BOX, [0, 0, 8, 0]))));
     const bar = pn.add(new PanelVScrollBar(new Transform(Align.RIGHT_EDGE, [-8, 0, 0, 0])));
     cs.scrollY = bar;
-    let y = 0;
+    cs.addAll(this.rewards(rect, q, 0));
+    cs.setScrollY(this.pos().reward);
+    cs.updatePanelScroll();
+    bar.enabled = cs.scrollBounds.rh > 0;
+  }
+
+  /** The rewards and exchanges, from `y` down. */
+  private rewards(rect: GuiRect, q: Quest, y: number): Panel[] {
     const panels: Panel[] = [];
     q.rewards.forEach((r, i) => {
       const top = y;
@@ -400,13 +416,11 @@ export class QuestScreen extends Screen {
         y += wrap.transform.h();
       }
     }
-    cs.addAll(panels);
-    cs.setScrollY(this.pos().reward);
-    cs.updatePanelScroll();
-    bar.enabled = cs.scrollBounds.rh > 0;
+    return panels;
   }
 
-  private taskPanel(cvInner: CanvasEmpty, rect: GuiRect, q: Quest) {
+  /** `all`: the rewards go under the tasks. */
+  private taskPanel(cvInner: CanvasEmpty, rect: GuiRect, q: Quest, all: boolean) {
     const pn = cvInner.add(new CanvasEmpty(rect));
     const cs = (this.csTask = pn.add(new CanvasScrolling(new Transform(Align.FULL_BOX, [0, 0, 8, 0]))));
     const bar = pn.add(new PanelVScrollBar(new Transform(Align.RIGHT_EDGE, [-8, 0, 0, 0])));
@@ -448,6 +462,10 @@ export class QuestScreen extends Screen {
       }
       y += 8;
     });
+    if (all) {
+      this.csReward = null;
+      panels.push(...this.rewards(rect, q, y));
+    }
     cs.addAll(panels);
     cs.setScrollY(this.pos().task);
     cs.updatePanelScroll();
