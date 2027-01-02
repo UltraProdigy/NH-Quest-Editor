@@ -920,7 +920,7 @@ export class ItemPanelOverlay {
     const sub = this.subsets();
     if (inside(this.bookmarks(), mx, my) || (sub && inside(sub, mx, my))) {
       if (!this.toggleFull) return [word('nei.bookmark.toggle.tip')];
-      return this.full ? ['Show the inventory and bookmarks'] : ['Fullscreen item list', '§7B hides the bookmarks'];
+      return this.full ? ['Show the inventory and bookmarks'] : ['Fullscreen item list', ...(isPhone() ? [] : ['§7B hides the bookmarks'])];
     }
     return null;
   }

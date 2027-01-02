@@ -1058,7 +1058,7 @@ export class GuideScreen extends Screen {
     if (o?.card) return [cardLine(o.card)];
     const tip = o?.tip?.filter(Boolean);
     if (!o || !tip?.length) return null;
-    const hint = !o.link?.page && this.guidePage(o) ? ['§8Press G to open its guide page'] : [];
+    const hint = !isPhone() && !o.link?.page && this.guidePage(o) ? ['§8Press G to open its guide page'] : [];
     if (o.stack) {
       this.neiTip = true;
       return stackTip(o.stack, hint);

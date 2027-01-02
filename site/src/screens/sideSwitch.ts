@@ -4,6 +4,7 @@ import { Transform, type Anchor, type Panel } from '../gui/core.ts';
 import { PanelButton } from '../gui/widgets.ts';
 import { stringWidth } from '../gui/font.ts';
 import { reviewHooks } from '../review/hooks.ts';
+import { isPhone } from '../phoneMenu.ts';
 
 /** Add the switch ending at `right` (from the anchor); returns its width. */
 export function addSideSwitch(parent: { add<T extends Panel>(p: T): T }, anchor: Anchor, right: number, y: number, after?: () => void) {
@@ -18,8 +19,8 @@ export function addSideSwitch(parent: { add<T extends Panel>(p: T): T }, anchor:
       text: on ? `${before ? '§c' : '§a'}§l${names[i]}` : names[i],
       active: !on,
       tooltip: on
-        ? [`Showing the questbook ${reviewHooks.sideLong(before)}`, '§7Press B or click the other side to switch']
-        : [`Show the questbook ${reviewHooks.sideLong(before)}`, '§7B switches too'],
+        ? [`Showing the questbook ${reviewHooks.sideLong(before)}`, isPhone() ? '§7Tap the other side to switch' : '§7Press B or click the other side to switch']
+        : [`Show the questbook ${reviewHooks.sideLong(before)}`, ...(isPhone() ? [] : ['§7B switches too'])],
       onClick: () => {
         reviewHooks.toggleBefore();
         after?.();

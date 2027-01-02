@@ -5,6 +5,7 @@ import { type Gfx, type TipLine, keys as heldKeys } from '../gui/core.ts';
 import { texture } from '../gui/assets.ts';
 import { drawString, stringWidth } from '../gui/font.ts';
 import { hotkey, word } from '../lib/gameWords.ts';
+import { isPhone } from '../phoneMenu.ts';
 
 export const enum Btn { DISABLED = 0, NORMAL = 1, HOVER = 2 }
 
@@ -16,9 +17,10 @@ export const LINESPACE = '\u00a7h';
 
 /**
  * The hotkeys NEI lists for a stack in the recipe window, as far as the site has them: with Alt
- * held the list (GuiContainerManager.collectHotkeyTips), otherwise how to show it.
+ * held the list (GuiContainerManager.collectHotkeyTips), otherwise how to show it. None on phones.
  */
 export function hotkeyLines(cycling: boolean, extra: [string, string][] = []): string[] {
+  if (isPhone()) return [];
   if (!heldKeys.alt) return [holdAlt()];
   const tips: [string, string][] = [
     ['R', word('nei.itempanel.open_crafting')],

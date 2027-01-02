@@ -31,6 +31,7 @@ import { Btn, type Rect, inside, neiButton, nineSlice, hotkeyLines, holdAlt, LIN
 import { hotkey, word } from '../lib/gameWords.ts';
 import { drawRecipeWidget, recipeHeight, formatChance } from './handlers.ts';
 import { acceptsFollowing } from './recipeScreen.ts';
+import { isPhone } from '../phoneMenu.ts';
 
 const SLOT = 18;
 const PADDING = 2;
@@ -1219,7 +1220,7 @@ export class BookmarkPanel {
         tips.sort((a, b) => a[0].length - b[0].length || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
         lines[0] += LINESPACE;
         lines.push(...tips.map(([k, m]) => `§6${k}§8 - §7${m}§r`));
-      } else lines.push(holdAlt());
+      } else if (!isPhone()) lines.push(holdAlt());
       return lines;
     }
     if (this.showsNamespaces() && (inside(this.nsPrev, mx, my) || inside(this.nsNext, mx, my))) return null;

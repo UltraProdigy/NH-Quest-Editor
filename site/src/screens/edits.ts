@@ -10,6 +10,7 @@ import { editing, startEditing, stopEditing, discardEdits, saveNow } from '../ed
 import { exportZip, exportPatch } from '../edit/export.ts';
 import { book } from '../store.ts';
 import { stripFormatting } from '../gui/font.ts';
+import { isPhone } from '../phoneMenu.ts';
 
 export function download(name: string, data: Uint8Array | string, type: string) {
   const blob = new Blob([data as BlobPart], { type });
@@ -80,8 +81,8 @@ export class EditsScreen extends Screen {
       return;
     }
 
-    button(-152, 148, doc.canUndo ? `Undo: ${doc.undoLabel}` : 'Undo', () => doc.undo(), doc.canUndo, ['Ctrl + Z']);
-    button(4, 148, doc.canRedo ? `Redo: ${doc.redoLabel}` : 'Redo', () => doc.redo(), doc.canRedo, ['Ctrl + Y']);
+    button(-152, 148, doc.canUndo ? `Undo: ${doc.undoLabel}` : 'Undo', () => doc.undo(), doc.canUndo, isPhone() ? undefined : ['Ctrl + Z']);
+    button(4, 148, doc.canRedo ? `Redo: ${doc.redoLabel}` : 'Redo', () => doc.redo(), doc.canRedo, isPhone() ? undefined : ['Ctrl + Y']);
     y += 24;
 
     const ch = doc.fileChanges();
