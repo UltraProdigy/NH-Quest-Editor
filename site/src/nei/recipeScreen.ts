@@ -37,14 +37,15 @@ import {
   Btn, type Rect, inside, nineSlice, guiButton, neiButton, drawMultilineTip, hotkeyLines, LINESPACE,
   drawSprite, skinButton, recipeTex, OPTION_ICON_COLORS, ICON_COLORS, FAVORITE_ICON_COLORS,
 } from './draw.ts';
-import { isPhone } from '../phoneMenu.ts';
-import { barHeight, phoneLayout, phoneScale, type PhoneLayout } from './phoneRecipe.ts';
+import { isPhone, type MenuRow } from '../phoneMenu.ts';
+import { actionRects, actionRow, actionShift, barHeight, phoneLayout, phoneScale, type PhoneLayout } from './phoneRecipe.ts';
 import { ItemPanelOverlay, addToHistory, bookmarkHotkeys, searchItemOf } from './itemPanel.ts';
 import { toggleItem, toggleRecipe, recipeAmount, recipeIdOf, parseRecipeId, isRecipeBookmarked, type RecipeStack } from './bookmarks.ts';
 import { favoriteOf, setFavorite, favoritesFirst, favoritesFirstOn, toggleFavoritesFirst, allFavorites } from './favorites.ts';
 import { neiGui } from '../version.ts';
 import { shareLink, recipeRoute } from '../share.ts';
 import { copy, showLink } from '../copyLink.ts';
+import { drawAsNei } from '../book/draw.ts';
 import { previewMode } from '../address.ts';
 import { previewHeight, previewGap } from '../previewSize.ts';
 
@@ -162,6 +163,21 @@ export class RecipeScreen extends Screen {
     const i = itemIndexOf(this.itemKey);
     const name = i !== undefined ? itemName(i) : this.itemKey;
     return `${name} · ${this.mode === 'recipe' ? 'Recipes' : 'Uses'}`;
+  }
+
+  /** The machines, for the phone menu. */
+  menuRows(): MenuRow[] {
+    return this.list.flatMap(({ handler }, i): MenuRow[] => {
+      const h = handlerList()[handler];
+      if (!h) return [];
+      const icon = h.icon !== undefined ? slotItems(h.icon)[0] : undefined;
+      return [{
+        name: (h.tab ?? h.name).trim(),
+        here: i === this.type,
+        pick: () => i !== this.type && this.setType(i),
+        icon: (gfx, x, y) => void (icon !== undefined && icon >= 0 && drawAsNei(gfx, itemKeyAt(icon), x - 1, y - 1, 14)),
+      }];
+    });
   }
 
   private handler(): NeiHandler | undefined {
@@ -385,6 +401,12 @@ export class RecipeScreen extends Screen {
     ]);
   }
 
+  /** The height a recipe takes on a page, on phones with the buttons under it. */
+  private stepOf(h: NeiHandler, r: number) {
+    const rh = recipeHeight(h, null, r) + h.yShift;
+    return rh + (this.phone && h.kind !== 'structure' ? actionRow(this.phone, rh) : 0);
+  }
+
   /** RecipePageManager.rebuildPages: as many recipe widgets per page as fit (at least one). */
   private paginate() {
     const h = this.handler();
@@ -397,7 +419,7 @@ export class RecipeScreen extends Screen {
     // HandlerInfo.multipleWidgetsAllowed: some handlers show one recipe per page.
     const one = h.multiple === false;
     for (const r of this.recipes()) {
-      const rh = recipeHeight(h, null, r) + h.yShift;
+      const rh = this.stepOf(h, r);
       if (page.length && (one || used + rh > avail)) {
         this.pages.push(page);
         page = [];
@@ -424,7 +446,7 @@ export class RecipeScreen extends Screen {
    * goes evenly above and between its recipes. The last page keeps the spacing of a full one.
    */
   private spreadGaps(h: NeiHandler, avail: number) {
-    const height = (r: number) => recipeHeight(h, null, r) + h.yShift;
+    const height = (r: number) => this.stepOf(h, r);
     const max = this.pages.reduce((m, p) => p.reduce((n, r) => Math.max(n, height(r)), m), 0);
     const slots = max > 0 ? Math.trunc(avail / max) : 0;
     if (slots <= 1) return;
@@ -651,8 +673,9 @@ export class RecipeScreen extends Screen {
     let y = c.y + top - this.scrollY;
     for (const r of this.pages[this.page] ?? []) {
       const rh = recipeHeight(h, null, r) + h.yShift;
-      out.push({ recipe: r, x: c.x + Math.trunc((cw - w) / 2), y, h: rh });
-      y += rh + gap;
+      const left = this.phone ? actionShift(this.phone, w, rh) : 0;
+      out.push({ recipe: r, x: c.x + Math.trunc((cw - w) / 2) - left, y, h: rh });
+      y += this.stepOf(h, r) + gap;
     }
     return out;
   }
@@ -664,7 +687,7 @@ export class RecipeScreen extends Screen {
     const h = this.handler();
     const page = this.pages[this.page];
     if (!h || !page || this.structurePage()) return 0;
-    const used = page.reduce((n, r) => n + recipeHeight(h, null, r) + h.yShift, 0);
+    const used = page.reduce((n, r) => n + this.stepOf(h, r), 0);
     return Math.max(0, used - this.container().h);
   }
   private scrollTo(y: number) {
@@ -1001,7 +1024,7 @@ export class RecipeScreen extends Screen {
     // than the container is cut at its top and bottom.
     const c = this.container();
     const placed = this.placed();
-    const tall = placed.reduce((n, p) => n + p.h, 0) > c.h;
+    const tall = placed.reduce((n, p) => n + this.stepOf(h, p.recipe), 0) > c.h;
     if (tall) gfx.clip(0, c.y, this.width, c.h);
     for (const p of placed) {
       const rec = getRecipe(hi, p.recipe);
@@ -1057,6 +1080,10 @@ export class RecipeScreen extends Screen {
    */
   private recipeButtons(p: Placed): { overlay: Rect; favorite: Rect; extra: Rect } {
     const h = this.handler()!;
+    if (this.phone) {
+      const [overlay, favorite, extra] = actionRects(this.phone, p.x, p.y, Math.max(166, h.width ?? 166), p.h);
+      return { overlay, favorite, extra };
+    }
     if (!this.modern) {
       const x = p.x + 166 - 12, y = p.y + p.h - 12 - 6;
       return { overlay: { x, y, w: 12, h: 12 }, favorite: { x, y: y - 13, w: 12, h: 12 }, extra: { x, y: y - 26, w: 12, h: 12 } };
@@ -1183,21 +1210,22 @@ export class RecipeScreen extends Screen {
       const sprites = texture('nei:textures/nei_sprites.png');
       const k = sprites ? sprites.width / 256 : 1;
       const icon = (r: Rect, u: number) => {
-        if (sprites) gfx.image(sprites, u * k, 76 * k, 9 * k, 10 * k, r.x + Math.trunc((12 - 9 - 1) / 2), r.y + Math.trunc((12 - 10) / 2), 9, 10);
+        if (sprites) gfx.image(sprites, u * k, 76 * k, 9 * k, 10 * k, r.x + Math.trunc((r.w - 9 - 1) / 2), r.y + Math.trunc((r.h - 10) / 2), 9, 10);
       };
-      guiButton(gfx, overlay, '', !share ? Btn.DISABLED : overShare ? Btn.HOVER : Btn.NORMAL);
+      const button = this.phone ? plainButton : guiButton;
+      button(gfx, overlay, '', !share ? Btn.DISABLED : overShare ? Btn.HOVER : Btn.NORMAL);
       icon(overlay, 46);
       if (st) {
-        guiButton(gfx, favorite, '', overFav ? Btn.HOVER : Btn.NORMAL);
+        button(gfx, favorite, '', overFav ? Btn.HOVER : Btn.NORMAL);
         icon(favorite, st.favorite ? 19 : 10);
       }
-      guiButton(gfx, extra, '', !bm ? Btn.DISABLED : overBm ? Btn.HOVER : Btn.NORMAL);
-      drawString(gfx, 'B', extra.x + 6 - Math.trunc(stringWidth('B') / 2), extra.y + 2, bColor, true);
+      button(gfx, extra, '', !bm ? Btn.DISABLED : overBm ? Btn.HOVER : Btn.NORMAL);
+      drawString(gfx, 'B', extra.x + Math.trunc(extra.w / 2) - Math.trunc(stringWidth('B') / 2), extra.y + Math.trunc((extra.h - 8) / 2), bColor, true);
     } else {
       skinButton(gfx, overlay, recipeTex.ICON_OVERLAY, share, overShare);
       if (st) skinButton(gfx, favorite, recipeTex.ICON_FAVORITE, true, overFav, false, st.favorite ? FAVORITE_ICON_COLORS : ICON_COLORS);
       skinButton(gfx, extra, null, !!bm, overBm, !!bm?.saved);
-      drawString(gfx, 'B', extra.x + 6 - Math.trunc(stringWidth('B') / 2), extra.y + 2, bColor, true);
+      drawString(gfx, 'B', extra.x + Math.trunc(extra.w / 2) - Math.trunc(stringWidth('B') / 2), extra.y + Math.trunc((extra.h - 8) / 2), bColor, true);
     }
     // GuiFavoriteButton.drawItemOverlay: the result it stands for, darkened, with a heart on it.
     if (st && overFav) {
@@ -1521,12 +1549,12 @@ export class RecipeScreen extends Screen {
       return ['Share Recipe' + LINESPACE, done ? '§aLink copied' : '§7Copies a link that opens this recipe'];
     }
     const bp = this.bookmarkAt(mx, my);
-    if (bp) return [(this.bookmarkState(bp.recipe)?.saved ? word('nei.bookmark.remove_recipe') : 'Bookmark Recipe') + LINESPACE, '§7CTRL + SHIFT + A'];
+    if (bp) return [(this.bookmarkState(bp.recipe)?.saved ? word('nei.bookmark.remove_recipe') : 'Bookmark Recipe') + LINESPACE, ...(isPhone() ? [] : ['§7CTRL + SHIFT + A'])];
     const fp = this.favoriteAt(mx, my);
     const fs = fp && this.favoriteState(fp.recipe);
     if (fs) {
       const lines = [word('nei.recipe.favorite')];
-      if (fs.results.length > 1) lines.push(`§6${hotkey('Scroll')}§8 - §7${word('nei.recipe.favorite.change_result_index')}`);
+      if (fs.results.length > 1 && !isPhone()) lines.push(`§6${hotkey('Scroll')}§8 - §7${word('nei.recipe.favorite.change_result_index')}`);
       return lines;
     }
     return null;

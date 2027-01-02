@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { barHeight, phoneLayout, phoneScale } from '../src/nei/phoneRecipe.ts';
+import { actionRects, actionRow, actionShift, barHeight, phoneLayout, phoneScale } from '../src/nei/phoneRecipe.ts';
 
 // The canvas in Safari, its bars and the touch bar taken off: CSS pixels, device pixel ratio.
 const PHONES: [string, number, number, number][] = [
@@ -42,3 +42,23 @@ test('a wide recipe is shrunk to fit', () => {
   const { s, W } = at(390, 611, 3, 256, 208, 2);
   assert.ok(W >= 256 && s >= 4);
 });
+
+for (const [name, w, h, dpr] of PHONES) {
+  test(`${name}: a recipe's buttons are big, apart, and clear of the recipe where there is room`, () => {
+    for (const rh of [18, 43, 65, 105, 143, 160, 300]) {
+      const { s, l } = at(w, h, dpr, 166, Math.max(143, rh), 14);
+      const row = actionRow(l, rh);
+      const x = l.recipes.x + Math.trunc((l.recipes.w - 166) / 2) - actionShift(l, 166, rh), y = l.recipes.y;
+      const all = actionRects(l, x, y, 166, rh);
+      for (const [i, a] of all.entries()) {
+        assert.ok((a.w * s) / dpr >= 34 && (a.h * s) / dpr >= 34, JSON.stringify(a));
+        assert.ok(a.x >= l.recipes.x && a.x + a.w <= l.recipes.x + l.recipes.w, JSON.stringify(a));
+        if (rh >= 24) assert.ok(a.y >= y && a.y + a.h <= y + rh + row, JSON.stringify([rh, a]));
+        for (const b of all.slice(i + 1)) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
+        if (l.wide) assert.ok(a.x >= x + 166);
+        if (row) assert.ok(a.y >= y + rh);
+      }
+      if (rh <= l.recipes.h) assert.ok(rh + row <= l.recipes.h);
+    }
+  });
+}

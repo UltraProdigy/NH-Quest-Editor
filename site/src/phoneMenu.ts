@@ -6,6 +6,7 @@ import { Gfx } from './gui/core.ts';
 import type { Host, Screen } from './gui/screen.ts';
 import { drawString, fontReady, stringWidth } from './gui/font.ts';
 import { splitString } from './gui/text.ts';
+import { pendingImages } from './gui/assets.ts';
 import { BOOKS, bookOf, openBook, shownBooks } from './books.ts';
 import type { BookId } from './routes.ts';
 
@@ -55,6 +56,9 @@ export const isPhone = () => document.body.classList.contains('phone');
 /** The GUI scale for a screen of text and buttons on a phone: `css` pixels to a GUI pixel. */
 export const phoneGui = (dpr: number, css = 1.5) => (isPhone() ? Math.ceil(css * dpr) : null);
 
+/** What a phone's quest screens leave around them. */
+export const PHONE_MARGIN = 2;
+
 /** Opens the menu, for the touch bar's button: browsers may take the swipe for their own Back. */
 export const phoneMenu = { open: () => {} };
 
@@ -87,6 +91,7 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
   let top = 0;
   let topMax = 0;
   let drawn = '';
+  let reveal = false;
   let copiedUntil = 0;
   let settleTimer = 0;
   /** A history entry stands for the open menu, so Back closes it. */
@@ -103,7 +108,7 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
     const shareable = !!share.link();
     const copied = performance.now() < copiedUntil;
     const own = rowsOf(host.screen);
-    const key = [W, H, dpr, ids, now, shareable, copied, fontReady(), top, own.map((r) => r.name + r.here)].join();
+    const key = [W, H, dpr, ids, now, shareable, copied, fontReady(), top, own.length && pendingImages(), own.map((r) => r.name + r.here)].join();
     if (key === drawn) return;
     drawn = key;
     scale = scaleAt(dpr);
@@ -124,6 +129,10 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
       end += ROW;
     }
     topMax = Math.max(0, end + TOP - Math.floor(H / scale));
+    // Opened with the screen's own tab in view, and the next few.
+    const here = reveal ? rows.find((r) => typeof r.id === 'object' && r.id.here) : undefined;
+    if (here) top = Math.max(0, here.y + ROW * 4 - Math.floor(H / scale));
+    reveal = false;
     top = Math.min(top, topMax);
     const g = gfx.g;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -219,6 +228,7 @@ export function installPhoneMenu(host: Host, share: MenuShare) {
     width = Math.min(Math.max(240, want), Math.round(window.innerWidth * 0.8));
     body.style.setProperty('--menu-w', `${width}px`);
     drawn = '';
+    reveal = true;
   };
 
   phoneMenu.open = () => {
